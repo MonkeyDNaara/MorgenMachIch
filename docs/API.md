@@ -64,6 +64,29 @@ Every error has the same shape:
 an unknown field). Fields the server owns — `id`, `userId`, `source`, timestamps such as
 `completedAt` — are refused with a 422 instead of being ignored.
 
+### Changes feed (`updatedSince`)
+
+n8n and Claude poll "what changed since my last call". The services exist (#456); the list
+routes of labels (#457), tasks (#458) and series (#459) expose them as `?updatedSince=`:
+
+```json
+{
+  "data": { "items": [ … ], "deleted": [{ "id": "…", "deletedAt": "2026-11-27T10:00:00.000Z" }] },
+  "meta": { "cursor": "2026-11-27T09:59:55.000Z" }
+}
+```
+
+- `updatedSince` is an ISO 8601 datetime with an offset or `Z`; anything else is a
+  `422 validation` with the path `updatedSince`.
+- `items` are live rows with `updated_at > updatedSince` (tasks with subtasks and `labelIds`,
+  occurrences topped up first); `deleted` are soft-deleted rows, only id and `deletedAt`.
+- Send `meta.cursor` as the next `updatedSince`. It lies **5 s before** the request started, so
+  a row that committed late is returned again — **upsert by id**, a row may come twice.
+- Removing a label from a task (or deleting the label) changes the task, so it appears too.
+- **Not covered yet:** a backup import and "delete all data" remove rows for good, without
+  `deleted` entries. After either, do a full list. A `410 cursor_too_old` answer follows with
+  the purge job (#412).
+
 ### Cross-site protection
 
 The session is a cookie, so writes are protected against cross-site requests (CSRF):

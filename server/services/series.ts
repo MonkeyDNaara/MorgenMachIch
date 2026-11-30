@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, count, eq, gte, inArray, isNotNull, isNull, type SQL } from "drizzle-orm";
+import { and, asc, count, eq, gt, gte, inArray, isNotNull, isNull, type SQL } from "drizzle-orm";
 import { keysBetween } from "@/lib/domain/orderKey";
 import { planOccurrences, startOfLocalDay } from "@/lib/domain/occurrencePlan";
 import {
@@ -18,6 +18,7 @@ import {
   tasks,
 } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
+import { cursorAt, deletedSince, readUpdatedSince, type Changes } from "@/server/services/changes";
 import type { ServiceContext } from "@/server/services/context";
 import { NotFoundError, ValidationError } from "@/server/services/errors";
 import { parseRows, rowToSeries, seriesToRow } from "@/server/services/mappers";
@@ -101,6 +102,18 @@ export function seriesServices(ctx: ServiceContext) {
 
   async function listTaskSeries(): Promise<TaskSeries[]> {
     return loadSeries(db);
+  }
+
+  /** Changes feed (#456): series changed or deleted after `updatedSince`. */
+  async function listTaskSeriesChanges(
+    updatedSince: string,
+    now: Date = new Date(),
+  ): Promise<Changes<TaskSeries>> {
+    const since = readUpdatedSince(updatedSince);
+    const cursor = cursorAt(now);
+    const items = await loadSeries(db, gt(taskSeries.updatedAt, since));
+    const deleted = await deletedSince(db, taskSeries, userId, since);
+    return { items, deleted, cursor };
   }
 
   async function getTaskSeries(id: string): Promise<TaskSeries | undefined> {
@@ -363,6 +376,7 @@ export function seriesServices(ctx: ServiceContext) {
 
   return {
     listTaskSeries,
+    listTaskSeriesChanges,
     getTaskSeries,
     createTaskSeries,
     createTaskSeriesWithOccurrences,

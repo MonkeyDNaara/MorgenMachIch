@@ -1,0 +1,2 @@
+CREATE INDEX "labels_user_updated_idx" ON "labels" USING btree ("user_id","updated_at");--> statement-breakpoint
+CREATE INDEX "task_series_user_updated_idx" ON "task_series" USING btree ("user_id","updated_at");

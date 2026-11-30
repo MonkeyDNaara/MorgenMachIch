@@ -49,6 +49,8 @@ export function occurrenceServices(ctx: ServiceContext) {
     const planned = planOccurrences(series, timeZone, now);
     if (planned.length === 0) return 0;
 
+    // App clock, like every other `updated_at` the changes feed (#456) compares against.
+    const stamp = new Date();
     const inserted = await tx
       .insert(tasks)
       .values(
@@ -63,6 +65,8 @@ export function occurrenceServices(ctx: ServiceContext) {
           allDay: series.allDay,
           occurrenceDate,
           source,
+          createdAt: stamp,
+          updatedAt: stamp,
         })),
       )
       .onConflictDoNothing({ target: [tasks.seriesId, tasks.occurrenceDate] })

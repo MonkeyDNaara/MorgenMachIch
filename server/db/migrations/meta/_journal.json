@@ -15,6 +15,13 @@
       "when": 1792159341772,
       "tag": "0001_occurrences_generated_on",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795791782798,
+      "tag": "0002_changes_feed_indexes",
+      "breakpoints": true
     }
   ]
 }

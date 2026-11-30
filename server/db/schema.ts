@@ -75,6 +75,8 @@ export const labels = pgTable(
     index("labels_user_idx")
       .on(t.userId)
       .where(sql`${t.deletedAt} is null`),
+    // The changes feed (#456) reads live and deleted rows by `updated_at`.
+    index("labels_user_updated_idx").on(t.userId, t.updatedAt),
   ],
 );
 
@@ -102,6 +104,7 @@ export const taskSeries = pgTable(
     index("task_series_user_idx")
       .on(t.userId)
       .where(sql`${t.deletedAt} is null`),
+    index("task_series_user_updated_idx").on(t.userId, t.updatedAt),
   ],
 );
 
