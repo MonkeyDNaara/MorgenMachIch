@@ -1,9 +1,10 @@
 import "server-only";
-import { and, asc, eq, isNull, type SQL } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, type SQL } from "drizzle-orm";
 import { isBacklogTask, planBacklogReorder } from "@/lib/domain/backlog";
 import { NewTaskSchema, TaskSchema, type NewTask, type Subtask, type Task } from "@/lib/types";
 import { labels, subtasks, taskLabels, tasks } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
+import { cursorAt, deletedSince, readUpdatedSince, type Changes } from "@/server/services/changes";
 import type { ServiceContext } from "@/server/services/context";
 import { NotFoundError, ValidationError } from "@/server/services/errors";
 import {
@@ -96,6 +97,22 @@ export function taskServices(ctx: ServiceContext) {
   async function getTasks(): Promise<Task[]> {
     await occurrenceServices(ctx).ensureOccurrences();
     return loadTasks(db);
+  }
+
+  /**
+   * Changes feed (#456): tasks changed or deleted after `updatedSince`, with subtasks and
+   * `labelIds` like `getTasks`. Tops up occurrences first, so a new day's tasks show up.
+   */
+  async function listTaskChanges(
+    updatedSince: string,
+    now: Date = new Date(),
+  ): Promise<Changes<Task>> {
+    const since = readUpdatedSince(updatedSince);
+    const cursor = cursorAt(now);
+    await occurrenceServices(ctx).ensureOccurrences(now);
+    const items = await loadTasks(db, gt(tasks.updatedAt, since));
+    const deleted = await deletedSince(db, tasks, userId, since);
+    return { items, deleted, cursor };
   }
 
   async function getTask(id: string): Promise<Task | undefined> {
@@ -236,5 +253,13 @@ export function taskServices(ctx: ServiceContext) {
     });
   }
 
-  return { getTasks, getTask, createTask, updateTask, deleteTask, reorderBacklogTask };
+  return {
+    getTasks,
+    listTaskChanges,
+    getTask,
+    createTask,
+    updateTask,
+    deleteTask,
+    reorderBacklogTask,
+  };
 }

@@ -151,6 +151,9 @@ export function backupServices(ctx: ServiceContext) {
       return newId.get(id) as string;
     };
     const owner = { userId, source: "import" as const };
+    // Imported rows changed *now*: with the file's `updatedAt` the changes feed (#456)
+    // would never report them. `createdAt` keeps the history.
+    const importedAt = new Date();
 
     // One occurrence per series and local day keeps its series.
     const slotOwner = new Map<string, Task>();
@@ -167,12 +170,14 @@ export function backupServices(ctx: ServiceContext) {
     }
     const keepsSeries = new Set([...slotOwner.values()].map((task) => task.id));
 
-    const labelRows = backup.labels.map((label) =>
-      labelToRow({ ...label, id: remap(label.id) }, owner),
-    );
-    const seriesRows = backup.taskSeries.map((series) =>
-      seriesToRow({ ...series, id: remap(series.id) }, owner),
-    );
+    const labelRows = backup.labels.map((label) => ({
+      ...labelToRow({ ...label, id: remap(label.id) }, owner),
+      updatedAt: importedAt,
+    }));
+    const seriesRows = backup.taskSeries.map((series) => ({
+      ...seriesToRow({ ...series, id: remap(series.id) }, owner),
+      updatedAt: importedAt,
+    }));
     const seriesLabelRows = backup.taskSeries.flatMap((series) =>
       series.labelIds.map((labelId) => ({ seriesId: remap(series.id), labelId: remap(labelId) })),
     );
@@ -182,13 +187,14 @@ export function backupServices(ctx: ServiceContext) {
     for (const task of backup.tasks) {
       const id = remap(task.id);
       const inSeries = task.seriesId !== null && keepsSeries.has(task.id);
-      taskRows.push(
-        taskToRow(
+      taskRows.push({
+        ...taskToRow(
           { ...task, id, seriesId: inSeries ? remap(task.seriesId as string) : null },
           owner,
           inSeries ? localDayIn(timeZone, new Date(task.dueDate as string)) : null,
         ),
-      );
+        updatedAt: importedAt,
+      });
       subtaskRows.push(
         ...subtasksToRows(
           id,

@@ -1,9 +1,10 @@
 import "server-only";
-import { and, asc, count, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, isNull, type SQL } from "drizzle-orm";
 import { normalizeLabelName, pickLabelColors } from "@/lib/domain/labelNames";
 import { LabelSchema, NewLabelSchema, type Label, type NewLabel } from "@/lib/types";
 import { labels, seriesLabels, taskLabels, taskSeries, tasks } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
+import { cursorAt, deletedSince, readUpdatedSince, type Changes } from "@/server/services/changes";
 import type { ServiceContext } from "@/server/services/context";
 import { NotFoundError, ValidationError } from "@/server/services/errors";
 import { labelToRow, parseRows, rowToLabel } from "@/server/services/mappers";
@@ -17,11 +18,11 @@ export function labelServices(ctx: ServiceContext) {
   const live = and(eq(labels.userId, userId), isNull(labels.deletedAt));
 
   /** The user's labels, oldest first (id breaks ties of a batch from `ensureLabels`). */
-  async function selectLabels(tx: Database): Promise<Label[]> {
+  async function selectLabels(tx: Database, where?: SQL): Promise<Label[]> {
     const rows = await tx
       .select()
       .from(labels)
-      .where(live)
+      .where(where ? and(live, where) : live)
       .orderBy(asc(labels.createdAt), asc(labels.id));
     return parseRows(LabelSchema, "label", rows.map(rowToLabel));
   }
@@ -49,12 +50,27 @@ export function labelServices(ctx: ServiceContext) {
       createdAt: new Date().toISOString(),
     });
     if (!result.success) throw new ValidationError("label", result.error);
-    await tx.insert(labels).values(labelToRow(result.data, { userId, source }));
+    // App clock, like every other `updated_at` the feed (#456) compares against.
+    await tx
+      .insert(labels)
+      .values({ ...labelToRow(result.data, { userId, source }), updatedAt: new Date() });
     return result.data;
   }
 
   async function getLabels(): Promise<Label[]> {
     return selectLabels(db);
+  }
+
+  /** Changes feed (#456): labels changed or deleted after `updatedSince`. */
+  async function listLabelChanges(
+    updatedSince: string,
+    now: Date = new Date(),
+  ): Promise<Changes<Label>> {
+    const since = readUpdatedSince(updatedSince);
+    const cursor = cursorAt(now);
+    const items = await selectLabels(db, gt(labels.updatedAt, since));
+    const deleted = await deletedSince(db, labels, userId, since);
+    return { items, deleted, cursor };
   }
 
   async function getLabel(id: string): Promise<Label | undefined> {
@@ -200,6 +216,7 @@ export function labelServices(ctx: ServiceContext) {
 
   return {
     getLabels,
+    listLabelChanges,
     getLabel,
     createLabel,
     ensureLabels,

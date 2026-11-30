@@ -75,7 +75,8 @@ function normalize(data: BackupData) {
     ),
     tasks: sortJson(
       data.tasks.map((task) => ({
-        ...without(task, "id"),
+        // Import stamps `updatedAt` with the import time, so the changes feed (#456) sees it.
+        ...without(task, "id", "updatedAt"),
         labelIds: task.labelIds.map((id) => labelName.get(id)).sort(),
         seriesId: task.seriesId && seriesKey.get(task.seriesId),
         subtasks: task.subtasks.map((subtask) => without(subtask, "id")),
@@ -93,9 +94,14 @@ const sample = (): BackupData => ({
 describe("importAll / exportAll", () => {
   it("round-trips the demo data without loss", async () => {
     const data = sample();
+    const importStart = new Date().toISOString();
     await backup.importAll(data, now);
     const exported = await backup.exportAll();
     expect(normalize(exported)).toEqual(normalize(data));
+    // Every imported row counts as changed now (#456); `createdAt` keeps the history.
+    for (const row of [...exported.tasks, ...exported.taskSeries]) {
+      expect(row.updatedAt >= importStart).toBe(true);
+    }
     expect(await backup.getDataCounts()).toEqual({
       tasks: data.tasks.length,
       taskSeries: data.taskSeries.length,
