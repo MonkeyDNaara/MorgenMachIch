@@ -1,0 +1,33 @@
+import type { NewTask, NewTaskSeries } from "@/lib/types";
+
+/**
+ * Inputs for the services in tests (#458): a valid task or series with every required
+ * field, so a test only names what it is about — `newTask({ labelIds: [work.id] })`.
+ */
+export function newTask(overrides: Partial<NewTask> = {}): NewTask {
+  return {
+    title: "Task",
+    priority: "none",
+    dueDate: null,
+    allDay: false,
+    labelIds: [],
+    subtasks: [],
+    seriesId: null,
+    ...overrides,
+  };
+}
+
+/** A daily series starting 2026-10-01 at 08:00 Berlin. */
+export function newSeries(overrides: Partial<NewTaskSeries> = {}): NewTaskSeries {
+  return {
+    title: "Stretch",
+    priority: "none",
+    labelIds: [],
+    subtaskTemplate: [],
+    recurrence: { frequency: "daily", interval: 1 },
+    startDate: "2026-10-01T06:00:00.000Z",
+    allDay: false,
+    active: true,
+    ...overrides,
+  };
+}

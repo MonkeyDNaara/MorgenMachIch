@@ -3,6 +3,7 @@ import { LABEL_COLOR_HEXES } from "@/lib/constants/labelColors";
 import type { Database } from "@/server/db/types";
 import { services } from "@/server/services";
 import { createTestDb, createTestUser } from "@/server/test/db";
+import { newTask } from "@/server/test/fixtures";
 
 /**
  * The real label routes (#457) against PGlite, with a fake session — like the settings
@@ -236,15 +237,7 @@ describe("GET /api/v1/labels/{id}/usage", () => {
     ).json();
     expect(counted).toEqual({ data: { taskCount: 0 } });
 
-    const task = (title: string) => ({
-      title,
-      priority: "none" as const,
-      dueDate: null,
-      allDay: false,
-      labelIds: [label.id],
-      subtasks: [],
-      seriesId: null,
-    });
+    const task = (title: string) => newTask({ title, labelIds: [label.id] });
     await api.createTask(task("a"));
     const gone = await api.createTask(task("b"));
     await api.createTask(task("c"));
