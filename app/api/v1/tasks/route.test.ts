@@ -1,0 +1,310 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { LABEL_COLOR_HEXES } from "@/lib/constants/labelColors";
+import { isBacklogTask, sortBacklogTasks } from "@/lib/domain/backlog";
+import type { Task } from "@/lib/types";
+import type { Database } from "@/server/db/types";
+import { services } from "@/server/services";
+import { createTestDb, createTestUser } from "@/server/test/db";
+
+/**
+ * The real task routes (#458) against PGlite, with a fake session — like the label route
+ * test. One file for the three route modules, so they share one database.
+ */
+const state = vi.hoisted(() => ({ db: null as unknown, userId: null as string | null }));
+
+vi.mock("@/server/api/handle", async () => {
+  const { createHandler } = await import("@/server/api/handler");
+  const { services } = await import("@/server/services");
+  const { errorResponse } = await import("@/server/auth/requireUser");
+  return {
+    handle: createHandler({
+      requireUser: async () =>
+        state.userId
+          ? { ok: true, userId: state.userId, source: "ui" }
+          : { ok: false, response: errorResponse(401, "unauthorized", "Sign in to continue.") },
+      services: (ctx) => services({ db: state.db as Database, ...ctx }),
+    }),
+  };
+});
+
+const list = await import("@/app/api/v1/tasks/route");
+const one = await import("@/app/api/v1/tasks/[id]/route");
+const reorder = await import("@/app/api/v1/tasks/[id]/reorder/route");
+
+const BASE = "http://localhost/api/v1/tasks";
+const noParams = { params: Promise.resolve({}) };
+const withId = (id: string) => ({ params: Promise.resolve({ id }) });
+
+let close: () => Promise<void>;
+
+function send(method: string, url: string, body?: unknown) {
+  return new Request(url, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+const api = () => services({ db: state.db as Database, userId: state.userId!, source: "ui" });
+
+async function post(body: unknown) {
+  return list.POST(send("POST", BASE, body), noParams);
+}
+
+async function createTask(body: unknown = { title: "Task" }): Promise<Task> {
+  const response = await post(body);
+  expect(response.status).toBe(201);
+  return (await response.json()).data;
+}
+
+const patch = (id: string, body: unknown) =>
+  one.PATCH(send("PATCH", `${BASE}/${id}`, body), withId(id));
+const move = (id: string, body: unknown) =>
+  reorder.POST(send("POST", `${BASE}/${id}/reorder`, body), withId(id));
+const remove = (id: string) =>
+  one.DELETE(new Request(`${BASE}/${id}`, { method: "DELETE" }), withId(id));
+
+async function issuesOf(response: Response) {
+  expect(response.status).toBe(422);
+  const { error } = await response.json();
+  expect(error.code).toBe("validation");
+  return error.details.issues as { path: string; message: string }[];
+}
+
+beforeAll(async () => {
+  const test = await createTestDb();
+  state.db = test.db;
+  close = test.close;
+});
+afterAll(() => close());
+beforeEach(async () => {
+  state.userId = await createTestUser(state.db as Database);
+});
+
+describe("auth (#458)", () => {
+  it("answers 401 on every route without a session", async () => {
+    state.userId = null;
+    const id = crypto.randomUUID();
+    const responses = await Promise.all([
+      list.GET(new Request(BASE), noParams),
+      post({ title: "x" }),
+      one.GET(new Request(`${BASE}/${id}`), withId(id)),
+      patch(id, {}),
+      remove(id),
+      move(id, { prevId: null, nextId: null }),
+    ]);
+    expect(responses.map((r) => r.status)).toEqual([401, 401, 401, 401, 401, 401]);
+  });
+});
+
+describe("POST /api/v1/tasks", () => {
+  it("creates a task from only a title, with the defaults (201 + Location)", async () => {
+    const response = await post({ title: "Call mom" });
+    expect(response.status).toBe(201);
+    const { data } = await response.json();
+    expect(response.headers.get("Location")).toBe(`/api/v1/tasks/${data.id}`);
+    expect(data).toMatchObject({
+      title: "Call mom",
+      status: "open",
+      priority: "none",
+      dueDate: null,
+      allDay: false,
+      labelIds: [],
+      subtasks: [],
+      seriesId: null,
+      completedAt: null,
+    });
+  });
+
+  it("takes labels, subtasks without ids and a due date", async () => {
+    const work = await api().createLabel({ name: "work", color: LABEL_COLOR_HEXES[0] });
+    const task = await createTask({
+      title: "Write CV",
+      notes: "**bold**",
+      priority: "high",
+      dueDate: "2026-12-02T09:00:00+01:00",
+      labelIds: [work.id],
+      subtasks: [{ title: "Draft" }, { title: "Proofread", done: true }],
+    });
+    expect(task.labelIds).toEqual([work.id]);
+    expect(task.subtasks.map(({ title, done }) => ({ title, done }))).toEqual([
+      { title: "Draft", done: false },
+      { title: "Proofread", done: true },
+    ]);
+    expect(task.subtasks.every((s) => s.id.length > 0)).toBe(true);
+    expect(Date.parse(task.dueDate!)).toBe(Date.parse("2026-12-02T08:00:00Z"));
+  });
+
+  it("answers 403 for another user's label", async () => {
+    const theirs = await api().createLabel({ name: "theirs", color: LABEL_COLOR_HEXES[0] });
+    state.userId = await createTestUser(state.db as Database, "Other user");
+    const response = await post({ title: "x", labelIds: [theirs.id] });
+    expect(response.status).toBe(403);
+    expect((await response.json()).error.code).toBe("forbidden");
+  });
+
+  it("refuses fields the server owns, an empty title and a due date without a zone", async () => {
+    for (const field of ["seriesId", "status", "completedAt", "sortOrder", "id", "source"]) {
+      const response = await post({ title: "x", [field]: null });
+      expect(response.status, field).toBe(422);
+    }
+    expect((await issuesOf(await post({ title: "" })))[0].path).toBe("title");
+    expect(
+      (await issuesOf(await post({ title: "x", dueDate: "2026-12-02T09:00:00" })))[0].path,
+    ).toBe("dueDate");
+    expect((await issuesOf(await post({ title: "x", subtasks: [{ title: "" }] })))[0].path).toBe(
+      "subtasks.0.title",
+    );
+  });
+});
+
+describe("GET /api/v1/tasks", () => {
+  it("lists the user's live tasks, without meta", async () => {
+    const a = await createTask({ title: "a" });
+    const b = await createTask({ title: "b" });
+    await remove(b.id);
+    const body = await (await list.GET(new Request(BASE), noParams)).json();
+    expect(body.data.map((t: Task) => t.id)).toEqual([a.id]);
+    expect(body.meta).toBeUndefined();
+  });
+
+  it("returns the changes feed with ?updatedSince=, a deleted task under deleted", async () => {
+    const before = new Date(Date.now() - 60_000).toISOString();
+    const kept = await createTask({ title: "kept" });
+    const gone = await createTask({ title: "gone" });
+    await remove(gone.id);
+
+    const started = Date.now();
+    const response = await list.GET(
+      new Request(`${BASE}?updatedSince=${encodeURIComponent(before)}`),
+      noParams,
+    );
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.data.items.map((t: Task) => t.id)).toEqual([kept.id]);
+    expect(body.data.deleted).toEqual([{ id: gone.id, deletedAt: expect.any(String) }]);
+    const cursor = Date.parse(body.meta.cursor);
+    expect(cursor).toBeLessThanOrEqual(started);
+    expect(cursor).toBeGreaterThan(started - 10_000);
+  });
+
+  it("refuses a bad, repeated or unknown query parameter with its path", async () => {
+    const cases: [string, string][] = [
+      ["?updatedSince=yesterday", "updatedSince"],
+      ["?updatedSince=2026-11-27T10:00:00Z&updatedSince=2026-11-28T10:00:00Z", "updatedSince"],
+      ["?status=open", "status"],
+    ];
+    for (const [query, path] of cases) {
+      const issues = await issuesOf(await list.GET(new Request(`${BASE}${query}`), noParams));
+      expect(issues[0].path, query).toBe(path);
+    }
+  });
+});
+
+describe("GET / PATCH / DELETE /api/v1/tasks/{id}", () => {
+  it("reads a task and refuses an unknown query parameter", async () => {
+    const task = await createTask();
+    const read = await one.GET(new Request(`${BASE}/${task.id}`), withId(task.id));
+    expect((await read.json()).data).toEqual(task);
+    const typo = await one.GET(new Request(`${BASE}/${task.id}?expand=1`), withId(task.id));
+    expect((await issuesOf(typo))[0].path).toBe("expand");
+  });
+
+  it("status done sets completedAt, open clears it", async () => {
+    const task = await createTask({ title: "Call mom" });
+    const done = await patch(task.id, { status: "done" });
+    expect(done.status).toBe(200);
+    const { data } = await done.json();
+    expect(data.status).toBe("done");
+    expect(Date.parse(data.completedAt)).not.toBeNaN();
+
+    const reopened = (await (await patch(task.id, { status: "open" })).json()).data;
+    expect(reopened.completedAt).toBeNull();
+  });
+
+  it("replaces subtasks, keeping sent ids and giving new ones fresh ids", async () => {
+    const task = await createTask({ title: "x", subtasks: [{ title: "keep" }, { title: "drop" }] });
+    const [keep] = task.subtasks;
+    const { data } = await (
+      await patch(task.id, {
+        subtasks: [{ id: keep.id, title: "keep", done: true }, { title: "new" }],
+      })
+    ).json();
+    expect(data.subtasks).toEqual([
+      { id: keep.id, title: "keep", done: true },
+      { id: expect.any(String), title: "new", done: false },
+    ]);
+    expect(data.subtasks[1].id).not.toBe(task.subtasks[1].id);
+  });
+
+  it("refuses completedAt and seriesId in the body", async () => {
+    const task = await createTask();
+    for (const body of [{ completedAt: "2026-12-01T10:00:00Z" }, { seriesId: null }]) {
+      expect((await patch(task.id, body)).status, JSON.stringify(body)).toBe(422);
+    }
+  });
+
+  it("answers 403 for another user's label in a patch", async () => {
+    const task = await createTask();
+    const me = state.userId!;
+    state.userId = await createTestUser(state.db as Database, "Other user");
+    const theirs = await api().createLabel({ name: "theirs", color: LABEL_COLOR_HEXES[0] });
+    state.userId = me;
+    expect((await patch(task.id, { labelIds: [theirs.id] })).status).toBe(403);
+  });
+
+  it("deletes a task (204), then answers 404", async () => {
+    const task = await createTask();
+    const response = await remove(task.id);
+    expect(response.status).toBe(204);
+    expect(await response.text()).toBe("");
+    expect((await one.GET(new Request(`${BASE}/${task.id}`), withId(task.id))).status).toBe(404);
+    expect((await remove(task.id)).status).toBe(404);
+  });
+
+  it("answers 404 for another user's task and for a malformed id", async () => {
+    const foreign = await createTask();
+    state.userId = await createTestUser(state.db as Database, "Other user");
+    for (const id of [foreign.id, "not-a-uuid"]) {
+      expect((await one.GET(new Request(`${BASE}/${id}`), withId(id))).status, id).toBe(404);
+      expect((await patch(id, { title: "mine" })).status, id).toBe(404);
+      expect((await remove(id)).status, id).toBe(404);
+      expect((await move(id, { prevId: null, nextId: null })).status, id).toBe(404);
+    }
+  });
+});
+
+describe("POST /api/v1/tasks/{id}/reorder", () => {
+  async function backlogOrder(): Promise<string[]> {
+    const tasks = await api().getTasks();
+    return sortBacklogTasks(tasks.filter(isBacklogTask)).map((t) => t.title);
+  }
+
+  it("moves a Backlog task between two neighbours (204)", async () => {
+    const a = await createTask({ title: "a" });
+    const b = await createTask({ title: "b" });
+    const c = await createTask({ title: "c" });
+    expect(await backlogOrder()).toEqual(["a", "b", "c"]);
+
+    const response = await move(c.id, { prevId: a.id, nextId: b.id });
+    expect(response.status).toBe(204);
+    expect(await backlogOrder()).toEqual(["a", "c", "b"]);
+    expect((await move(a.id, { prevId: b.id, nextId: null })).status).toBe(204);
+    expect(await backlogOrder()).toEqual(["c", "b", "a"]);
+  });
+
+  it("answers 422 for a stale neighbour and for a task outside the Backlog", async () => {
+    const a = await createTask({ title: "a" });
+    const b = await createTask({ title: "b" });
+    await remove(b.id);
+    expect((await issuesOf(await move(a.id, { prevId: b.id, nextId: null })))[0].path).toBe("id");
+
+    const planned = await createTask({ title: "planned", dueDate: "2026-12-02T08:00:00Z" });
+    expect((await move(planned.id, { prevId: null, nextId: a.id })).status).toBe(422);
+  });
+
+  it("needs both neighbours in the body", async () => {
+    const a = await createTask();
+    expect((await issuesOf(await move(a.id, { prevId: null })))[0].path).toBe("nextId");
+  });
+});

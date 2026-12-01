@@ -1,5 +1,15 @@
 import { z } from "zod";
-import { AppSettingsSchema, LabelSchema, NewLabelSchema } from "@/lib/types";
+import {
+  AppSettingsSchema,
+  LabelSchema,
+  NewLabelSchema,
+  PrioritySchema,
+  TaskSchema,
+  TaskStatusSchema,
+  type NewTask,
+  type Subtask,
+  type Task,
+} from "@/lib/types";
 
 /**
  * Request bodies of `/api/v1` (#310), built from the domain schemas in `lib/types`.
@@ -31,3 +41,72 @@ export const LabelEnsureBodySchema = z
   .object({ names: z.array(LabelSchema.shape.name).min(1).max(MAX_ENSURE_NAMES) })
   .strict();
 export type LabelEnsureBody = z.infer<typeof LabelEnsureBodySchema>;
+
+/**
+ * Due dates over the API (#458): ISO 8601 with an offset or `Z`, like `updatedSince` — a
+ * datetime without a zone would depend on the server. The app itself writes `toISOString()`.
+ */
+const DueDateSchema = z.iso.datetime({ offset: true }).nullable();
+
+/** A subtask in a create body: the server assigns the id. */
+const SubtaskCreateSchema = z
+  .object({ title: TaskSchema.shape.title, done: z.boolean().default(false) })
+  .strict();
+
+/** A subtask in a patch body: the list replaces the old one; a sent `id` is kept. */
+const SubtaskPatchSchema = SubtaskCreateSchema.extend({ id: z.string().min(1).optional() });
+
+/**
+ * `POST /api/v1/tasks` — only `title` is required, the rest has the drawer's defaults.
+ * `seriesId`, `status`, `sortOrder` and timestamps are refused: occurrences belong to their
+ * series, a new task is open and lands at the bottom of the Backlog.
+ */
+export const TaskCreateBodySchema = z
+  .object({
+    title: TaskSchema.shape.title,
+    notes: z.string().optional(),
+    priority: PrioritySchema.default("none"),
+    dueDate: DueDateSchema.default(null),
+    allDay: z.boolean().default(false),
+    labelIds: z.array(z.string()).default([]),
+    subtasks: z.array(SubtaskCreateSchema).default([]),
+  })
+  .strict();
+export type TaskCreateBody = z.infer<typeof TaskCreateBodySchema>;
+
+/** `PATCH /api/v1/tasks/{id}` — any subset; `completedAt` follows `status` on the server. */
+export const TaskPatchBodySchema = z
+  .object({
+    title: TaskSchema.shape.title,
+    notes: z.string(),
+    status: TaskStatusSchema,
+    priority: PrioritySchema,
+    dueDate: DueDateSchema,
+    allDay: z.boolean(),
+    labelIds: z.array(z.string()),
+    subtasks: z.array(SubtaskPatchSchema),
+  })
+  .partial()
+  .strict();
+export type TaskPatchBody = z.infer<typeof TaskPatchBodySchema>;
+
+/** `POST /api/v1/tasks/{id}/reorder` — the Backlog move (#75) between two neighbours. */
+export const TaskReorderBodySchema = z
+  .object({ prevId: z.string().nullable(), nextId: z.string().nullable() })
+  .strict();
+export type TaskReorderBody = z.infer<typeof TaskReorderBodySchema>;
+
+function toSubtasks(list: { id?: string; title: string; done: boolean }[]): Subtask[] {
+  return list.map(({ id, title, done }) => ({ id: id ?? crypto.randomUUID(), title, done }));
+}
+
+/** A parsed create body → the service input (`NewTask`), with fresh subtask ids. */
+export function newTaskFromBody(body: TaskCreateBody): NewTask {
+  return { ...body, subtasks: toSubtasks(body.subtasks), seriesId: null };
+}
+
+/** A parsed patch body → the service patch; subtasks without an id get a fresh one. */
+export function taskPatchFromBody(body: TaskPatchBody): Partial<Task> {
+  const { subtasks, ...rest } = body;
+  return subtasks === undefined ? rest : { ...rest, subtasks: toSubtasks(subtasks) };
+}

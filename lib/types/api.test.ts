@@ -5,7 +5,12 @@ import {
   LabelEnsureBodySchema,
   LabelPatchBodySchema,
   MAX_ENSURE_NAMES,
+  newTaskFromBody,
   SettingsPatchBodySchema,
+  TaskCreateBodySchema,
+  TaskPatchBodySchema,
+  taskPatchFromBody,
+  TaskReorderBodySchema,
 } from "@/lib/types/api";
 
 describe("SettingsPatchBodySchema (#455)", () => {
@@ -52,5 +57,65 @@ describe("label body schemas (#457)", () => {
     expect(LabelEnsureBodySchema.safeParse({ names: [""] }).success).toBe(false);
     const tooMany = Array.from({ length: MAX_ENSURE_NAMES + 1 }, (_, i) => `l${i}`);
     expect(LabelEnsureBodySchema.safeParse({ names: tooMany }).success).toBe(false);
+  });
+});
+
+describe("task body schemas (#458)", () => {
+  it("create fills the defaults and the builder adds subtask ids and seriesId null", () => {
+    const body = TaskCreateBodySchema.parse({ title: "Call mom", subtasks: [{ title: "dial" }] });
+    expect(body).toEqual({
+      title: "Call mom",
+      priority: "none",
+      dueDate: null,
+      allDay: false,
+      labelIds: [],
+      subtasks: [{ title: "dial", done: false }],
+    });
+    const input = newTaskFromBody(body);
+    expect(input.seriesId).toBeNull();
+    expect(input.subtasks).toEqual([{ id: expect.any(String), title: "dial", done: false }]);
+  });
+
+  it("create refuses server-owned fields, a subtask id and a due date without a zone", () => {
+    for (const extra of [
+      { status: "open" },
+      { seriesId: null },
+      { completedAt: null },
+      { sortOrder: null },
+      { subtasks: [{ id: "x", title: "a" }] },
+      { dueDate: "2026-12-02T09:00:00" },
+      { dueDate: "tomorrow" },
+    ]) {
+      const result = TaskCreateBodySchema.safeParse({ title: "x", ...extra });
+      expect(result.success, JSON.stringify(extra)).toBe(false);
+    }
+    expect(
+      TaskCreateBodySchema.safeParse({ title: "x", dueDate: "2026-12-02T08:00:00Z" }).success,
+    ).toBe(true);
+  });
+
+  it("patch takes any subset, keeps sent subtask ids and never completedAt", () => {
+    expect(taskPatchFromBody(TaskPatchBodySchema.parse({}))).toEqual({});
+    const patch = taskPatchFromBody(
+      TaskPatchBodySchema.parse({
+        status: "done",
+        subtasks: [{ id: "s1", title: "a" }, { title: "b" }],
+      }),
+    );
+    expect(patch.status).toBe("done");
+    expect(patch.subtasks).toEqual([
+      { id: "s1", title: "a", done: false },
+      { id: expect.any(String), title: "b", done: false },
+    ]);
+    expect(TaskPatchBodySchema.safeParse({ completedAt: null }).success).toBe(false);
+    expect(TaskPatchBodySchema.safeParse({ seriesId: null }).success).toBe(false);
+  });
+
+  it("reorder needs both neighbours, null for the start or end", () => {
+    expect(TaskReorderBodySchema.parse({ prevId: null, nextId: "b" })).toEqual({
+      prevId: null,
+      nextId: "b",
+    });
+    expect(TaskReorderBodySchema.safeParse({ prevId: null }).success).toBe(false);
   });
 });
