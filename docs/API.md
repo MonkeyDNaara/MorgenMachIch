@@ -8,14 +8,36 @@ contract, body parsing, CSRF checks), the request schemas in `lib/types/api.ts`.
 
 ## Endpoints
 
-| Method  | Path               | Access | Body                                                 | Success                     | Issue |
-| ------- | ------------------ | ------ | ---------------------------------------------------- | --------------------------- | ----- |
-| `GET`   | `/api/v1/settings` | read   | —                                                    | `200 { data: AppSettings }` | #455  |
-| `PATCH` | `/api/v1/settings` | write  | `{ statsSince?: string \| null, timeZone?: string }` | `200 { data: AppSettings }` | #455  |
+| Method   | Path                           | Access | Body                                                 | Success                                               | Issue |
+| -------- | ------------------------------ | ------ | ---------------------------------------------------- | ----------------------------------------------------- | ----- |
+| `GET`    | `/api/v1/settings`             | read   | —                                                    | `200 { data: AppSettings }`                           | #455  |
+| `PATCH`  | `/api/v1/settings`             | write  | `{ statsSince?: string \| null, timeZone?: string }` | `200 { data: AppSettings }`                           | #455  |
+| `GET`    | `/api/v1/labels`               | read   | —                                                    | `200 { data: Label[] }`                               | #457  |
+| `GET`    | `/api/v1/labels?updatedSince=` | read   | —                                                    | `200 { data: { items, deleted }, meta: { cursor } }`  | #457  |
+| `POST`   | `/api/v1/labels`               | write  | `{ name: string, color: LabelColor }`                | `201 { data: Label }`                                 | #457  |
+| `GET`    | `/api/v1/labels/{id}`          | read   | —                                                    | `200 { data: Label }`                                 | #457  |
+| `PATCH`  | `/api/v1/labels/{id}`          | write  | `{ name?: string, color?: LabelColor }`              | `200 { data: Label }`                                 | #457  |
+| `DELETE` | `/api/v1/labels/{id}`          | delete | —                                                    | `204`                                                 | #457  |
+| `GET`    | `/api/v1/labels/{id}/usage`    | read   | —                                                    | `200 { data: { taskCount: number } }`                 | #457  |
+| `POST`   | `/api/v1/labels/ensure`        | write  | `{ names: string[] }` (1–50)                         | `200 { data: { labels: Label[], created: Label[] } }` | #457  |
 
 `AppSettings` is `{ id: "app", statsSince: string | null, timeZone?: string }`. Without a saved
 row the defaults come back (`statsSince: null`, no `timeZone`); the first `PATCH` must contain
 `timeZone`.
+
+`Label` is `{ id, name, color, createdAt }`; `LabelColor` is one of the 12 palette hexes in
+`lib/constants/labelColors.ts`. Names are unique per user the way a `#tag` matches them
+("Deep work" = "deep-work"): a clash is a `422` with the path `name`. Lists are oldest first.
+
+- **Delete** is a soft delete: the label disappears from every task and series, and those
+  tasks and series appear in their changes feeds.
+- **Usage** counts the not-deleted tasks that carry the label (the number in the delete dialog).
+- **Ensure** returns the labels for `names` in that order, matching existing ones like a
+  `#tag` and creating the missing ones with the next unused palette colors (`created` lists the
+  new ones). It is idempotent — the way agents set up their labels (see below).
+- Unknown or repeated query parameters are a `422` with the parameter name as the path, so a
+  typo like `?since=` never returns the full list silently.
+- An unknown or another user's `{id}` (also a malformed one) is `404 not_found`.
 
 ## Conventions
 
@@ -66,8 +88,8 @@ an unknown field). Fields the server owns — `id`, `userId`, `source`, timestam
 
 ### Changes feed (`updatedSince`)
 
-n8n and Claude poll "what changed since my last call". The services exist (#456); the list
-routes of labels (#457), tasks (#458) and series (#459) expose them as `?updatedSince=`:
+n8n and Claude poll "what changed since my last call". The list routes of labels (#457),
+tasks (#458) and series (#459) answer `?updatedSince=` with the feed of #456:
 
 ```json
 {
@@ -76,8 +98,9 @@ routes of labels (#457), tasks (#458) and series (#459) expose them as `?updated
 }
 ```
 
-- `updatedSince` is an ISO 8601 datetime with an offset or `Z`; anything else is a
-  `422 validation` with the path `updatedSince`.
+- `updatedSince` is an ISO 8601 datetime with an offset or `Z`; anything else — also sending
+  it twice — is a `422 validation` with the path `updatedSince`. The cursor always comes from
+  the server clock.
 - `items` are live rows with `updated_at > updatedSince` (tasks with subtasks and `labelIds`,
   occurrences topped up first); `deleted` are soft-deleted rows, only id and `deletedAt`.
 - Send `meta.cursor` as the next `updatedSince`. It lies **5 s before** the request started, so
@@ -113,6 +136,35 @@ curl -s -X PATCH https://morgenmachich.de/api/v1/settings \
   -H "Origin: https://morgenmachich.de" \
   -H "Content-Type: application/json" \
   -d '{"timeZone":"Europe/Berlin"}'
+```
+
+Labels, and the changes feed since a cursor:
+
+```bash
+curl -s https://morgenmachich.de/api/v1/labels -H "Cookie: $COOKIE"
+
+curl -s 'https://morgenmachich.de/api/v1/labels?updatedSince=2026-12-01T08:00:00Z' \
+  -H "Cookie: $COOKIE"
+
+curl -s -X POST https://morgenmachich.de/api/v1/labels \
+  -H "Cookie: $COOKIE" \
+  -H "Origin: https://morgenmachich.de" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"errands","color":"<hex from lib/constants/labelColors.ts>"}'
+
+curl -s -X DELETE https://morgenmachich.de/api/v1/labels/<id> \
+  -H "Cookie: $COOKIE" \
+  -H "Origin: https://morgenmachich.de"
+```
+
+The Work Agent sets up its label set once with `ensure` (safe to repeat):
+
+```bash
+curl -s -X POST https://morgenmachich.de/api/v1/labels/ensure \
+  -H "Cookie: $COOKIE" \
+  -H "Origin: https://morgenmachich.de" \
+  -H "Content-Type: application/json" \
+  -d '{"names":["application","post","job-search","interview","image","feature"]}'
 ```
 
 Locally, use `http://localhost:3000` for both the URL and the `Origin`.
