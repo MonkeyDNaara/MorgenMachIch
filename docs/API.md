@@ -8,18 +8,25 @@ contract, body parsing, CSRF checks), the request schemas in `lib/types/api.ts`.
 
 ## Endpoints
 
-| Method   | Path                           | Access | Body                                                 | Success                                               | Issue |
-| -------- | ------------------------------ | ------ | ---------------------------------------------------- | ----------------------------------------------------- | ----- |
-| `GET`    | `/api/v1/settings`             | read   | —                                                    | `200 { data: AppSettings }`                           | #455  |
-| `PATCH`  | `/api/v1/settings`             | write  | `{ statsSince?: string \| null, timeZone?: string }` | `200 { data: AppSettings }`                           | #455  |
-| `GET`    | `/api/v1/labels`               | read   | —                                                    | `200 { data: Label[] }`                               | #457  |
-| `GET`    | `/api/v1/labels?updatedSince=` | read   | —                                                    | `200 { data: { items, deleted }, meta: { cursor } }`  | #457  |
-| `POST`   | `/api/v1/labels`               | write  | `{ name: string, color: LabelColor }`                | `201 { data: Label }`                                 | #457  |
-| `GET`    | `/api/v1/labels/{id}`          | read   | —                                                    | `200 { data: Label }`                                 | #457  |
-| `PATCH`  | `/api/v1/labels/{id}`          | write  | `{ name?: string, color?: LabelColor }`              | `200 { data: Label }`                                 | #457  |
-| `DELETE` | `/api/v1/labels/{id}`          | delete | —                                                    | `204`                                                 | #457  |
-| `GET`    | `/api/v1/labels/{id}/usage`    | read   | —                                                    | `200 { data: { taskCount: number } }`                 | #457  |
-| `POST`   | `/api/v1/labels/ensure`        | write  | `{ names: string[] }` (1–50)                         | `200 { data: { labels: Label[], created: Label[] } }` | #457  |
+| Method   | Path                           | Access | Body                                                                         | Success                                               | Issue |
+| -------- | ------------------------------ | ------ | ---------------------------------------------------------------------------- | ----------------------------------------------------- | ----- |
+| `GET`    | `/api/v1/settings`             | read   | —                                                                            | `200 { data: AppSettings }`                           | #455  |
+| `PATCH`  | `/api/v1/settings`             | write  | `{ statsSince?: string \| null, timeZone?: string }`                         | `200 { data: AppSettings }`                           | #455  |
+| `GET`    | `/api/v1/labels`               | read   | —                                                                            | `200 { data: Label[] }`                               | #457  |
+| `GET`    | `/api/v1/labels?updatedSince=` | read   | —                                                                            | `200 { data: { items, deleted }, meta: { cursor } }`  | #457  |
+| `POST`   | `/api/v1/labels`               | write  | `{ name: string, color: LabelColor }`                                        | `201 { data: Label }`                                 | #457  |
+| `GET`    | `/api/v1/labels/{id}`          | read   | —                                                                            | `200 { data: Label }`                                 | #457  |
+| `PATCH`  | `/api/v1/labels/{id}`          | write  | `{ name?: string, color?: LabelColor }`                                      | `200 { data: Label }`                                 | #457  |
+| `DELETE` | `/api/v1/labels/{id}`          | delete | —                                                                            | `204`                                                 | #457  |
+| `GET`    | `/api/v1/labels/{id}/usage`    | read   | —                                                                            | `200 { data: { taskCount: number } }`                 | #457  |
+| `POST`   | `/api/v1/labels/ensure`        | write  | `{ names: string[] }` (1–50)                                                 | `200 { data: { labels: Label[], created: Label[] } }` | #457  |
+| `GET`    | `/api/v1/tasks`                | read   | —                                                                            | `200 { data: Task[] }`                                | #458  |
+| `GET`    | `/api/v1/tasks?updatedSince=`  | read   | —                                                                            | `200 { data: { items, deleted }, meta: { cursor } }`  | #458  |
+| `POST`   | `/api/v1/tasks`                | write  | `{ title, notes?, priority?, dueDate?, allDay?, labelIds?, subtasks? }`      | `201 { data: Task }`                                  | #458  |
+| `GET`    | `/api/v1/tasks/{id}`           | read   | —                                                                            | `200 { data: Task }`                                  | #458  |
+| `PATCH`  | `/api/v1/tasks/{id}`           | write  | any of `title, notes, status, priority, dueDate, allDay, labelIds, subtasks` | `200 { data: Task }`                                  | #458  |
+| `DELETE` | `/api/v1/tasks/{id}`           | delete | —                                                                            | `204`                                                 | #458  |
+| `POST`   | `/api/v1/tasks/{id}/reorder`   | write  | `{ prevId: string \| null, nextId: string \| null }`                         | `204`                                                 | #458  |
 
 `AppSettings` is `{ id: "app", statsSince: string | null, timeZone?: string }`. Without a saved
 row the defaults come back (`statsSince: null`, no `timeZone`); the first `PATCH` must contain
@@ -38,6 +45,27 @@ row the defaults come back (`statsSince: null`, no `timeZone`); the first `PATCH
 - Unknown or repeated query parameters are a `422` with the parameter name as the path, so a
   typo like `?since=` never returns the full list silently.
 - An unknown or another user's `{id}` (also a malformed one) is `404 not_found`.
+
+`Task` is `{ id, title, notes?, status, priority, dueDate, allDay, labelIds, subtasks,
+seriesId, createdAt, updatedAt, completedAt, sortOrder }` with `status` `open | done | skipped`,
+`priority` `none | low | medium | high` and subtasks `{ id, title, done }`.
+
+- **Create** needs only `title`. Defaults: `priority: "none"`, `dueDate: null`, `allDay: false`,
+  `labelIds: []`, `subtasks: []`. Subtasks are `{ title, done? }` — the server assigns the ids.
+  `status`, `seriesId`, `sortOrder`, `completedAt` and timestamps are refused (422): a new task is
+  open, lands at the bottom of the Backlog, and occurrences belong to their series.
+- **Patch** takes any subset. `labelIds` and `subtasks` replace the old lists; a subtask with an
+  `id` keeps it, one without gets a new id. `completedAt` is the server's: set when the task
+  becomes `done`, kept while it stays done, cleared otherwise.
+- `dueDate` is an ISO 8601 datetime with an offset or `Z` (or `null`); answers use `Z`.
+- A label id that isn't the user's is `403 forbidden`.
+- **Reorder** is the Backlog drag (#75): `prevId` / `nextId` are the tasks shown directly above
+  and below the drop position (`null` at the top / bottom). `404` for an unknown task, `422` with
+  the path `id` when the task or a neighbour isn't in the Backlog (any more).
+- `GET /tasks` (also with `updatedSince`) first generates the series occurrences that are due,
+  at most once per local day — a GET with a side effect, on purpose, so a new day's occurrences
+  show up.
+- No filters besides `updatedSince` in v1; unknown query parameters are a `422`.
 
 ## Conventions
 
@@ -153,6 +181,26 @@ curl -s -X POST https://morgenmachich.de/api/v1/labels \
   -d '{"name":"errands","color":"<hex from lib/constants/labelColors.ts>"}'
 
 curl -s -X DELETE https://morgenmachich.de/api/v1/labels/<id> \
+  -H "Cookie: $COOKIE" \
+  -H "Origin: https://morgenmachich.de"
+```
+
+Tasks — create with only a title, finish it, delete it:
+
+```bash
+curl -s -X POST https://morgenmachich.de/api/v1/tasks \
+  -H "Cookie: $COOKIE" \
+  -H "Origin: https://morgenmachich.de" \
+  -H "Content-Type: application/json" \
+  -d '{"title":"Call mom"}'
+
+curl -s -X PATCH https://morgenmachich.de/api/v1/tasks/<id> \
+  -H "Cookie: $COOKIE" \
+  -H "Origin: https://morgenmachich.de" \
+  -H "Content-Type: application/json" \
+  -d '{"status":"done"}'
+
+curl -s -X DELETE https://morgenmachich.de/api/v1/tasks/<id> \
   -H "Cookie: $COOKIE" \
   -H "Origin: https://morgenmachich.de"
 ```
