@@ -76,7 +76,9 @@ export function findDateCandidates(masked: string, now: Date): DateCandidate[] {
   for (const parser of DATE_PARSERS) {
     for (const result of parser.parse(masked, now, { forwardDate: true })) {
       if (isFalsePositive(result, masked)) continue;
-      let start = result.index;
+      // chrono's German parser keeps the whitespace before a match in
+      // `result.text`; after blanked tags that is a long run (#500).
+      let start = result.index + result.text.length - result.text.trimStart().length;
       const end = result.index + result.text.length;
       const preposition = LEADING_PREPOSITION.exec(masked.slice(0, start));
       if (preposition) start -= preposition[1].length;

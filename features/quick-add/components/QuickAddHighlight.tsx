@@ -55,6 +55,8 @@ export default function QuickAddHighlight({
   };
 
   for (const token of tokens) {
+    // An overlapping token would move the cursor back and paint text twice (#500).
+    if (token.start < cursor) continue;
     pushPlain(token.start);
     parts.push(
       <span key={token.id} style={{ color: inkColor(tokenColor(token, labels)) }}>

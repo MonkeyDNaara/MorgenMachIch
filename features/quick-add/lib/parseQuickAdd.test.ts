@@ -225,3 +225,24 @@ describe("parseQuickAdd (#202)", () => {
     expect(r.ignoredTokens).toEqual([]);
   });
 });
+
+describe("parseQuickAdd: date after tags (#500)", () => {
+  const spans = (text: string) => p(text).tokens.map((t) => text.slice(t.start, t.end));
+
+  it.each([
+    ["Rubberband #family #work !medium morgen", "morgen"],
+    ["Rubberband #family #work !medium tomorrow", "tomorrow"],
+    ["Rubberband #family #work !medium bis morgen", "bis morgen"],
+  ])("keeps the date token to the date words in %j", (text, date) => {
+    expect(spans(text)).toEqual(["#family", "#work", "!medium", date]);
+    expect(p(text).tokens.at(-1)?.id).toBe(`date:${date}`);
+    expect(localStamp(p(text).dueDate)).toBe("2026-10-8 0:00");
+  });
+
+  it("never returns overlapping tokens", () => {
+    const { tokens } = p("Rubberband um Handgelenk #family #work !medium morgen");
+    tokens.forEach((token, i) => {
+      if (i > 0) expect(token.start).toBeGreaterThanOrEqual(tokens[i - 1].end);
+    });
+  });
+});
