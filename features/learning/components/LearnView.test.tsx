@@ -206,6 +206,23 @@ describe("LearnView (#467)", () => {
     expect(currentStep()).toBe("Explanation");
   });
 
+  it("a new quiz for the same topic starts unanswered (#502)", async () => {
+    route({ "quiz/answer": () => Response.json({ data: RESULT(false) }) });
+    await renderView();
+    await toQuiz();
+    answerAll();
+    fireEvent.click(screen.getByRole("button", { name: /Submit/ }));
+    await screen.findByText("Not passed");
+    fireEvent.click(screen.getByRole("button", { name: /New quiz/ }));
+    await screen.findByRole("radiogroup", { name: /What is captured/ });
+    expect(screen.getByText("0 / 3 answered")).toBeTruthy();
+    for (const group of questionGroups()) {
+      for (const radio of within(group).getAllByRole("radio")) {
+        expect(radio.getAttribute("aria-checked")).toBe("false");
+      }
+    }
+  });
+
   it("keeps the answers and offers Retry submit when submitting fails", async () => {
     route({
       "quiz/answer": () =>
