@@ -183,7 +183,7 @@ describe("/api/learning (#462)", () => {
     expect(await response.json()).toEqual({ data: empty });
   });
 
-  it("review: n8n down or an answer without last_reviewed_at is 503 learning_offline", async () => {
+  it("review: n8n down is 503 learning_offline, an answer without last_reviewed_at 502 (#504)", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     n8n.mockRejectedValue(new TypeError("fetch failed"));
     const down = await review(get("review"), noParams);
@@ -195,7 +195,7 @@ describe("/api/learning (#462)", () => {
     );
     n8nAnswers(withoutLast);
     const bad = await review(get("review"), noParams);
-    expect(bad.status).toBe(503);
-    expect((await bad.json()).error.code).toBe("learning_offline");
+    expect(bad.status).toBe(502);
+    expect((await bad.json()).error.code).toBe("learning_bad_answer");
   });
 });

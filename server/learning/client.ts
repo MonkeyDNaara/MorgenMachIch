@@ -16,6 +16,15 @@ export function learningOffline(): ApiError {
   return new ApiError(503, "learning_offline", "Learning is offline. Is the Mac on?");
 }
 
+/** n8n answered, but not with what the contract expects (#504): not shown as offline. */
+export function learningBadAnswer(): ApiError {
+  return new ApiError(502, "learning_bad_answer", "The learning agent sent an unexpected answer.");
+}
+
+function isJson(response: Response): boolean {
+  return response.headers.get("content-type")?.toLowerCase().includes("json") ?? false;
+}
+
 type CallOptions = {
   body?: unknown;
   fetchImpl?: typeof fetch;
@@ -23,7 +32,7 @@ type CallOptions = {
 };
 
 async function readJsonBody(response: Response): Promise<unknown> {
-  if (!response.headers.get("content-type")?.toLowerCase().includes("json")) return undefined;
+  if (!isJson(response)) return undefined;
   try {
     return await response.json();
   } catch {
@@ -37,8 +46,10 @@ async function readJsonBody(response: Response): Promise<unknown> {
  *
  * - 2xx with a valid JSON body → the parsed data
  * - JSON 400 → 422 `validation`, JSON 404 → 404 `not_found` (n8n's own checks)
- * - everything else → 503 `learning_offline`: timeout, network error, 5xx, 403 (wrong key),
- *   a non-JSON answer (offline ngrok sends an HTML 404) or a body that fails the schema
+ * - 2xx JSON that can't be parsed or fails the schema → 502 `learning_bad_answer` (#504): n8n
+ *   is up, but a workflow returns the wrong shape; the Zod issues go to the server log only
+ * - everything else → 503 `learning_offline`: timeout, network error, 5xx, 403 (wrong key) or
+ *   a non-JSON answer (offline ngrok sends an HTML 404, its warning page an HTML 200)
  */
 export async function callLearning<T>(
   env: LearningEnv,
@@ -70,10 +81,14 @@ export async function callLearning<T>(
 
   const json = await readJsonBody(response);
   if (response.ok) {
+    if (!isJson(response)) {
+      console.error(`[learning] ${action}: n8n answered ${response.status} without JSON`);
+      throw learningOffline();
+    }
     const result = schema.safeParse(json);
     if (result.success) return result.data;
     console.error(`[learning] ${action}: unexpected answer`, result.error.issues);
-    throw learningOffline();
+    throw learningBadAnswer();
   }
   if (json !== undefined && response.status === 400) {
     throw new ApiError(422, "validation", "The learning agent refused the request.");

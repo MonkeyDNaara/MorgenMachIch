@@ -207,6 +207,31 @@ describe("learning store: offline, hidden and errors (#466)", () => {
     ]);
   });
 
+  it("shows a 502 bad answer as an error with the server's message, not offline (#504)", async () => {
+    const net = controlledFetch();
+    const store = createLearningStore({ fetchImpl: net.fetchImpl, slot: "review" });
+    const first = store.ensureLoaded();
+    net.answer(fail(502, "learning_bad_answer", "The learning agent sent an unexpected answer."));
+    await first;
+    expect(store.getSnapshot()).toMatchObject({
+      phase: "error",
+      error: {
+        code: "learning_bad_answer",
+        message: "The learning agent sent an unexpected answer.",
+      },
+    });
+
+    const retry = store.retry();
+    expect(store.getSnapshot().phase).toBe("loading");
+    net.answer(ok(REVIEW_TOPIC));
+    await retry;
+    expect(store.getSnapshot()).toMatchObject({ phase: "ready", error: null });
+    expect(net.calls.map((call) => call.url)).toEqual([
+      "/api/learning/review",
+      "/api/learning/review",
+    ]);
+  });
+
   it("goes offline when the network fails", async () => {
     const net = controlledFetch();
     const store = createLearningStore({ fetchImpl: net.fetchImpl });

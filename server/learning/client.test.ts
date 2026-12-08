@@ -72,19 +72,34 @@ describe("callLearning (#462)", () => {
     ).toMatchObject({ status: 404, code: "not_found" });
   });
 
-  it("treats offline ngrok (HTML 404), 5xx, a wrong key and bad answers as offline", async () => {
+  it("treats offline ngrok (HTML 404 or 200), 5xx and a wrong key as offline", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     for (const fetchImpl of [
       answer("<html>ERR_NGROK_3200</html>", 404, "text/html"),
+      answer("<html>ngrok warning</html>", 200, "text/html"),
       answer('{"message":"boom"}', 500),
       answer("", 403, "text/plain"),
-      answer("not json", 200, "application/json"),
-      answer(JSON.stringify({ id: "x" })),
     ]) {
       expect(await failure(callLearning(ENV, "today", Schema, { fetchImpl }))).toMatchObject(
         OFFLINE,
       );
     }
+  });
+
+  it("answers 502 learning_bad_answer when n8n sends JSON that breaks the contract (#504)", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const fetchImpl of [
+      answer("not json", 200, "application/json"),
+      answer(JSON.stringify({ id: "x" })),
+      answer(JSON.stringify({ id: 1 })),
+    ]) {
+      expect(await failure(callLearning(ENV, "review", Schema, { fetchImpl }))).toEqual({
+        status: 502,
+        code: "learning_bad_answer",
+        message: "The learning agent sent an unexpected answer.",
+      });
+    }
+    expect(JSON.stringify(log.mock.calls)).not.toContain(ENV.LEARNING_API_KEY);
   });
 
   it("treats a network error and a timeout as offline, without leaking the URL or key", async () => {
