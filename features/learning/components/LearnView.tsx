@@ -20,6 +20,7 @@ import { learnMetaOf } from "@/features/learning/lib/learnMeta";
 import { NEW_TOPIC_TOMORROW } from "@/features/learning/lib/learnRhythm";
 import { LOADING_LABEL } from "@/features/learning/lib/loadingLabels";
 import { CANCEL_AFTER_SECONDS } from "@/features/learning/lib/loadingProgress";
+import type { LearningQuiz } from "@/lib/types/learning";
 
 const STEP_NAME = ["Explanation", "Quiz", "Result"] as const;
 
@@ -72,10 +73,12 @@ function LearnSlotView({ slot }: { slot: LearningSlot }) {
   const { phase, action, topic, quiz, result, error, elapsedSeconds } = learning;
   const [rereading, setRereading] = useState(false);
   // The quiz choices live here (next to the sticky Submit) and survive a failed submit.
-  const [answers, setAnswers] = useState<{ quizId: number | null; values: (number | null)[] }>({
-    quizId: null,
-    values: [],
-  });
+  // Keyed by the quiz object, not its id: the id is the topic's, so every quiz of a topic
+  // shares it, while each loaded quiz is a new object (#502).
+  const [answers, setAnswers] = useState<{
+    quiz: LearningQuiz | null;
+    values: (number | null)[];
+  }>({ quiz: null, values: [] });
   const panelRef = useRef<HTMLDivElement>(null);
   const previousStep = useRef<number | null>(null);
 
@@ -128,7 +131,7 @@ function LearnSlotView({ slot }: { slot: LearningSlot }) {
     </span>
   ) : null;
 
-  const picked = answers.quizId === quiz?.id ? answers.values : [];
+  const picked = quiz && answers.quiz === quiz ? answers.values : [];
   const answeredCount = quiz ? quiz.questions.filter((_, i) => picked[i] != null).length : 0;
 
   let body: ReactNode;
@@ -224,7 +227,7 @@ function LearnSlotView({ slot }: { slot: LearningSlot }) {
         onSelect={(question, option) => {
           const values = quiz.questions.map((_, i) => picked[i] ?? null);
           values[question] = option;
-          setAnswers({ quizId: quiz.id, values });
+          setAnswers({ quiz, values });
         }}
       />
     );
