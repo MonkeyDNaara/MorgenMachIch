@@ -173,8 +173,9 @@ behind ngrok, so the app calls it **server side** through
 
 The routes are **owner only**: everyone except `LEARNING_OWNER_ID` — and everyone while the
 three `LEARNING_*` variables are unset — gets a 404, as if the routes didn't exist. When n8n
-can't be reached (Mac asleep, ngrok down, timeout after 60 s, a 5xx or an unexpected answer)
-they answer `503 learning_offline`. The routes use the `/api/v1` error contract and CSRF checks
+can't be reached (Mac asleep, ngrok down, timeout after 60 s, a 5xx) they answer
+`503 learning_offline`; when n8n answers with JSON that breaks the contract they answer
+`502 learning_bad_answer` (#504), so the card shows an error instead of "offline". The routes use the `/api/v1` error contract and CSRF checks
 (`docs/API.md`), but they are a personal proxy and not part of the data API.
 
 `GET /api/learning/review` (#478) returns the review of the day: one topic that was understood

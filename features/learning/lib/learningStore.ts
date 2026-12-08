@@ -127,7 +127,8 @@ type StoreOptions = { fetchImpl?: typeof fetch; slot?: LearningSlot };
  * Rules (decided in #466):
  * - `401` → `hidden`. `404` → `hidden` until a request has worked once (the proxy answers 404
  *   to everyone but the owner); after that a 404 means the topic is gone → `error`.
- * - `503` and network errors → `offline`; JSON `422` → `error` with the server's message.
+ * - `503` and network errors → `offline`; JSON `422` and `502 learning_bad_answer` (#504) →
+ *   `error` with the server's message.
  * - A second call while a request runs does nothing (a double click) and returns the same promise.
  * - Cancel restores the earlier phase; without a topic to go back to it shows `offline`.
  * - Two stores, one per slot (#479), so a slow `today` doesn't block the review.
