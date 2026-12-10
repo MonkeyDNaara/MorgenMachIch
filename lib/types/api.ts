@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ExerciseKindSchema, ExerciseNameSchema, NewExerciseSchema } from "@/lib/types/training";
 import {
   AppSettingsSchema,
   LabelSchema,
@@ -110,3 +111,28 @@ export function taskPatchFromBody(body: TaskPatchBody): Partial<Task> {
   const { subtasks, ...rest } = body;
   return subtasks === undefined ? rest : { ...rest, subtasks: toSubtasks(subtasks) };
 }
+
+/* ── Training (#508) ── */
+
+/** `POST /api/v1/exercises` — `kind` defaults to `strength`. */
+export const ExerciseCreateBodySchema = NewExerciseSchema.strict();
+export type ExerciseCreateBody = z.infer<typeof ExerciseCreateBodySchema>;
+
+/** `PATCH /api/v1/exercises/{id}` — rename and/or change the kind; at least one field. */
+export const ExercisePatchBodySchema = z
+  .object({ name: ExerciseNameSchema, kind: ExerciseKindSchema })
+  .partial()
+  .strict()
+  .refine((patch) => patch.name !== undefined || patch.kind !== undefined, {
+    message: "Send name and/or kind",
+  });
+export type ExercisePatchBody = z.infer<typeof ExercisePatchBodySchema>;
+
+/** `POST /api/v1/exercises/ensure` — exercises for these names, creating the missing ones. */
+export const ExerciseEnsureBodySchema = z
+  .object({
+    names: z.array(ExerciseNameSchema).min(1).max(MAX_ENSURE_NAMES),
+    kind: ExerciseKindSchema.optional(),
+  })
+  .strict();
+export type ExerciseEnsureBody = z.infer<typeof ExerciseEnsureBodySchema>;
