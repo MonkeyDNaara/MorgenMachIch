@@ -221,6 +221,25 @@ export function workoutServices(ctx: ServiceContext) {
     });
   }
 
+  /**
+   * Undo of "Mark as completed" (#433): a completed workout becomes a draft again, with no
+   * completion time. A draft is returned unchanged. The feed shows the change like any other.
+   */
+  async function reopenWorkout(id: string): Promise<Workout> {
+    return db.transaction(async (tx) => {
+      const current = await findWorkout(tx, id);
+      if (current.status === "draft") return current;
+      const now = new Date();
+      const updated = await tx
+        .update(workouts)
+        .set({ status: "draft", completedAt: null, updatedAt: now })
+        .where(and(live, eq(workouts.id, id)))
+        .returning({ id: workouts.id });
+      if (updated.length === 0) throw new NotFoundError("workout", id);
+      return { ...current, status: "draft", completedAt: null, updatedAt: now.toISOString() };
+    });
+  }
+
   async function deleteWorkout(id: string): Promise<void> {
     if (!isUuid(id)) throw new NotFoundError("workout", id);
     const now = new Date();
@@ -315,6 +334,7 @@ export function workoutServices(ctx: ServiceContext) {
     createWorkout,
     updateWorkout,
     completeWorkout,
+    reopenWorkout,
     deleteWorkout,
     templateFrom,
     lastWorkout,

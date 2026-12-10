@@ -212,6 +212,29 @@ describe("complete", () => {
   });
 });
 
+describe("reopen (#433)", () => {
+  it("turns a completed workout back into a draft and is idempotent", async () => {
+    const created = await me.createWorkout(newWorkout({ sets: [newSet(six[0].id)] }));
+    at("2026-12-10T08:30:00Z");
+    await me.completeWorkout(created.id);
+    at("2026-12-10T08:31:00Z");
+    const reopened = await me.reopenWorkout(created.id);
+    expect(reopened).toMatchObject({
+      status: "draft",
+      completedAt: null,
+      updatedAt: "2026-12-10T08:31:00.000Z",
+    });
+    expect(await me.getWorkout(created.id)).toEqual(reopened);
+    expect(await me.reopenWorkout(created.id)).toEqual(reopened);
+  });
+
+  it("never reopens another user's workout", async () => {
+    const created = await me.createWorkout(newWorkout());
+    await me.completeWorkout(created.id);
+    await expect(other.reopenWorkout(created.id)).rejects.toThrow(NotFoundError);
+  });
+});
+
 describe("delete", () => {
   it("soft-deletes: gone from the list, reported as deleted in the feed", async () => {
     const created = await me.createWorkout(newWorkout());

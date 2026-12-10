@@ -1,10 +1,13 @@
 import { z } from "zod";
 import {
+  ExerciseSchema,
   WorkoutSchema,
   WorkoutTemplateSchema,
+  type Exercise,
   type Workout,
   type WorkoutTemplate,
 } from "@/lib/types/training";
+import type { SessionPatch } from "@/features/training/lib/sessionModel";
 
 /**
  * The training page talks to `/api/v1/workouts` directly (#510): server-first, nothing is
@@ -123,4 +126,51 @@ export function draftFromTemplate(template: WorkoutTemplate, date: string) {
       distanceM: set.distanceM,
     })),
   };
+}
+
+const workoutPath = (id: string) => `/api/v1/workouts/${encodeURIComponent(id)}`;
+
+/** One workout with its sets (404 → `TrainingRequestError` with status 404). */
+export function getWorkout(id: string, fetchImpl: typeof fetch = fetch): Promise<Workout> {
+  return request(fetchImpl, WorkoutSchema, workoutPath(id));
+}
+
+/** The session's autosave: all edited fields, `sets` replace all sets. */
+export function saveWorkout(
+  id: string,
+  patch: SessionPatch,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Workout> {
+  return request(fetchImpl, WorkoutSchema, workoutPath(id), { method: "PATCH", body: patch });
+}
+
+/** "Mark as completed" (idempotent). */
+export function completeWorkout(id: string, fetchImpl: typeof fetch = fetch): Promise<Workout> {
+  return request(fetchImpl, WorkoutSchema, `${workoutPath(id)}/complete`, { method: "POST" });
+}
+
+/** The Undo of "Mark as completed": a draft again. */
+export function reopenWorkout(id: string, fetchImpl: typeof fetch = fetch): Promise<Workout> {
+  return request(fetchImpl, WorkoutSchema, `${workoutPath(id)}/reopen`, { method: "POST" });
+}
+
+/** The owner's exercises, for the picker. */
+export function listExercises(fetchImpl: typeof fetch = fetch): Promise<Exercise[]> {
+  return request(fetchImpl, z.array(ExerciseSchema), "/api/v1/exercises");
+}
+
+/** The picker's "Create “…”": the exercise for `name`, created when it is new. */
+export async function ensureExercise(
+  name: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Exercise> {
+  const { exercises } = await request(
+    fetchImpl,
+    z.object({ exercises: z.array(ExerciseSchema), created: z.array(ExerciseSchema) }),
+    "/api/v1/exercises/ensure",
+    { method: "POST", body: { names: [name] } },
+  );
+  const [exercise] = exercises;
+  if (!exercise) throw new TrainingRequestError(200, UNKNOWN_ERROR);
+  return exercise;
 }
