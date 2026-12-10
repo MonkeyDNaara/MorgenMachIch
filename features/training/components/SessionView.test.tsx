@@ -1,0 +1,216 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import SessionView from "@/features/training/components/SessionView";
+import type { Exercise, Workout } from "@/lib/types/training";
+import type { ToastAction } from "@/components/ui/ToastProvider";
+
+const push = vi.fn();
+const notify = vi.fn<(message: string, options?: { action?: ToastAction }) => void>();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+vi.mock("@/components/ui/ToastProvider", () => ({ useToast: () => ({ notify }) }));
+
+const ID = "8d0f6c1e-0000-4000-8000-0000000000aa";
+const SQUAT = "8d0f6c1e-0000-4000-8000-000000000001";
+const ROW = "8d0f6c1e-0000-4000-8000-000000000002";
+
+const exercise = (id: string, name: string): Exercise => ({
+  id,
+  name,
+  kind: "strength",
+  createdAt: "2026-12-01T00:00:00.000Z",
+  updatedAt: "2026-12-01T00:00:00.000Z",
+});
+
+const emptySet = (exerciseId: string, round: number, position: number) => ({
+  exerciseId,
+  round,
+  position,
+  reps: null,
+  weightKg: position === 0 ? 14 : null,
+  durationS: null,
+  distanceM: null,
+});
+
+function draft(): Workout {
+  return {
+    id: ID,
+    date: "2026-12-10",
+    title: "Circuit 40/20",
+    format: "circuit",
+    status: "draft",
+    workS: 40,
+    restS: 20,
+    rounds: 2,
+    durationMin: null,
+    notes: null,
+    completedAt: null,
+    createdAt: "2026-12-10T08:00:00.000Z",
+    updatedAt: "2026-12-10T08:00:00.000Z",
+    sets: [1, 2].flatMap((round) => [emptySet(SQUAT, round, 0), emptySet(ROW, round, 1)]),
+  };
+}
+
+const answer = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+/** An in-memory server for one workout: PATCH stores, complete/reopen flip the status. */
+function fakeServer() {
+  const server = {
+    workout: draft(),
+    failSaves: false,
+    calls: [] as string[],
+    fetch: vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(url);
+      const method = init?.method ?? "GET";
+      server.calls.push(`${method} ${path}`);
+      if (path === "/api/v1/exercises") {
+        return answer(200, {
+          data: [exercise(SQUAT, "Goblet squat"), exercise(ROW, "One-arm row")],
+        });
+      }
+      if (path === "/api/v1/workouts") return answer(200, { data: [server.workout] });
+      if (path === `/api/v1/workouts/${ID}` && method === "GET") {
+        return answer(200, { data: server.workout });
+      }
+      if (path === `/api/v1/workouts/${ID}` && method === "PATCH") {
+        if (server.failSaves) throw new TypeError("Failed to fetch");
+        server.workout = { ...server.workout, ...JSON.parse(String(init?.body)) };
+        return answer(200, { data: server.workout });
+      }
+      if (path.endsWith("/complete")) {
+        server.workout = {
+          ...server.workout,
+          status: "completed",
+          completedAt: "2026-12-10T08:30:00.000Z",
+        };
+        return answer(200, { data: server.workout });
+      }
+      if (path.endsWith("/reopen")) {
+        server.workout = { ...server.workout, status: "draft", completedAt: null };
+        return answer(200, { data: server.workout });
+      }
+      return answer(404, { error: { code: "not_found", message: "no" } });
+    }),
+  };
+  return server;
+}
+
+beforeEach(() => {
+  push.mockReset();
+  notify.mockReset();
+});
+afterEach(cleanup);
+
+async function openSession(server: ReturnType<typeof fakeServer>) {
+  const view = render(<SessionView id={ID} fetchImpl={server.fetch} />);
+  await screen.findByRole("heading", { name: "Circuit 40/20" });
+  return view;
+}
+
+describe("SessionView (#433)", () => {
+  it("keeps the reps entered for round 2 after a reload", async () => {
+    const server = fakeServer();
+    const view = await openSession(server);
+    fireEvent.click(screen.getByRole("button", { name: "Next round" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Reps Goblet squat, round 2" }), {
+      target: { value: "15" },
+    });
+    await waitFor(() => expect(screen.getByText("draft saved")).toBeTruthy(), { timeout: 3000 });
+    expect(server.workout.sets.find((s) => s.round === 2 && s.position === 0)?.reps).toBe(15);
+
+    view.unmount();
+    await openSession(server);
+    fireEvent.click(screen.getByRole("button", { name: "Next round" }));
+    expect(
+      (screen.getByRole("textbox", { name: "Reps Goblet squat, round 2" }) as HTMLInputElement)
+        .value,
+    ).toBe("15");
+  });
+
+  it("shows that a change is not saved, keeps the input and saves it on retry", async () => {
+    const server = fakeServer();
+    server.failSaves = true;
+    await openSession(server);
+    const reps = screen.getByRole("textbox", {
+      name: "Reps One-arm row, round 1",
+    }) as HTMLInputElement;
+    fireEvent.change(reps, { target: { value: "12" } });
+    expect(await screen.findByText("last change not saved", {}, { timeout: 3000 })).toBeTruthy();
+    expect(reps.value).toBe("12");
+
+    server.failSaves = false;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.getByText("draft saved")).toBeTruthy());
+    expect(server.workout.sets.find((s) => s.round === 1 && s.position === 1)?.reps).toBe(12);
+  });
+
+  it("completes only after the finish sheet, with an Undo that makes it a draft again", async () => {
+    const server = fakeServer();
+    await openSession(server);
+    fireEvent.change(screen.getByRole("textbox", { name: "Reps Goblet squat, round 1" }), {
+      target: { value: "16" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Finish training" }));
+    const sheet = screen.getByRole("dialog", { hidden: true });
+    expect(
+      within(sheet).getByRole("heading", { name: "Finish training?", hidden: true }),
+    ).toBeTruthy();
+    fireEvent.change(
+      within(sheet).getByRole("textbox", { name: "Notes (optional)", hidden: true }),
+      {
+        target: { value: "Felt strong" },
+      },
+    );
+    fireEvent.click(within(sheet).getByRole("button", { name: "Mark as completed", hidden: true }));
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/training"));
+    expect(server.workout).toMatchObject({ status: "completed", notes: "Felt strong" });
+    expect(server.workout.durationMin).toBeGreaterThanOrEqual(1);
+    expect(server.workout.sets.find((s) => s.round === 1 && s.position === 0)?.reps).toBe(16);
+
+    const [message, options] = notify.mock.calls[0];
+    expect(message).toBe("Circuit 40/20 completed");
+    await options?.action?.onAction();
+    expect(server.workout.status).toBe("draft");
+    expect(push).toHaveBeenLastCalledWith(`/training/${ID}`);
+  });
+
+  it("Keep training closes the sheet and changes nothing", async () => {
+    const server = fakeServer();
+    await openSession(server);
+    fireEvent.click(screen.getByRole("button", { name: "Finish training" }));
+    fireEvent.click(screen.getByRole("button", { name: "Keep training", hidden: true }));
+    expect(screen.queryByRole("heading", { name: "Finish training?", hidden: true })).toBeNull();
+    expect(server.calls.some((call) => call.endsWith("/complete"))).toBe(false);
+    expect(server.workout.status).toBe("draft");
+  });
+
+  it("adds an existing exercise from the picker and creates a new one", async () => {
+    const server = fakeServer();
+    server.workout = { ...draft(), sets: [] };
+    const created = exercise("8d0f6c1e-0000-4000-8000-000000000003", "Push-ups");
+    const base = server.fetch.getMockImplementation()!;
+    server.fetch.mockImplementation(async (url, init) =>
+      String(url) === "/api/v1/exercises/ensure"
+        ? answer(200, { data: { exercises: [created], created: [created] } })
+        : base(url, init),
+    );
+    await openSession(server);
+    const picker = screen.getByRole("combobox", { name: "Add exercise" });
+    fireEvent.change(picker, { target: { value: "gob" } });
+    fireEvent.keyDown(picker, { key: "Enter" });
+    expect(screen.getByRole("textbox", { name: "Reps Goblet squat, round 1" })).toBeTruthy();
+
+    fireEvent.change(picker, { target: { value: "Push-ups" } });
+    expect(screen.getByRole("option", { name: "Create “Push-ups”" })).toBeTruthy();
+    fireEvent.keyDown(picker, { key: "Enter" });
+    expect(await screen.findByRole("textbox", { name: "Reps Push-ups, round 1" })).toBeTruthy();
+  });
+
+  it("shows not found for an unknown training", async () => {
+    const server = fakeServer();
+    render(<SessionView id="8d0f6c1e-0000-4000-8000-0000000000ff" fetchImpl={server.fetch} />);
+    expect(await screen.findByRole("heading", { name: "Training not found" })).toBeTruthy();
+  });
+});
