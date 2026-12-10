@@ -1,14 +1,18 @@
 import { getTableColumns } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { AppSettingsSchema, LabelSchema, TaskSchema, TaskSeriesSchema } from "@/lib/types";
+import { ExerciseSchema, WorkoutSchema, WorkoutSetSchema } from "@/lib/types/training";
 import {
   appSettings,
+  exercises,
   labels,
   seriesLabels,
   subtasks,
   taskLabels,
   taskSeries,
   tasks,
+  workoutSets,
+  workouts,
 } from "@/server/db/schema";
 
 /**
@@ -54,8 +58,21 @@ describe("schema covers the API types", () => {
     expect(columnsOf(appSettings)).toEqual(expect.arrayContaining(["userId", "timeZone"]));
   });
 
+  it("Training: exercises, workouts and their sets (#432)", () => {
+    for (const field of Object.keys(ExerciseSchema.shape)) {
+      expect(columnsOf(exercises), `exercises.${field}`).toContain(field);
+    }
+    for (const field of Object.keys(WorkoutSchema.shape)) {
+      if (field === "sets") continue; // own table
+      expect(columnsOf(workouts), `workouts.${field}`).toContain(field);
+    }
+    for (const field of Object.keys(WorkoutSetSchema.shape)) {
+      expect(columnsOf(workoutSets), `workout_sets.${field}`).toContain(field);
+    }
+  });
+
   it("every owned table carries user_id and the lifecycle columns", () => {
-    for (const table of [labels, taskSeries, tasks]) {
+    for (const table of [labels, taskSeries, tasks, exercises, workouts]) {
       expect(columnsOf(table)).toEqual(
         expect.arrayContaining(["userId", "createdAt", "updatedAt", "deletedAt", "source"]),
       );

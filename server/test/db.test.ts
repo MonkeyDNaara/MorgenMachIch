@@ -21,12 +21,15 @@ describe("PGlite test database", () => {
     );
     expect(result.rows.map((r) => r.table_name)).toEqual([
       "app_settings",
+      "exercises",
       "labels",
       "series_labels",
       "subtasks",
       "task_labels",
       "task_series",
       "tasks",
+      "workout_sets",
+      "workouts",
     ]);
   });
 
