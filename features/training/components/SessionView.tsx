@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -12,7 +12,6 @@ import {
   CircleCheck,
   CloudOff,
   RefreshCw,
-  Timer,
   Trash2,
   TriangleAlert,
 } from "lucide-react";
@@ -20,8 +19,10 @@ import { useToast } from "@/components/ui/ToastProvider";
 import ExercisePicker from "@/features/training/components/ExercisePicker";
 import FinishSheet from "@/features/training/components/FinishSheet";
 import NumberField from "@/features/training/components/NumberField";
+import TimerPanel from "@/features/training/components/TimerPanel";
 import { useTrainingSession } from "@/features/training/hooks/useTrainingSession";
 import type { SaveStatus } from "@/features/training/lib/autosave";
+import type { Phase, PhaseKind } from "@/features/training/lib/timer";
 import { formatWeight, parseReps, parseWeight } from "@/features/training/lib/numberInput";
 import {
   addExercise,
@@ -63,7 +64,8 @@ type SessionViewProps = {
 /**
  * /training/[id] (#433, mockup screen 2): log a training on the phone — reps per exercise for
  * the current round, previous rounds stay editable, every change is saved on its own. The
- * timer (#511/#512) gets the slot above the rows. "Finish training" opens the finish sheet.
+ * interval timer (#512) sits above the rows; its phases follow the round and the exercise and
+ * tint the page. "Finish training" opens the finish sheet.
  */
 export default function SessionView({ id, fetchImpl }: SessionViewProps) {
   const router = useRouter();
@@ -73,6 +75,25 @@ export default function SessionView({ id, fetchImpl }: SessionViewProps) {
   const [round, setRound] = useState(1);
   const [editing, setEditing] = useState(false);
   const [finishing, setFinishing] = useState(false);
+  const [soundOn, setSoundOn] = useState(true);
+  const [tint, setTint] = useState<PhaseKind | null>(null);
+  // The exercise the timer is on (round + position), highlighted in that round.
+  const [active, setActive] = useState<{ round: number; position: number } | null>(null);
+  const [timerStart, setTimerStart] = useState<number | null>(null);
+
+  // Stable callbacks: the timer calls them from its effects.
+  const followPhase = useCallback((phase: Phase) => {
+    setRound(phase.round);
+    setActive({ round: phase.round, position: phase.exerciseIndex });
+    document
+      .getElementById(`exercise-row-${phase.exerciseIndex}`)
+      ?.scrollIntoView?.({ block: "nearest" });
+  }, []);
+  const onTint = useCallback((kind: PhaseKind | null) => {
+    setTint(kind);
+    if (kind === null) setActive(null);
+  }, []);
+  const onTimerStart = useCallback((at: number) => setTimerStart((t) => t ?? at), []);
 
   if (state.phase === "loading") {
     return (
@@ -120,7 +141,10 @@ export default function SessionView({ id, fetchImpl }: SessionViewProps) {
   const nameOf = (exerciseId: string) =>
     exercises.find((e) => e.id === exerciseId)?.name ?? "Exercise";
   const completed = workout.status === "completed";
-  const durationMin = workout.durationMin ?? minutesSince(workout.createdAt);
+  // The timer's first start is the real start; without the timer, the draft's creation.
+  const durationMin =
+    workout.durationMin ??
+    minutesSince(timerStart === null ? workout.createdAt : new Date(timerStart).toISOString());
 
   async function finish(notes: string | null) {
     const done = await session.complete({ ...workout, notes, durationMin });
@@ -138,7 +162,11 @@ export default function SessionView({ id, fetchImpl }: SessionViewProps) {
   }
 
   return (
-    <div className="flex flex-col gap-5 pt-6 pb-28">
+    <div
+      className={`flex min-h-dvh flex-col gap-5 pt-6 pb-28 motion-safe:transition-colors motion-safe:duration-300 ${
+        tint === "work" ? "bg-phase-work" : tint === "rest" ? "bg-phase-rest" : ""
+      }`}
+    >
       <header className={`${COLUMN} flex flex-col gap-2`}>
         <BackLink />
         <h1 className="text-title">{workoutTitle(workout)}</h1>
@@ -236,12 +264,25 @@ export default function SessionView({ id, fetchImpl }: SessionViewProps) {
         </div>
       </details>
 
-      {/* The interval timer comes in #511 / #512 and takes this slot. */}
-      <div className={`${COLUMN}`} aria-hidden>
-        <div className="flex min-h-16 items-center justify-center gap-2 rounded-box border border-dashed border-line-strong text-sm text-subtle">
-          <Timer size={16} strokeWidth={1.8} /> Timer coming soon
+      {!completed && (
+        <div className={COLUMN}>
+          <TimerPanel
+            settings={{
+              format: workout.format,
+              workS: workout.workS,
+              restS: workout.restS,
+              rounds,
+              exerciseCount: lineup.length,
+            }}
+            names={lineup.map(nameOf)}
+            soundOn={soundOn}
+            onSoundChange={setSoundOn}
+            onPhase={followPhase}
+            onTint={onTint}
+            onStart={onTimerStart}
+          />
         </div>
-      </div>
+      )}
 
       <section aria-labelledby="round-heading" className={`${COLUMN} flex flex-col gap-3`}>
         <div className="flex items-center justify-between gap-2">
@@ -288,7 +329,18 @@ export default function SessionView({ id, fetchImpl }: SessionViewProps) {
               const before = last.get(exerciseId);
               const lastReps = before?.reps.get(current) ?? null;
               return (
-                <li key={exerciseId} className="surface-panel px-3 py-2">
+                <li
+                  key={exerciseId}
+                  id={`exercise-row-${position}`}
+                  aria-current={
+                    active?.round === current && active.position === position ? "step" : undefined
+                  }
+                  className={`surface-panel px-3 py-2 ${
+                    active?.round === current && active.position === position
+                      ? "ring-2 ring-accent"
+                      : ""
+                  }`}
+                >
                   <div className="grid grid-cols-[1fr_5rem_5rem] items-center gap-2">
                     <span className="flex min-w-0 flex-col">
                       <span className="truncate font-medium">{name}</span>

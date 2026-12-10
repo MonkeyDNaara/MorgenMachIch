@@ -220,6 +220,27 @@ describe("SessionView (#433)", () => {
     );
   });
 
+  it("the timer follows the exercise and the round and tints the page (#512)", async () => {
+    const server = fakeServer();
+    const view = await openSession(server);
+    const current = () =>
+      view.container.querySelector('[aria-current="step"]')?.querySelector(".font-medium")
+        ?.textContent;
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    expect(current()).toBe("Goblet squat");
+    expect(view.container.querySelector(".bg-phase-work")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Skip phase" })); // rest
+    expect(view.container.querySelector(".bg-phase-rest")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Skip phase" })); // row
+    expect(current()).toBe("One-arm row");
+    fireEvent.click(screen.getByRole("button", { name: "Skip phase" }));
+    fireEvent.click(screen.getByRole("button", { name: "Skip phase" })); // round 2
+    expect(screen.getByRole("heading", { name: "Round 2 · reps" })).toBeTruthy();
+    expect(current()).toBe("Goblet squat");
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    expect(view.container.querySelector(".bg-phase-work")).not.toBeNull();
+  });
+
   it("shows not found for an unknown training", async () => {
     const server = fakeServer();
     render(<SessionView id="8d0f6c1e-0000-4000-8000-0000000000ff" fetchImpl={server.fetch} />);

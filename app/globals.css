@@ -55,6 +55,9 @@
   --mm-data-2: color-mix(in oklab, var(--color-accent) 50%, transparent);
   --mm-data-3: color-mix(in oklab, var(--color-accent) 75%, transparent);
   --mm-data-4: var(--color-accent);
+  /* Interval timer phases (#512): work tints the page with the accent, rest stays on base. */
+  --mm-phase-work: color-mix(in oklab, var(--color-accent) 16%, var(--color-base-100));
+  --mm-phase-rest: var(--color-base-100);
   /* Label text strength (#265): label swatches are stored data tuned for dark
      surfaces; the light theme mixes them with base-content (see inkColor). */
   --mm-chip-ink: 100%;
@@ -131,6 +134,9 @@
   --mm-data-2: color-mix(in oklab, var(--color-accent) 50%, transparent);
   --mm-data-3: color-mix(in oklab, var(--color-accent) 75%, transparent);
   --mm-data-4: var(--color-accent);
+  /* A little more accent than dark, so the work tint is as noticeable on the light base. */
+  --mm-phase-work: color-mix(in oklab, var(--color-accent) 22%, var(--color-base-100));
+  --mm-phase-rest: var(--color-base-100);
   --mm-chip-ink: 55%;
   --mm-shadow-bar: inset 0 1px 0 var(--mm-line), 0 -6px 16px rgb(60 40 20 / 0.08);
   /* Higher shares than dark so each step keeps about the same contrast. */
@@ -179,6 +185,9 @@
   --color-data-2: var(--mm-data-2);
   --color-data-3: var(--mm-data-3);
   --color-data-4: var(--mm-data-4);
+  /* Interval timer phase backgrounds (bg-phase-work, bg-phase-rest), #512. */
+  --color-phase-work: var(--mm-phase-work);
+  --color-phase-rest: var(--mm-phase-rest);
 }
 
 /* Surfaces (#234): page (base-100) < panel < raised; sunken for things you
