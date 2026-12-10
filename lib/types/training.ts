@@ -1,0 +1,92 @@
+import { z } from "zod";
+
+/**
+ * Training (#432, epic #506): exercises, workouts and their sets. Zod schemas are the single
+ * source of truth for the types and for validation in the services and routes.
+ *
+ * One set table serves every format (decision 3 of #506): a set is an exercise in a `round`
+ * at a `position`; timed formats (circuit 40/20, EMOM) record the reps done in the interval,
+ * classic sets record reps × weight. Limits marked "assumption" are not confirmed by Niko yet.
+ */
+
+export const ExerciseKindSchema = z.enum(["strength", "bodyweight", "cardio"]);
+export type ExerciseKind = z.infer<typeof ExerciseKindSchema>;
+
+export const WorkoutFormatSchema = z.enum(["sets", "circuit", "emom", "flow"]);
+export type WorkoutFormat = z.infer<typeof WorkoutFormatSchema>;
+
+export const WorkoutStatusSchema = z.enum(["draft", "completed"]);
+export type WorkoutStatus = z.infer<typeof WorkoutStatusSchema>;
+
+/** Assumption: 80 characters is enough for an exercise name. */
+export const EXERCISE_NAME_MAX = 80;
+/** Assumption: notes on a workout up to 2000 characters. */
+export const WORKOUT_NOTES_MAX = 2000;
+
+export const ExerciseNameSchema = z.string().trim().min(1).max(EXERCISE_NAME_MAX);
+
+export const ExerciseSchema = z.object({
+  id: z.string(),
+  name: ExerciseNameSchema,
+  kind: ExerciseKindSchema,
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type Exercise = z.infer<typeof ExerciseSchema>;
+
+export const NewExerciseSchema = z.object({
+  name: ExerciseNameSchema,
+  kind: ExerciseKindSchema.default("strength"),
+});
+export type NewExercise = z.input<typeof NewExerciseSchema>;
+
+const count = z.number().int().min(0);
+
+export const WorkoutSetSchema = z.object({
+  exerciseId: z.string(),
+  /** 1-based round (circuit/EMOM) or set number (classic sets). */
+  round: z.number().int().min(1),
+  /** Order of the exercise inside the round, 0-based. */
+  position: count,
+  reps: count.nullable(),
+  /** Assumption: up to 999.99 kg, two decimals (numeric(6,2)). */
+  weightKg: z
+    .number()
+    .min(0)
+    .max(999.99)
+    .refine((kg) => Math.abs(kg * 100 - Math.round(kg * 100)) < 1e-9, "At most two decimals")
+    .nullable(),
+  durationS: count.nullable(),
+  distanceM: count.nullable(),
+});
+export type WorkoutSet = z.infer<typeof WorkoutSetSchema>;
+
+/** A local day, `YYYY-MM-DD`. */
+const LocalDateSchema = z.iso.date();
+
+export const WorkoutSchema = z
+  .object({
+    id: z.string(),
+    date: LocalDateSchema,
+    title: z.string().trim().min(1).max(EXERCISE_NAME_MAX).nullable(),
+    format: WorkoutFormatSchema,
+    status: WorkoutStatusSchema,
+    workS: z.number().int().min(1).nullable(),
+    restS: count.nullable(),
+    rounds: z.number().int().min(1).nullable(),
+    durationMin: count.nullable(),
+    notes: z.string().max(WORKOUT_NOTES_MAX).nullable(),
+    completedAt: z.string().nullable(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+    sets: z.array(WorkoutSetSchema),
+  })
+  .refine((w) => (w.status === "completed") === (w.completedAt !== null), {
+    path: ["completedAt"],
+    message: "A completed workout needs a completion time, a draft none",
+  })
+  .refine((w) => new Set(w.sets.map((s) => `${s.round}:${s.position}`)).size === w.sets.length, {
+    path: ["sets"],
+    message: "Two sets share the same round and position",
+  });
+export type Workout = z.infer<typeof WorkoutSchema>;

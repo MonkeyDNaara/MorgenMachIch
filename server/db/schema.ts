@@ -10,7 +10,9 @@ import {
   customType,
   date,
   index,
+  integer,
   jsonb,
+  numeric,
   pgEnum,
   pgSchema,
   pgTable,
@@ -34,6 +36,10 @@ export const taskStatus = pgEnum("task_status", ["open", "done", "skipped"]);
 export const priority = pgEnum("priority", ["none", "low", "medium", "high"]);
 /** Who wrote a row — set by the server from the session or API key, never from the body. */
 export const recordSource = pgEnum("record_source", ["ui", "n8n", "claude", "import"]);
+/** Training (#432): one set table serves every format (decision 3 of #506). */
+export const exerciseKind = pgEnum("exercise_kind", ["strength", "bodyweight", "cardio"]);
+export const workoutFormat = pgEnum("workout_format", ["sets", "circuit", "emom", "flow"]);
+export const workoutStatus = pgEnum("workout_status", ["draft", "completed"]);
 
 /** Fractional order keys (#75) compare byte-wise, like the app's plain string compare. */
 const textCollateC = customType<{ data: string }>({
@@ -208,3 +214,93 @@ export const appSettings = pgTable("app_settings", {
     .defaultNow()
     .$onUpdate(() => new Date()),
 });
+
+/* ── Training (#432, epic #506) ── */
+
+/** One row per exercise and user, so progression is per exercise, not per free text. */
+export const exercises = pgTable(
+  "exercises",
+  {
+    id: uuid("id").primaryKey(),
+    userId: owner(),
+    /** Unique per user by `normalizeExerciseName` — checked by the service, like labels. */
+    name: text("name").notNull(),
+    kind: exerciseKind("kind").notNull().default("strength"),
+    ...lifecycle,
+  },
+  (t) => [
+    index("exercises_user_idx")
+      .on(t.userId)
+      .where(sql`${t.deletedAt} is null`),
+    index("exercises_user_updated_idx").on(t.userId, t.updatedAt),
+  ],
+);
+
+/**
+ * A training session. `draft` while it is logged (autosave), `completed` once finished;
+ * timer settings live here, the per-round results in `workout_sets`.
+ */
+export const workouts = pgTable(
+  "workouts",
+  {
+    id: uuid("id").primaryKey(),
+    userId: owner(),
+    /** The local day the training happened on. */
+    date: date("date", { mode: "string" }).notNull(),
+    title: text("title"),
+    format: workoutFormat("format").notNull(),
+    status: workoutStatus("status").notNull().default("draft"),
+    workS: integer("work_s"),
+    restS: integer("rest_s"),
+    rounds: integer("rounds"),
+    durationMin: integer("duration_min"),
+    notes: text("notes"),
+    completedAt: timestamptz("completed_at"),
+    ...lifecycle,
+  },
+  (t) => [
+    index("workouts_user_date_idx")
+      .on(t.userId, t.date)
+      .where(sql`${t.deletedAt} is null`),
+    index("workouts_user_updated_idx").on(t.userId, t.updatedAt),
+    check(
+      "workouts_completed_has_time",
+      sql`(${t.status} = 'completed') = (${t.completedAt} is not null)`,
+    ),
+    check(
+      "workouts_numbers_positive",
+      sql`coalesce(${t.workS}, 1) > 0 and coalesce(${t.restS}, 0) >= 0 and coalesce(${t.rounds}, 1) > 0 and coalesce(${t.durationMin}, 0) >= 0`,
+    ),
+  ],
+);
+
+/** One result: an exercise in a round (circuit/EMOM) or one set (classic sets). */
+export const workoutSets = pgTable(
+  "workout_sets",
+  {
+    id: uuid("id").primaryKey(),
+    workoutId: uuid("workout_id")
+      .notNull()
+      .references(() => workouts.id, { onDelete: "cascade" }),
+    exerciseId: uuid("exercise_id")
+      .notNull()
+      // `cascade`, because deleting the account removes exercises and workouts in one statement
+      // and Postgres checks a `restrict`/`no action` key before the workouts' cascade is done.
+      // The app only soft-deletes exercises; the purge job (#412) must skip referenced ones.
+      .references(() => exercises.id, { onDelete: "cascade" }),
+    round: integer("round").notNull(),
+    position: integer("position").notNull(),
+    reps: integer("reps"),
+    weightKg: numeric("weight_kg", { precision: 6, scale: 2, mode: "number" }),
+    durationS: integer("duration_s"),
+    distanceM: integer("distance_m"),
+  },
+  (t) => [
+    uniqueIndex("workout_sets_slot_uq").on(t.workoutId, t.round, t.position),
+    index("workout_sets_exercise_idx").on(t.exerciseId),
+    check(
+      "workout_sets_numbers_valid",
+      sql`${t.round} >= 1 and ${t.position} >= 0 and coalesce(${t.reps}, 0) >= 0 and coalesce(${t.weightKg}, 0) >= 0 and coalesce(${t.durationS}, 0) >= 0 and coalesce(${t.distanceM}, 0) >= 0`,
+    ),
+  ],
+);

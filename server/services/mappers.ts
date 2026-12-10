@@ -2,7 +2,15 @@ import "server-only";
 import type { ZodType } from "zod";
 import { keysBetween } from "@/lib/domain/orderKey";
 import type { AppSettings, Label, Subtask, Task, TaskSeries } from "@/lib/types";
-import type { appSettings, labels, subtasks, taskSeries, tasks } from "@/server/db/schema";
+import type { Exercise } from "@/lib/types/training";
+import type {
+  appSettings,
+  exercises,
+  labels,
+  subtasks,
+  taskSeries,
+  tasks,
+} from "@/server/db/schema";
 
 /**
  * Row ↔ API object mapping (#404). Rows and API objects differ on purpose (#307):
@@ -118,6 +126,36 @@ export function labelToRow(
     name: label.name,
     color: label.color,
     createdAt: new Date(label.createdAt),
+    source: owner.source,
+  };
+}
+
+/* ── Exercises (#432) ── */
+
+export type ExerciseRow = typeof exercises.$inferSelect;
+export type ExerciseInsert = typeof exercises.$inferInsert;
+
+export function rowToExercise(row: ExerciseRow): Exercise {
+  return {
+    id: row.id,
+    name: row.name,
+    kind: row.kind,
+    createdAt: iso(row.createdAt),
+    updatedAt: iso(row.updatedAt),
+  };
+}
+
+export function exerciseToRow(
+  exercise: Exercise,
+  owner: { userId: string; source: ExerciseInsert["source"] },
+): ExerciseInsert {
+  return {
+    id: exercise.id,
+    userId: owner.userId,
+    name: exercise.name,
+    kind: exercise.kind,
+    createdAt: new Date(exercise.createdAt),
+    updatedAt: new Date(exercise.updatedAt),
     source: owner.source,
   };
 }

@@ -1,4 +1,5 @@
 import type { NewTask, NewTaskSeries } from "@/lib/types";
+import type { NewExercise } from "@/lib/types/training";
 
 /**
  * Inputs for the services in tests (#458): a valid task or series with every required
@@ -30,4 +31,9 @@ export function newSeries(overrides: Partial<NewTaskSeries> = {}): NewTaskSeries
     active: true,
     ...overrides,
   };
+}
+
+/** A strength exercise (#432). */
+export function newExercise(overrides: Partial<NewExercise> = {}): NewExercise {
+  return { name: "Goblet squat", kind: "strength", ...overrides };
 }
