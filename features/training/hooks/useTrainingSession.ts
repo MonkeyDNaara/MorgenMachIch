@@ -48,7 +48,15 @@ export function useTrainingSession(id: string, fetchImpl?: typeof fetch) {
       onStatus: setSaveStatus,
     });
     autosave.current = saver;
-    return () => saver.dispose();
+    // Hiding the page (app switch, tab close) saves a waiting change at once.
+    const onHide = () => saver.saveNow();
+    window.addEventListener("pagehide", onHide);
+    document.addEventListener("visibilitychange", onHide);
+    return () => {
+      window.removeEventListener("pagehide", onHide);
+      document.removeEventListener("visibilitychange", onHide);
+      saver.dispose();
+    };
   }, [fetchImpl]);
 
   useEffect(() => {

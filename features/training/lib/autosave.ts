@@ -3,7 +3,8 @@
  * timers. `schedule(value)` saves the latest value `delayMs` after the last change; only one
  * save runs at a time, and a change during a save is saved right after it. A failed save keeps
  * the value and waits for `retry()` (or the next change). `flush()` saves now and resolves when
- * everything is stored — the finish sheet calls it before completing.
+ * everything is stored — the finish sheet calls it before completing. `dispose()` (leaving the
+ * page) saves a pending change at once instead of dropping it, and only stops the status calls.
  */
 export type SaveStatus = "saved" | "pending" | "saving" | "error";
 
@@ -12,6 +13,8 @@ export type Autosave<T> = {
   flush: () => Promise<void>;
   retry: () => void;
   dispose: () => void;
+  /** Saves a waiting change without the debounce (the page is being hidden). */
+  saveNow: () => void;
 };
 
 export function createAutosave<T>({
@@ -39,7 +42,7 @@ export function createAutosave<T>({
   }
 
   async function run(): Promise<void> {
-    while (latest && !disposed) {
+    while (latest) {
       const { value } = latest;
       latest = null;
       status("saving");
@@ -89,7 +92,10 @@ export function createAutosave<T>({
     },
     dispose() {
       disposed = true;
-      clearTimer();
+      if (timer !== null) void start(); // a change still waiting for the debounce is saved now
+    },
+    saveNow() {
+      if (latest && !failed) void start();
     },
   };
 }

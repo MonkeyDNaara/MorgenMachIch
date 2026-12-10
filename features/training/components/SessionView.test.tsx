@@ -208,6 +208,18 @@ describe("SessionView (#433)", () => {
     expect(await screen.findByRole("textbox", { name: "Reps Push-ups, round 1" })).toBeTruthy();
   });
 
+  it("leaving right after typing still saves the change", async () => {
+    const server = fakeServer();
+    const view = await openSession(server);
+    fireEvent.change(screen.getByRole("textbox", { name: "Reps One-arm row, round 1" }), {
+      target: { value: "9" },
+    });
+    view.unmount();
+    await waitFor(() =>
+      expect(server.workout.sets.find((s) => s.round === 1 && s.position === 1)?.reps).toBe(9),
+    );
+  });
+
   it("shows not found for an unknown training", async () => {
     const server = fakeServer();
     render(<SessionView id="8d0f6c1e-0000-4000-8000-0000000000ff" fetchImpl={server.fetch} />);

@@ -67,12 +67,25 @@ describe("autosave (#433)", () => {
     expect(save).toHaveBeenLastCalledWith(3);
   });
 
-  it("does nothing after dispose", async () => {
+  it("dispose saves a change that still waits for the debounce, without status calls", async () => {
+    const save = vi.fn(async () => {});
+    const { autosave, statuses } = setup(save);
+    autosave.schedule(1);
+    const before = statuses.length;
+    autosave.dispose();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(save).toHaveBeenCalledWith(1);
+    expect(statuses).toHaveLength(before);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it("saveNow skips the debounce", async () => {
     const save = vi.fn(async () => {});
     const { autosave } = setup(save);
-    autosave.schedule(1);
-    autosave.dispose();
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(save).not.toHaveBeenCalled();
+    autosave.schedule(5);
+    autosave.saveNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(save).toHaveBeenCalledWith(5);
   });
 });
