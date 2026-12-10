@@ -7,6 +7,7 @@ import { occurrenceServices } from "@/server/services/occurrences";
 import { seriesServices } from "@/server/services/series";
 import { settingsServices } from "@/server/services/settings";
 import { taskServices } from "@/server/services/tasks";
+import { workoutServices } from "@/server/services/workouts";
 
 export type { DataCounts } from "@/server/services/backup";
 export type { RecordSource, ServiceContext } from "@/server/services/context";
@@ -15,6 +16,7 @@ export type { LabelPatch } from "@/server/services/labels";
 export type { TaskSeriesPatch } from "@/server/services/series";
 export type { SettingsPatch } from "@/server/services/settings";
 export type { TaskPatch } from "@/server/services/tasks";
+export type { WorkoutFilter } from "@/server/services/workouts";
 
 /**
  * The server-side service layer (#308): one object per request, with the same function
@@ -24,7 +26,7 @@ export type { TaskPatch } from "@/server/services/tasks";
  *   const tasks = await s.getTasks();
  *
  * Labels and settings (#405), tasks (#406), occurrences (#312), series (#407), backup (#408),
- * exercises (#432).
+ * exercises (#432), workouts (#507).
  */
 export function services(ctx: ServiceContext) {
   return {
@@ -36,6 +38,7 @@ export function services(ctx: ServiceContext) {
     ...seriesServices(ctx),
     ...backupServices(ctx),
     ...exerciseServices(ctx),
+    ...workoutServices(ctx),
   };
 }
 

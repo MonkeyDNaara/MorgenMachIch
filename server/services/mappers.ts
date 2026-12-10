@@ -2,7 +2,7 @@ import "server-only";
 import type { ZodType } from "zod";
 import { keysBetween } from "@/lib/domain/orderKey";
 import type { AppSettings, Label, Subtask, Task, TaskSeries } from "@/lib/types";
-import type { Exercise } from "@/lib/types/training";
+import type { Exercise, Workout, WorkoutSet } from "@/lib/types/training";
 import type {
   appSettings,
   exercises,
@@ -10,6 +10,8 @@ import type {
   subtasks,
   taskSeries,
   tasks,
+  workoutSets,
+  workouts,
 } from "@/server/db/schema";
 
 /**
@@ -158,6 +160,72 @@ export function exerciseToRow(
     updatedAt: new Date(exercise.updatedAt),
     source: owner.source,
   };
+}
+
+/* ── Workouts (#507) ── */
+
+export type WorkoutRow = typeof workouts.$inferSelect;
+export type WorkoutInsert = typeof workouts.$inferInsert;
+export type WorkoutSetRow = typeof workoutSets.$inferSelect;
+export type WorkoutSetInsert = typeof workoutSets.$inferInsert;
+
+export function rowToWorkoutSet(row: WorkoutSetRow): WorkoutSet {
+  return {
+    exerciseId: row.exerciseId,
+    round: row.round,
+    position: row.position,
+    reps: row.reps,
+    weightKg: row.weightKg,
+    durationS: row.durationS,
+    distanceM: row.distanceM,
+  };
+}
+
+/** `sets` = this workout's set rows, already in round/position order. */
+export function rowToWorkout(row: WorkoutRow, sets: WorkoutSetRow[]): Workout {
+  return {
+    id: row.id,
+    date: row.date,
+    title: row.title,
+    format: row.format,
+    status: row.status,
+    workS: row.workS,
+    restS: row.restS,
+    rounds: row.rounds,
+    durationMin: row.durationMin,
+    notes: row.notes,
+    completedAt: isoOrNull(row.completedAt),
+    createdAt: iso(row.createdAt),
+    updatedAt: iso(row.updatedAt),
+    sets: sets.map(rowToWorkoutSet),
+  };
+}
+
+export function workoutToRow(
+  workout: Workout,
+  owner: { userId: string; source: WorkoutInsert["source"] },
+): WorkoutInsert {
+  return {
+    id: workout.id,
+    userId: owner.userId,
+    date: workout.date,
+    title: workout.title,
+    format: workout.format,
+    status: workout.status,
+    workS: workout.workS,
+    restS: workout.restS,
+    rounds: workout.rounds,
+    durationMin: workout.durationMin,
+    notes: workout.notes,
+    completedAt: workout.completedAt ? new Date(workout.completedAt) : null,
+    createdAt: new Date(workout.createdAt),
+    updatedAt: new Date(workout.updatedAt),
+    source: owner.source,
+  };
+}
+
+export function workoutSetToRow(workoutId: string, set: WorkoutSet): WorkoutSetInsert {
+  return { id: crypto.randomUUID(), workoutId, ...set };
 }
 
 /* ── Series ── */

@@ -64,29 +64,72 @@ export type WorkoutSet = z.infer<typeof WorkoutSetSchema>;
 /** A local day, `YYYY-MM-DD`. */
 const LocalDateSchema = z.iso.date();
 
-export const WorkoutSchema = z
-  .object({
-    id: z.string(),
-    date: LocalDateSchema,
-    title: z.string().trim().min(1).max(EXERCISE_NAME_MAX).nullable(),
-    format: WorkoutFormatSchema,
-    status: WorkoutStatusSchema,
-    workS: z.number().int().min(1).nullable(),
-    restS: count.nullable(),
-    rounds: z.number().int().min(1).nullable(),
-    durationMin: count.nullable(),
-    notes: z.string().max(WORKOUT_NOTES_MAX).nullable(),
-    completedAt: z.string().nullable(),
-    createdAt: z.string(),
-    updatedAt: z.string(),
-    sets: z.array(WorkoutSetSchema),
-  })
-  .refine((w) => (w.status === "completed") === (w.completedAt !== null), {
+/** Assumption: 80 characters for a workout title ("Circuit 40/20"). */
+export const WORKOUT_TITLE_MAX = 80;
+
+const uniqueSlots = (sets: WorkoutSet[]) =>
+  new Set(sets.map((s) => `${s.round}:${s.position}`)).size === sets.length;
+const SLOTS_MESSAGE = { path: ["sets"], message: "Two sets share the same round and position" };
+
+/** The fields without the cross-field rules, so `NewWorkoutSchema` can omit from it (Zod 4). */
+const WorkoutFieldsSchema = z.object({
+  id: z.string(),
+  date: LocalDateSchema,
+  title: z.string().trim().min(1).max(WORKOUT_TITLE_MAX).nullable(),
+  format: WorkoutFormatSchema,
+  status: WorkoutStatusSchema,
+  workS: z.number().int().min(1).nullable(),
+  restS: count.nullable(),
+  rounds: z.number().int().min(1).nullable(),
+  durationMin: count.nullable(),
+  notes: z.string().max(WORKOUT_NOTES_MAX).nullable(),
+  completedAt: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  sets: z.array(WorkoutSetSchema),
+});
+
+export const WorkoutSchema = WorkoutFieldsSchema.refine(
+  (w) => (w.status === "completed") === (w.completedAt !== null),
+  {
     path: ["completedAt"],
     message: "A completed workout needs a completion time, a draft none",
-  })
-  .refine((w) => new Set(w.sets.map((s) => `${s.round}:${s.position}`)).size === w.sets.length, {
-    path: ["sets"],
-    message: "Two sets share the same round and position",
-  });
+  },
+).refine((w) => uniqueSlots(w.sets), SLOTS_MESSAGE);
 export type Workout = z.infer<typeof WorkoutSchema>;
+
+/** What a client sends to create a workout: always a draft, the server sets ids and times. */
+export const NewWorkoutSchema = WorkoutFieldsSchema.omit({
+  id: true,
+  status: true,
+  completedAt: true,
+  createdAt: true,
+  updatedAt: true,
+}).refine((w) => uniqueSlots(w.sets), SLOTS_MESSAGE);
+export type NewWorkout = z.infer<typeof NewWorkoutSchema>;
+
+/** A change to a workout; `sets`, when given, replaces all sets (autosave sends the whole list). */
+export type WorkoutPatch = Partial<NewWorkout>;
+
+/**
+ * "Repeat last training" (#507, decision 5 of #506): an unsaved draft shape from an earlier
+ * workout. Reps start empty; `lastReps` carries what was done last time as a reference.
+ */
+export const WorkoutTemplateSchema = z.object({
+  title: WorkoutFieldsSchema.shape.title,
+  format: WorkoutFormatSchema,
+  workS: WorkoutFieldsSchema.shape.workS,
+  restS: WorkoutFieldsSchema.shape.restS,
+  rounds: WorkoutFieldsSchema.shape.rounds,
+  sourceWorkoutId: z.string(),
+  sets: z.array(WorkoutSetSchema.extend({ lastReps: count.nullable() })),
+});
+export type WorkoutTemplate = z.infer<typeof WorkoutTemplateSchema>;
+
+/** One point of an exercise's progression: the top set of one completed workout. */
+export type ProgressionPoint = {
+  workoutId: string;
+  date: string;
+  weightKg: number | null;
+  reps: number | null;
+};
