@@ -34,6 +34,7 @@ const list = await import("@/app/api/v1/workouts/route");
 const one = await import("@/app/api/v1/workouts/[id]/route");
 const complete = await import("@/app/api/v1/workouts/[id]/complete/route");
 const template = await import("@/app/api/v1/workouts/[id]/template/route");
+const reopen = await import("@/app/api/v1/workouts/[id]/reopen/route");
 const progression = await import("@/app/api/v1/exercises/[id]/progression/route");
 const unknown = await import("@/app/api/v1/[...path]/route");
 
@@ -111,6 +112,7 @@ function everyRoute(id: string) {
     one.DELETE(send("DELETE", `${BASE}/${id}`), withId(id)),
     complete.POST(send("POST", `${BASE}/${id}/complete`), withId(id)),
     template.GET(new Request(`${BASE}/${id}/template`), withId(id)),
+    reopen.POST(send("POST", `${BASE}/${id}/reopen`), withId(id)),
     progression.GET(
       new Request(`http://localhost/api/v1/exercises/${squat.id}/progression`),
       withId(squat.id),
@@ -260,6 +262,17 @@ describe("workouts for the owner (#509)", () => {
     expect((await completed.json()).data.map((w: Workout) => w.id)).toEqual([created.id]);
     const drafts = await list.GET(new Request(`${BASE}?status=draft`), noParams);
     expect((await drafts.json()).data.map((w: Workout) => w.id)).toEqual([draft.id]);
+  });
+
+  it("reopen (the Undo of complete) makes it a draft again (#433)", async () => {
+    const created = await createWorkout();
+    await completeWorkout(created.id);
+    const response = await reopen.POST(
+      send("POST", `${BASE}/${created.id}/reopen`),
+      withId(created.id),
+    );
+    expect(response.status).toBe(200);
+    expect((await response.json()).data).toMatchObject({ status: "draft", completedAt: null });
   });
 
   it("deletes softly: 204, then 404, and the feed reports it", async () => {
