@@ -3,11 +3,12 @@ import type { ZodError } from "zod";
 
 /**
  * Service errors (#404). Routes (#310) turn them into the error contract:
- * NotFound → 404, Validation → 422 (with the Zod issue paths), Forbidden → 403.
+ * NotFound → 404, Validation → 422 (with the Zod issue paths), Forbidden → 403,
+ * Conflict → 409.
  */
 export class ServiceError extends Error {
   constructor(
-    readonly code: "not_found" | "validation" | "forbidden",
+    readonly code: "not_found" | "validation" | "forbidden" | "conflict",
     message: string,
   ) {
     super(message);
@@ -42,5 +43,12 @@ export class ValidationError extends ServiceError {
 export class ForbiddenError extends ServiceError {
   constructor(message: string) {
     super("forbidden", message);
+  }
+}
+
+/** The request clashes with the user's current state (e.g. a limit is reached, #315). */
+export class ConflictError extends ServiceError {
+  constructor(message: string) {
+    super("conflict", message);
   }
 }

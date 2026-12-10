@@ -10,7 +10,7 @@ type Params = { id: string };
  * `POST /api/v1/workouts/{id}/reopen` (#433, owner only): the Undo of "Mark as completed" —
  * the workout is a draft again. Idempotent; no body.
  */
-export const POST = handle<Params>({ access: "write" }, async ({ api, request, params }) => {
+export const POST = handle<Params>({ access: "session" }, async ({ api, request, params }) => {
   requireOwner(getOwnerId(), api.ctx.userId);
   readQuery(request, []);
   return ok(await api.reopenWorkout(params.id));

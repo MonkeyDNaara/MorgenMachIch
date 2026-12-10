@@ -304,3 +304,37 @@ export const workoutSets = pgTable(
     ),
   ],
 );
+
+/* ── API keys (#315) ── */
+
+/**
+ * Machine access (#315): one row per key, the secret itself is never stored — only its
+ * SHA-256 hash. Revoking sets `revoked_at` (the row stays for the list and the audit).
+ */
+export const apiKeys = pgTable(
+  "api_keys",
+  {
+    id: uuid("id").primaryKey(),
+    userId: owner(),
+    name: text("name").notNull(),
+    /** The key's first characters, to recognise it in the list. */
+    prefix: text("prefix").notNull(),
+    keyHash: text("key_hash").notNull(),
+    scopes: text("scopes").array().notNull(),
+    /** Who uses the key; rows it writes carry this source. */
+    source: recordSource("source").notNull(),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    lastUsedAt: timestamptz("last_used_at"),
+    expiresAt: timestamptz("expires_at"),
+    revokedAt: timestamptz("revoked_at"),
+  },
+  (t) => [
+    uniqueIndex("api_keys_hash_uq").on(t.keyHash),
+    index("api_keys_user_idx").on(t.userId),
+    check(
+      "api_keys_scopes_valid",
+      sql`cardinality(${t.scopes}) > 0 and ${t.scopes} <@ array['read', 'write', 'health:read', 'health:write', 'dashboard:write']::text[]`,
+    ),
+    check("api_keys_source_machine", sql`${t.source} in ('n8n', 'claude')`),
+  ],
+);

@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, gt, isNull, type SQL } from "drizzle-orm";
+import { and, asc, eq, isNull, type SQL } from "drizzle-orm";
 import { normalizeExerciseName } from "@/lib/domain/exerciseNames";
 import {
   ExerciseKindSchema,
@@ -11,7 +11,7 @@ import {
 } from "@/lib/types/training";
 import { exercises } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
-import { cursorAt, deletedSince, readUpdatedSince, type Changes } from "@/server/services/changes";
+import { pagedChanges, type Changes, type FeedPageInput } from "@/server/services/changes";
 import type { ServiceContext } from "@/server/services/context";
 import { NotFoundError, ValidationError } from "@/server/services/errors";
 import { exerciseToRow, parseRows, rowToExercise } from "@/server/services/mappers";
@@ -74,12 +74,17 @@ export function exerciseServices(ctx: ServiceContext) {
   async function listExerciseChanges(
     updatedSince: string,
     now: Date = new Date(),
+    page: FeedPageInput = {},
   ): Promise<Changes<Exercise>> {
-    const since = readUpdatedSince(updatedSince);
-    const cursor = cursorAt(now);
-    const items = await selectExercises(db, gt(exercises.updatedAt, since));
-    const deleted = await deletedSince(db, exercises, userId, since);
-    return { items, deleted, cursor };
+    return pagedChanges({
+      db,
+      table: exercises,
+      userId,
+      updatedSince,
+      now,
+      page,
+      load: (where) => selectExercises(db, where),
+    });
   }
 
   async function getExercise(id: string): Promise<Exercise | undefined> {

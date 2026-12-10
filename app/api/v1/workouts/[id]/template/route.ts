@@ -11,7 +11,7 @@ type Params = { id: string };
  * draft with the same exercises, weights and timer settings; reps empty, `lastReps` as a hint.
  * Nothing is stored; the client POSTs it when the training starts.
  */
-export const GET = handle<Params>({ access: "read" }, async ({ api, request, params }) => {
+export const GET = handle<Params>({ access: "health:read" }, async ({ api, request, params }) => {
   requireOwner(getOwnerId(), api.ctx.userId);
   readQuery(request, []);
   return ok(await api.templateFrom(params.id));

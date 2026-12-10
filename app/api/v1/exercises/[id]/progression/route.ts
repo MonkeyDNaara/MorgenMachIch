@@ -11,7 +11,7 @@ type Params = { id: string };
  * then most reps) of each of the last `limit` completed workouts, oldest first. `limit` 1–50,
  * default 10; anything else is a 422 with the path `limit`.
  */
-export const GET = handle<Params>({ access: "read" }, async ({ api, request, params }) => {
+export const GET = handle<Params>({ access: "health:read" }, async ({ api, request, params }) => {
   requireOwner(getOwnerId(), api.ctx.userId);
   const { limit } = readQuery(request, ["limit"]);
   return ok(await api.getProgression(params.id, limit === undefined ? undefined : Number(limit)));

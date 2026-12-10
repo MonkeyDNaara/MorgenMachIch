@@ -9,7 +9,7 @@ import { NotFoundError } from "@/server/services/errors";
 type Params = { id: string };
 
 /** `GET /api/v1/workouts/{id}` (#509, owner only): one workout with its sets. */
-export const GET = handle<Params>({ access: "read" }, async ({ api, request, params }) => {
+export const GET = handle<Params>({ access: "health:read" }, async ({ api, request, params }) => {
   requireOwner(getOwnerId(), api.ctx.userId);
   readQuery(request, []);
   const workout = await api.getWorkout(params.id);
@@ -18,7 +18,7 @@ export const GET = handle<Params>({ access: "read" }, async ({ api, request, par
 });
 
 /** `PATCH /api/v1/workouts/{id}`: any subset; given `sets` replace all sets (autosave). */
-export const PATCH = handle<Params>({ access: "write" }, async ({ api, request, params }) => {
+export const PATCH = handle<Params>({ access: "session" }, async ({ api, request, params }) => {
   requireOwner(getOwnerId(), api.ctx.userId);
   readQuery(request, []);
   const patch = WorkoutPatchBodySchema.parse(await readJson(request));

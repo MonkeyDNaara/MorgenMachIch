@@ -6,4 +6,4 @@ import { learningRoute } from "@/server/learning/route";
  * or `{ empty: true, reason }` while there is none (a normal 200, not an error). n8n writes on
  * the first call of a day only (`last_reviewed_at`, `times_taught + 1`).
  */
-export const GET = learningRoute("review", { access: "read", response: LearningReviewSchema });
+export const GET = learningRoute("review", { response: LearningReviewSchema });

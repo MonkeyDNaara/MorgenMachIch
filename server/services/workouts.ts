@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, gt, inArray, isNull, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, type SQL } from "drizzle-orm";
 import {
   NewWorkoutSchema,
   WorkoutSchema,
@@ -14,7 +14,7 @@ import {
 } from "@/lib/types/training";
 import { exercises, workoutSets, workouts } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
-import { cursorAt, deletedSince, readUpdatedSince, type Changes } from "@/server/services/changes";
+import { pagedChanges, type Changes, type FeedPageInput } from "@/server/services/changes";
 import type { ServiceContext } from "@/server/services/context";
 import { NotFoundError, ValidationError } from "@/server/services/errors";
 import {
@@ -128,14 +128,18 @@ export function workoutServices(ctx: ServiceContext) {
     updatedSince: string,
     now: Date = new Date(),
     filter: WorkoutFilter = {},
+    page: FeedPageInput = {},
   ): Promise<Changes<Workout>> {
-    const since = readUpdatedSince(updatedSince);
-    const cursor = cursorAt(now);
-    const changed = gt(workouts.updatedAt, since);
-    const status = statusWhere(filter);
-    const items = await selectWorkouts(db, status ? and(changed, status) : changed);
-    const deleted = await deletedSince(db, workouts, userId, since);
-    return { items, deleted, cursor };
+    return pagedChanges({
+      db,
+      table: workouts,
+      userId,
+      updatedSince,
+      now,
+      page,
+      liveWhere: statusWhere(filter),
+      load: (where) => selectWorkouts(db, where),
+    });
   }
 
   async function createWorkout(input: NewWorkout): Promise<Workout> {

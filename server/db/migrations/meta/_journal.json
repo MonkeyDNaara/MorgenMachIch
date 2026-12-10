@@ -29,6 +29,13 @@
       "when": 1796895935871,
       "tag": "0003_workouts",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796911269773,
+      "tag": "0004_api_keys",
+      "breakpoints": true
     }
   ]
 }

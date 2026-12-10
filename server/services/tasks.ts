@@ -1,10 +1,10 @@
 import "server-only";
-import { and, asc, eq, gt, isNull, type SQL } from "drizzle-orm";
+import { and, asc, eq, isNull, type SQL } from "drizzle-orm";
 import { isBacklogTask, planBacklogReorder } from "@/lib/domain/backlog";
 import { NewTaskSchema, TaskSchema, type NewTask, type Subtask, type Task } from "@/lib/types";
 import { labels, subtasks, taskLabels, tasks } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
-import { cursorAt, deletedSince, readUpdatedSince, type Changes } from "@/server/services/changes";
+import { pagedChanges, type Changes, type FeedPageInput } from "@/server/services/changes";
 import type { ServiceContext } from "@/server/services/context";
 import { NotFoundError, ValidationError } from "@/server/services/errors";
 import {
@@ -106,13 +106,18 @@ export function taskServices(ctx: ServiceContext) {
   async function listTaskChanges(
     updatedSince: string,
     now: Date = new Date(),
+    page: FeedPageInput = {},
   ): Promise<Changes<Task>> {
-    const since = readUpdatedSince(updatedSince);
-    const cursor = cursorAt(now);
     await occurrenceServices(ctx).ensureOccurrences(now);
-    const items = await loadTasks(db, gt(tasks.updatedAt, since));
-    const deleted = await deletedSince(db, tasks, userId, since);
-    return { items, deleted, cursor };
+    return pagedChanges({
+      db,
+      table: tasks,
+      userId,
+      updatedSince,
+      now,
+      page,
+      load: (where) => loadTasks(db, where),
+    });
   }
 
   async function getTask(id: string): Promise<Task | undefined> {

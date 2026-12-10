@@ -10,7 +10,7 @@ import { requireOwner } from "@/server/auth/owner";
  * order, creating the missing ones with `kind` (default `strength`) — the session view's
  * "Create “…”". Idempotent: a second call with the same names creates nothing.
  */
-export const POST = handle({ access: "write" }, async ({ api, request }) => {
+export const POST = handle({ access: "session" }, async ({ api, request }) => {
   requireOwner(getOwnerId(), api.ctx.userId);
   readQuery(request, []);
   const { names, kind } = ExerciseEnsureBodySchema.parse(await readJson(request));
