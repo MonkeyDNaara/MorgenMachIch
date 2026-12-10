@@ -15,6 +15,7 @@ export const GATED_PATHS = [
   "/labels",
   "/stats",
   "/learn",
+  "/training",
   "/settings",
 ];
 

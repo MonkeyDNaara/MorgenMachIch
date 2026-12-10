@@ -20,11 +20,11 @@ describe("navigation (#465)", () => {
   });
 });
 
-describe("Learn entry (#469)", () => {
-  it("is listed directly under Stats, for the owner only", () => {
+describe("owner entries (#469, #510)", () => {
+  it("lists Learn and Training directly under Stats, for the owner only", () => {
     expect(mainNav(false)).toBe(MAIN_NAV);
     const owner = mainNav(true).map((item) => item.href);
-    expect(owner.slice(-2)).toEqual(["/stats", "/learn"]);
-    expect(owner).toHaveLength(MAIN_NAV.length + 1);
+    expect(owner.slice(-3)).toEqual(["/stats", "/learn", "/training"]);
+    expect(owner).toHaveLength(MAIN_NAV.length + 2);
   });
 });

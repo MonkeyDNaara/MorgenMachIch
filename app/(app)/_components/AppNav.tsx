@@ -45,9 +45,9 @@ function NavLink({ item, active, count }: { item: NavItem; active: boolean; coun
  * into a text sidebar at lg — the same markup, labels are just hidden
  * below lg. Below md the BottomTabBar takes over. The Today entry shows
  * how many open tasks are due today or overdue. The account entry (#445)
- * sits above Settings. `showLearn` (#469) adds Learn under Stats, for the learning owner only.
+ * sits above Settings. `isOwner` adds the owner-only entries under Stats: Learn (#469) and Training (#510).
  */
-export default function AppNav({ showLearn = false }: { showLearn?: boolean }) {
+export default function AppNav({ isOwner = false }: { isOwner?: boolean }) {
   const pathname = usePathname();
   const { openPalette } = useCommandPalette();
   const modKey = useModKey();
@@ -70,7 +70,7 @@ export default function AppNav({ showLearn = false }: { showLearn?: boolean }) {
       </Link>
 
       <ul className="flex flex-col items-center gap-1 lg:items-stretch">
-        {mainNav(showLearn).map((item) => (
+        {mainNav(isOwner).map((item) => (
           <li key={item.href}>
             <NavLink
               item={item}
