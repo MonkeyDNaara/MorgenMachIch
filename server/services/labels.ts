@@ -1,10 +1,10 @@
 import "server-only";
-import { and, asc, count, eq, gt, inArray, isNull, type SQL } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, type SQL } from "drizzle-orm";
 import { normalizeLabelName, pickLabelColors } from "@/lib/domain/labelNames";
 import { LabelSchema, NewLabelSchema, type Label, type NewLabel } from "@/lib/types";
 import { labels, seriesLabels, taskLabels, taskSeries, tasks } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
-import { cursorAt, deletedSince, readUpdatedSince, type Changes } from "@/server/services/changes";
+import { pagedChanges, type Changes, type FeedPageInput } from "@/server/services/changes";
 import type { ServiceContext } from "@/server/services/context";
 import { NotFoundError, ValidationError } from "@/server/services/errors";
 import { labelToRow, parseRows, rowToLabel } from "@/server/services/mappers";
@@ -65,12 +65,17 @@ export function labelServices(ctx: ServiceContext) {
   async function listLabelChanges(
     updatedSince: string,
     now: Date = new Date(),
+    page: FeedPageInput = {},
   ): Promise<Changes<Label>> {
-    const since = readUpdatedSince(updatedSince);
-    const cursor = cursorAt(now);
-    const items = await selectLabels(db, gt(labels.updatedAt, since));
-    const deleted = await deletedSince(db, labels, userId, since);
-    return { items, deleted, cursor };
+    return pagedChanges({
+      db,
+      table: labels,
+      userId,
+      updatedSince,
+      now,
+      page,
+      load: (where) => selectLabels(db, where),
+    });
   }
 
   async function getLabel(id: string): Promise<Label | undefined> {

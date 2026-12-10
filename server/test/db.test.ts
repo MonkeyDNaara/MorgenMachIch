@@ -20,6 +20,7 @@ describe("PGlite test database", () => {
       `select table_name from information_schema.tables where table_schema = 'public' order by 1`,
     );
     expect(result.rows.map((r) => r.table_name)).toEqual([
+      "api_keys",
       "app_settings",
       "exercises",
       "labels",

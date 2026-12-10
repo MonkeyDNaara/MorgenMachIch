@@ -18,6 +18,15 @@ vi.mock("@/server/api/handle", async () => {
         state.userId
           ? { ok: true, userId: state.userId, source: "ui" }
           : { ok: false, response: errorResponse(401, "unauthorized", "Sign in to continue.") },
+      keys: {
+        authenticate: async () => ({
+          keyId: "2b7d4c2e-5f1a-4c3b-9d8e-7a6f5e4d3c2b",
+          userId: "0b7d4c2e-5f1a-4c3b-9d8e-7a6f5e4d3c2b",
+          scopes: ["read", "write", "health:read", "health:write", "dashboard:write"],
+          source: "claude",
+        }),
+        limiter: { hit: () => ({ allowed: true }) },
+      },
       services: (ctx) => ({ ctx }) as never,
     }),
   };
@@ -99,6 +108,19 @@ describe("/api/learning (#462)", () => {
     state.enabled = false;
     expect((await today(get("today"), noParams)).status).toBe(404);
     expect((await review(get("review"), noParams)).status).toBe(404);
+    expect(n8n).not.toHaveBeenCalled();
+  });
+
+  it("no API key reaches the learning flow, even the owner's with every scope (#315)", async () => {
+    const bearer = { Authorization: `Bearer mmi_${"a".repeat(43)}` };
+    const withKey = (request: Request) => {
+      const headers = new Headers(request.headers);
+      for (const [name, value] of Object.entries(bearer)) headers.set(name, value);
+      return new Request(request, { headers });
+    };
+    expect((await today(withKey(get("today")), noParams)).status).toBe(403);
+    expect((await review(withKey(get("review")), noParams)).status).toBe(403);
+    expect((await next(withKey(post("next")), noParams)).status).toBe(403);
     expect(n8n).not.toHaveBeenCalled();
   });
 

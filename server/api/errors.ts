@@ -12,6 +12,8 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    /** Extra response headers, e.g. `Retry-After` on a 429 (#315). */
+    readonly headers: Record<string, string> = {},
   ) {
     super(message);
     this.name = "ApiError";
@@ -27,6 +29,7 @@ const SERVICE_STATUS: Record<ServiceError["code"], number> = {
   not_found: 404,
   validation: 422,
   forbidden: 403,
+  conflict: 409,
 };
 
 /**
@@ -35,7 +38,11 @@ const SERVICE_STATUS: Record<ServiceError["code"], number> = {
  * without details, and the real error goes to the server log.
  */
 export function errorToResponse(error: unknown): Response {
-  if (error instanceof ApiError) return errorResponse(error.status, error.code, error.message);
+  if (error instanceof ApiError) {
+    const response = errorResponse(error.status, error.code, error.message);
+    for (const [name, value] of Object.entries(error.headers)) response.headers.set(name, value);
+    return response;
+  }
   if (error instanceof ValidationError) {
     return errorResponse(422, "validation", error.message, { issues: error.issues });
   }

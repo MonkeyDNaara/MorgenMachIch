@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { LABEL_COLOR_HEXES } from "@/lib/constants/labelColors";
 import { changesCursor } from "@/lib/domain/updatedSince";
@@ -9,6 +9,7 @@ import type { Database } from "@/server/db/types";
 import { ValidationError } from "@/server/services/errors";
 import { services, type Services } from "@/server/services";
 import { createTestDb, createTestUser } from "@/server/test/db";
+import { newWorkout } from "@/server/test/fixtures";
 
 let db: Database;
 let close: () => Promise<void>;
@@ -264,5 +265,107 @@ describe("backup import", () => {
     expect((await me.listLabelChanges(since)).items.map((l) => l.name)).toEqual(["Imported"]);
     const [imported] = (await me.listTaskChanges(since)).items;
     expect(imported).toMatchObject({ title: "From file", createdAt: task.createdAt });
+  });
+});
+
+describe("paging (#315)", () => {
+  /** 1,200 labels written by one statement: the same `updated_at`, with microseconds. */
+  async function importLabels(count: number, at = "2026-12-10T08:00:00.123456Z") {
+    await db.execute(sql`
+      insert into labels (id, user_id, name, color, created_at, updated_at)
+      select gen_random_uuid(), ${userId}, 'Label ' || g, ${RED}, ${at}::timestamptz, ${at}::timestamptz
+      from generate_series(1, ${count}) g`);
+  }
+  const SINCE = "2026-12-10T07:00:00Z";
+
+  it("hands out every row exactly once over three pages when 1,200 share one timestamp", async () => {
+    await importLabels(1200);
+    await db.execute(
+      sql`update labels set deleted_at = updated_at where user_id = ${userId} and name in ('Label 7', 'Label 700')`,
+    );
+    const seen: string[] = [];
+    const deletedSeen: string[] = [];
+    let after: string | undefined;
+    let pages = 0;
+    for (;;) {
+      const page = await me.listLabelChanges(SINCE, new Date(), { after });
+      pages++;
+      seen.push(...page.items.map((l) => l.id));
+      deletedSeen.push(...page.deleted.map((d) => d.id));
+      if (!page.hasMore) {
+        expect(page.next).toBeNull();
+        break;
+      }
+      expect(page.items.length + page.deleted.length).toBe(500);
+      after = page.next ?? undefined;
+      expect(pages).toBeLessThan(5); // never loops
+    }
+    expect(pages).toBe(3);
+    expect(deletedSeen).toHaveLength(2);
+    expect(new Set([...seen, ...deletedSeen]).size).toBe(1200);
+    expect(seen).toHaveLength(1198);
+  });
+
+  it("pages with a small limit and keeps updated_at order", async () => {
+    await importLabels(3, "2026-12-10T08:00:00.000001Z");
+    const first = await me.listLabelChanges(SINCE, new Date(), { limit: "2" });
+    expect(first).toMatchObject({ hasMore: true });
+    expect(first.items).toHaveLength(2);
+    const second = await me.listLabelChanges(SINCE, new Date(), {
+      limit: "2",
+      after: first.next ?? undefined,
+    });
+    expect(second).toMatchObject({ hasMore: false, next: null });
+    expect(second.items).toHaveLength(1);
+    expect(ids([...first.items, ...second.items])).toHaveLength(3);
+  });
+
+  it("refuses a bad limit or a made-up after with a 422 on its path", async () => {
+    for (const limit of ["0", "1001", "abc", "1.5"]) {
+      const error = await me
+        .listLabelChanges(SINCE, new Date(), { limit })
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ValidationError);
+      expect((error as ValidationError).issues[0].path).toBe("limit");
+    }
+    const tampered = Buffer.from(JSON.stringify({ t: "yesterday", id: "x" })).toString("base64url");
+    for (const after of ["nope", tampered]) {
+      const error = await me
+        .listLabelChanges(SINCE, new Date(), { after })
+        .catch((e: unknown) => e);
+      expect((error as ValidationError).issues[0].path).toBe("after");
+    }
+  });
+
+  it("pages the completed workouts and still reports a deleted one (status filter)", async () => {
+    const since = await mark();
+    const done = [];
+    for (let i = 0; i < 3; i++) {
+      const workout = await me.createWorkout(newWorkout({ date: `2026-12-0${i + 1}` }));
+      done.push(await me.completeWorkout(workout.id));
+      await tick();
+    }
+    await me.createWorkout(newWorkout({ date: "2026-12-09" })); // a draft, filtered out
+    await me.deleteWorkout(done[1].id);
+    const items: string[] = [];
+    const deleted: string[] = [];
+    let after: string | undefined;
+    for (let page = 0; page < 5; page++) {
+      const result = await me.listWorkoutChanges(
+        since,
+        new Date(),
+        { status: "completed" },
+        {
+          limit: "1",
+          after,
+        },
+      );
+      items.push(...result.items.map((w) => w.id));
+      deleted.push(...result.deleted.map((d) => d.id));
+      if (!result.hasMore) break;
+      after = result.next ?? undefined;
+    }
+    expect(items.sort()).toEqual([done[0].id, done[2].id].sort());
+    expect(deleted).toEqual([done[1].id]);
   });
 });

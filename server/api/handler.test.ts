@@ -1,11 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ok } from "@/server/api/json";
-import { canAccess, createHandler, type HandlerDeps } from "@/server/api/handler";
+import type { ApiKeyScope } from "@/lib/types/apiKeys";
+import { canAccess, createHandler, type Credential, type HandlerDeps } from "@/server/api/handler";
+import { createRateLimiter } from "@/server/auth/rateLimit";
 import { errorResponse } from "@/server/auth/requireUser";
 import type { Services } from "@/server/services";
 import { NotFoundError } from "@/server/services/errors";
 
 const USER = "0b7d4c2e-5f1a-4c3b-9d8e-7a6f5e4d3c2b";
+const KEY = "1c8e5d3f-6a2b-4d4c-8e9f-8b7a6f5e4d3c";
+const SECRET = `mmi_${"a".repeat(43)}`;
 const fakeApi = { marker: "api" } as unknown as Services;
 
 afterEach(() => vi.restoreAllMocks());
@@ -21,16 +25,24 @@ function setup(auth: Awaited<ReturnType<HandlerDeps["requireUser"]>>) {
 const signedIn = { ok: true as const, userId: USER, source: "ui" as const };
 const noParams = { params: Promise.resolve({}) };
 
-describe("canAccess (#455)", () => {
-  it("lets sessions do everything", () => {
-    for (const access of ["read", "write", "delete"] as const) {
-      expect(canAccess("ui", access)).toBe(true);
+describe("canAccess (#455, #315)", () => {
+  const key = (...scopes: ApiKeyScope[]): Credential => ({ kind: "key", keyId: KEY, scopes });
+
+  it("lets sessions use every route", () => {
+    for (const access of ["read", "write", "health:read", "delete", "session"] as const) {
+      expect(canAccess({ kind: "session" }, access)).toBe(true);
     }
   });
 
-  it("refuses other sources until API keys bring their scopes (#315)", () => {
-    expect(canAccess("n8n", "read")).toBe(false);
-    expect(canAccess("claude", "delete")).toBe(false);
+  it("lets a key use only the routes of its scopes, and never delete or session routes", () => {
+    expect(canAccess(key("read"), "read")).toBe(true);
+    expect(canAccess(key("read"), "write")).toBe(false);
+    expect(canAccess(key("write"), "read")).toBe(false); // no scope implies another
+    expect(canAccess(key("read"), "health:read")).toBe(false);
+    expect(canAccess(key("health:read"), "health:read")).toBe(true);
+    const everything = key("read", "write", "health:read", "health:write", "dashboard:write");
+    expect(canAccess(everything, "delete")).toBe(false);
+    expect(canAccess(everything, "session")).toBe(false);
   });
 });
 
@@ -112,5 +124,91 @@ describe("createHandler (#455)", () => {
       noParams,
     );
     expect(response.headers.get("Cache-Control")).toBe("no-store");
+  });
+});
+
+describe("API keys in the handler (#315)", () => {
+  function keySetup(scopes: ApiKeyScope[] = ["read"], limit = 120) {
+    const deps = {
+      requireUser: vi.fn(async () => signedIn),
+      keys: {
+        authenticate: vi.fn(async (secret: string) =>
+          secret === SECRET
+            ? { keyId: KEY, userId: USER, scopes, source: "claude" as const }
+            : null,
+        ),
+        limiter: createRateLimiter({ limit, windowMs: 60_000 }),
+      },
+      services: vi.fn(() => fakeApi),
+    };
+    return { deps, handle: createHandler(deps) };
+  }
+  const withKey = (authorization: string, method = "GET") =>
+    new Request("http://localhost/api/v1/x", {
+      method,
+      // A cookie on reads shows the key wins over the session; writes with a cookie from
+      // another site are refused by the CSRF check before the key is even looked at.
+      headers: {
+        authorization,
+        "content-type": "application/json",
+        ...(method === "GET" ? { cookie: "session=1" } : {}),
+      },
+      body: method === "GET" ? undefined : "{}",
+    });
+
+  it("a valid key runs as its user with its source, never as the cookie session", async () => {
+    const { deps, handle } = keySetup();
+    const response = await handle({ access: "read" }, async () => ok(true))(
+      withKey(`Bearer ${SECRET}`),
+      noParams,
+    );
+    expect(response.status).toBe(200);
+    expect(deps.requireUser).not.toHaveBeenCalled();
+    expect(deps.services).toHaveBeenCalledWith({ userId: USER, source: "claude" });
+  });
+
+  it("an unknown, revoked, expired or malformed key is a 401 without falling back to the session", async () => {
+    const { deps, handle } = keySetup();
+    const fn = vi.fn();
+    for (const header of [`Bearer mmi_${"b".repeat(43)}`, "Bearer nope", "Basic abc", "Bearer"]) {
+      const response = await handle({ access: "read" }, fn)(withKey(header), noParams);
+      expect(response.status).toBe(401);
+      expect((await response.json()).error.code).toBe("unauthorized");
+    }
+    expect(fn).not.toHaveBeenCalled();
+    expect(deps.requireUser).not.toHaveBeenCalled();
+  });
+
+  it("without a key check wired in, every key is refused", async () => {
+    const handle = createHandler({ requireUser: async () => signedIn, services: () => fakeApi });
+    const response = await handle({ access: "read" }, async () => ok(true))(
+      withKey(`Bearer ${SECRET}`),
+      noParams,
+    );
+    expect(response.status).toBe(401);
+  });
+
+  it("a key without the route's scope gets 403 and the route never runs", async () => {
+    const { handle } = keySetup(["read"]);
+    const fn = vi.fn();
+    const response = await handle({ access: "write" }, fn)(
+      withKey(`Bearer ${SECRET}`, "POST"),
+      noParams,
+    );
+    expect(response.status).toBe(403);
+    expect((await response.json()).error.code).toBe("forbidden");
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("the 121st request in a minute gets 429 with Retry-After", async () => {
+    const { handle } = keySetup(["read"], 120);
+    const route = handle({ access: "read" }, async () => ok(true));
+    for (let i = 0; i < 120; i++) {
+      expect((await route(withKey(`Bearer ${SECRET}`), noParams)).status).toBe(200);
+    }
+    const limited = await route(withKey(`Bearer ${SECRET}`), noParams);
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get("Retry-After"))).toBeGreaterThan(0);
+    expect((await limited.json()).error.code).toBe("rate_limited");
   });
 });

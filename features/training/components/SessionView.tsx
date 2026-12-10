@@ -89,10 +89,9 @@ export default function SessionView({ id, fetchImpl }: SessionViewProps) {
       .getElementById(`exercise-row-${phase.exerciseIndex}`)
       ?.scrollIntoView?.({ block: "nearest" });
   }, []);
-  const onTint = useCallback((kind: PhaseKind | null) => {
-    setTint(kind);
-    if (kind === null) setActive(null);
-  }, []);
+  // Only the tint changes here; the highlight hides while it is null. Clearing `active` here
+  // raced with the first start: a late mount effect could wipe the phase just set (#525 CI).
+  const onTint = useCallback((kind: PhaseKind | null) => setTint(kind), []);
   const onTimerStart = useCallback((at: number) => setTimerStart((t) => t ?? at), []);
 
   if (state.phase === "loading") {
@@ -333,10 +332,12 @@ export default function SessionView({ id, fetchImpl }: SessionViewProps) {
                   key={exerciseId}
                   id={`exercise-row-${position}`}
                   aria-current={
-                    active?.round === current && active.position === position ? "step" : undefined
+                    tint !== null && active?.round === current && active.position === position
+                      ? "step"
+                      : undefined
                   }
                   className={`surface-panel px-3 py-2 ${
-                    active?.round === current && active.position === position
+                    tint !== null && active?.round === current && active.position === position
                       ? "ring-2 ring-accent"
                       : ""
                   }`}

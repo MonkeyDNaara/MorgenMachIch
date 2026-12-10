@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, count, eq, gt, gte, inArray, isNotNull, isNull, type SQL } from "drizzle-orm";
+import { and, asc, count, eq, gte, inArray, isNotNull, isNull, type SQL } from "drizzle-orm";
 import { keysBetween } from "@/lib/domain/orderKey";
 import { planOccurrences, startOfLocalDay } from "@/lib/domain/occurrencePlan";
 import {
@@ -18,7 +18,7 @@ import {
   tasks,
 } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
-import { cursorAt, deletedSince, readUpdatedSince, type Changes } from "@/server/services/changes";
+import { pagedChanges, type Changes, type FeedPageInput } from "@/server/services/changes";
 import type { ServiceContext } from "@/server/services/context";
 import { NotFoundError, ValidationError } from "@/server/services/errors";
 import { parseRows, rowToSeries, seriesToRow } from "@/server/services/mappers";
@@ -108,12 +108,17 @@ export function seriesServices(ctx: ServiceContext) {
   async function listTaskSeriesChanges(
     updatedSince: string,
     now: Date = new Date(),
+    page: FeedPageInput = {},
   ): Promise<Changes<TaskSeries>> {
-    const since = readUpdatedSince(updatedSince);
-    const cursor = cursorAt(now);
-    const items = await loadSeries(db, gt(taskSeries.updatedAt, since));
-    const deleted = await deletedSince(db, taskSeries, userId, since);
-    return { items, deleted, cursor };
+    return pagedChanges({
+      db,
+      table: taskSeries,
+      userId,
+      updatedSince,
+      now,
+      page,
+      load: (where) => loadSeries(db, where),
+    });
   }
 
   async function getTaskSeries(id: string): Promise<TaskSeries | undefined> {

@@ -9,7 +9,7 @@ import { NotFoundError } from "@/server/services/errors";
 type Params = { id: string };
 
 /** `GET /api/v1/exercises/{id}` (#508, owner only): one exercise; 404 for an unknown id. */
-export const GET = handle<Params>({ access: "read" }, async ({ api, request, params }) => {
+export const GET = handle<Params>({ access: "health:read" }, async ({ api, request, params }) => {
   requireOwner(getOwnerId(), api.ctx.userId);
   readQuery(request, []);
   const exercise = await api.getExercise(params.id);
@@ -18,7 +18,7 @@ export const GET = handle<Params>({ access: "read" }, async ({ api, request, par
 });
 
 /** `PATCH /api/v1/exercises/{id}`: rename and/or change the kind; returns the exercise. */
-export const PATCH = handle<Params>({ access: "write" }, async ({ api, request, params }) => {
+export const PATCH = handle<Params>({ access: "session" }, async ({ api, request, params }) => {
   requireOwner(getOwnerId(), api.ctx.userId);
   readQuery(request, []);
   const patch = ExercisePatchBodySchema.parse(await readJson(request));

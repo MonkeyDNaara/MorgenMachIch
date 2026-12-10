@@ -10,7 +10,7 @@ type Params = { id: string };
  * `POST /api/v1/workouts/{id}/complete` (#509, owner only): "Training finished". Idempotent —
  * completing a completed workout returns it unchanged. No body.
  */
-export const POST = handle<Params>({ access: "write" }, async ({ api, request, params }) => {
+export const POST = handle<Params>({ access: "session" }, async ({ api, request, params }) => {
   requireOwner(getOwnerId(), api.ctx.userId);
   readQuery(request, []);
   return ok(await api.completeWorkout(params.id));
