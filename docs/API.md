@@ -8,32 +8,41 @@ contract, body parsing, CSRF checks), the request schemas in `lib/types/api.ts`.
 
 ## Endpoints
 
-| Method   | Path                              | Access | Body                                                                         | Success                                                        | Issue |
-| -------- | --------------------------------- | ------ | ---------------------------------------------------------------------------- | -------------------------------------------------------------- | ----- |
-| `GET`    | `/api/v1/settings`                | read   | —                                                                            | `200 { data: AppSettings }`                                    | #455  |
-| `PATCH`  | `/api/v1/settings`                | write  | `{ statsSince?: string \| null, timeZone?: string }`                         | `200 { data: AppSettings }`                                    | #455  |
-| `GET`    | `/api/v1/labels`                  | read   | —                                                                            | `200 { data: Label[] }`                                        | #457  |
-| `GET`    | `/api/v1/labels?updatedSince=`    | read   | —                                                                            | `200 { data: { items, deleted }, meta: { cursor } }`           | #457  |
-| `POST`   | `/api/v1/labels`                  | write  | `{ name: string, color: LabelColor }`                                        | `201 { data: Label }`                                          | #457  |
-| `GET`    | `/api/v1/labels/{id}`             | read   | —                                                                            | `200 { data: Label }`                                          | #457  |
-| `PATCH`  | `/api/v1/labels/{id}`             | write  | `{ name?: string, color?: LabelColor }`                                      | `200 { data: Label }`                                          | #457  |
-| `DELETE` | `/api/v1/labels/{id}`             | delete | —                                                                            | `204`                                                          | #457  |
-| `GET`    | `/api/v1/labels/{id}/usage`       | read   | —                                                                            | `200 { data: { taskCount: number } }`                          | #457  |
-| `POST`   | `/api/v1/labels/ensure`           | write  | `{ names: string[] }` (1–50)                                                 | `200 { data: { labels: Label[], created: Label[] } }`          | #457  |
-| `GET`    | `/api/v1/tasks`                   | read   | —                                                                            | `200 { data: Task[] }`                                         | #458  |
-| `GET`    | `/api/v1/tasks?updatedSince=`     | read   | —                                                                            | `200 { data: { items, deleted }, meta: { cursor } }`           | #458  |
-| `POST`   | `/api/v1/tasks`                   | write  | `{ title, notes?, priority?, dueDate?, allDay?, labelIds?, subtasks? }`      | `201 { data: Task }`                                           | #458  |
-| `GET`    | `/api/v1/tasks/{id}`              | read   | —                                                                            | `200 { data: Task }`                                           | #458  |
-| `PATCH`  | `/api/v1/tasks/{id}`              | write  | any of `title, notes, status, priority, dueDate, allDay, labelIds, subtasks` | `200 { data: Task }`                                           | #458  |
-| `DELETE` | `/api/v1/tasks/{id}`              | delete | —                                                                            | `204`                                                          | #458  |
-| `POST`   | `/api/v1/tasks/{id}/reorder`      | write  | `{ prevId: string \| null, nextId: string \| null }`                         | `204`                                                          | #458  |
-| `GET`    | `/api/v1/exercises`               | read   | —                                                                            | `200 { data: Exercise[] }`                                     | #508  |
-| `GET`    | `/api/v1/exercises?updatedSince=` | read   | —                                                                            | `200 { data: { items, deleted }, meta: { cursor } }`           | #508  |
-| `POST`   | `/api/v1/exercises`               | write  | `{ name: string, kind?: ExerciseKind }`                                      | `201 { data: Exercise }`                                       | #508  |
-| `GET`    | `/api/v1/exercises/{id}`          | read   | —                                                                            | `200 { data: Exercise }`                                       | #508  |
-| `PATCH`  | `/api/v1/exercises/{id}`          | write  | `{ name?: string, kind?: ExerciseKind }` (at least one)                      | `200 { data: Exercise }`                                       | #508  |
-| `DELETE` | `/api/v1/exercises/{id}`          | delete | —                                                                            | `204`                                                          | #508  |
-| `POST`   | `/api/v1/exercises/ensure`        | write  | `{ names: string[], kind?: ExerciseKind }` (1–50)                            | `200 { data: { exercises: Exercise[], created: Exercise[] } }` | #508  |
+| Method   | Path                                        | Access | Body                                                                             | Success                                                        | Issue |
+| -------- | ------------------------------------------- | ------ | -------------------------------------------------------------------------------- | -------------------------------------------------------------- | ----- |
+| `GET`    | `/api/v1/settings`                          | read   | —                                                                                | `200 { data: AppSettings }`                                    | #455  |
+| `PATCH`  | `/api/v1/settings`                          | write  | `{ statsSince?: string \| null, timeZone?: string }`                             | `200 { data: AppSettings }`                                    | #455  |
+| `GET`    | `/api/v1/labels`                            | read   | —                                                                                | `200 { data: Label[] }`                                        | #457  |
+| `GET`    | `/api/v1/labels?updatedSince=`              | read   | —                                                                                | `200 { data: { items, deleted }, meta: { cursor } }`           | #457  |
+| `POST`   | `/api/v1/labels`                            | write  | `{ name: string, color: LabelColor }`                                            | `201 { data: Label }`                                          | #457  |
+| `GET`    | `/api/v1/labels/{id}`                       | read   | —                                                                                | `200 { data: Label }`                                          | #457  |
+| `PATCH`  | `/api/v1/labels/{id}`                       | write  | `{ name?: string, color?: LabelColor }`                                          | `200 { data: Label }`                                          | #457  |
+| `DELETE` | `/api/v1/labels/{id}`                       | delete | —                                                                                | `204`                                                          | #457  |
+| `GET`    | `/api/v1/labels/{id}/usage`                 | read   | —                                                                                | `200 { data: { taskCount: number } }`                          | #457  |
+| `POST`   | `/api/v1/labels/ensure`                     | write  | `{ names: string[] }` (1–50)                                                     | `200 { data: { labels: Label[], created: Label[] } }`          | #457  |
+| `GET`    | `/api/v1/tasks`                             | read   | —                                                                                | `200 { data: Task[] }`                                         | #458  |
+| `GET`    | `/api/v1/tasks?updatedSince=`               | read   | —                                                                                | `200 { data: { items, deleted }, meta: { cursor } }`           | #458  |
+| `POST`   | `/api/v1/tasks`                             | write  | `{ title, notes?, priority?, dueDate?, allDay?, labelIds?, subtasks? }`          | `201 { data: Task }`                                           | #458  |
+| `GET`    | `/api/v1/tasks/{id}`                        | read   | —                                                                                | `200 { data: Task }`                                           | #458  |
+| `PATCH`  | `/api/v1/tasks/{id}`                        | write  | any of `title, notes, status, priority, dueDate, allDay, labelIds, subtasks`     | `200 { data: Task }`                                           | #458  |
+| `DELETE` | `/api/v1/tasks/{id}`                        | delete | —                                                                                | `204`                                                          | #458  |
+| `POST`   | `/api/v1/tasks/{id}/reorder`                | write  | `{ prevId: string \| null, nextId: string \| null }`                             | `204`                                                          | #458  |
+| `GET`    | `/api/v1/exercises`                         | read   | —                                                                                | `200 { data: Exercise[] }`                                     | #508  |
+| `GET`    | `/api/v1/exercises?updatedSince=`           | read   | —                                                                                | `200 { data: { items, deleted }, meta: { cursor } }`           | #508  |
+| `POST`   | `/api/v1/exercises`                         | write  | `{ name: string, kind?: ExerciseKind }`                                          | `201 { data: Exercise }`                                       | #508  |
+| `GET`    | `/api/v1/exercises/{id}`                    | read   | —                                                                                | `200 { data: Exercise }`                                       | #508  |
+| `PATCH`  | `/api/v1/exercises/{id}`                    | write  | `{ name?: string, kind?: ExerciseKind }` (at least one)                          | `200 { data: Exercise }`                                       | #508  |
+| `DELETE` | `/api/v1/exercises/{id}`                    | delete | —                                                                                | `204`                                                          | #508  |
+| `POST`   | `/api/v1/exercises/ensure`                  | write  | `{ names: string[], kind?: ExerciseKind }` (1–50)                                | `200 { data: { exercises: Exercise[], created: Exercise[] } }` | #508  |
+| `GET`    | `/api/v1/exercises/{id}/progression?limit=` | read   | — (`limit` 1–50, default 10)                                                     | `200 { data: ProgressionPoint[] }`                             | #509  |
+| `GET`    | `/api/v1/workouts?status=`                  | read   | — (`status` `draft \| completed`, optional)                                      | `200 { data: Workout[] }`                                      | #509  |
+| `GET`    | `/api/v1/workouts?updatedSince=`            | read   | — (combinable with `status`)                                                     | `200 { data: { items, deleted }, meta: { cursor } }`           | #509  |
+| `POST`   | `/api/v1/workouts`                          | write  | `{ date, format, title?, workS?, restS?, rounds?, durationMin?, notes?, sets? }` | `201 { data: Workout }`                                        | #509  |
+| `GET`    | `/api/v1/workouts/{id}`                     | read   | —                                                                                | `200 { data: Workout }`                                        | #509  |
+| `PATCH`  | `/api/v1/workouts/{id}`                     | write  | any of the create fields (at least one); `sets` replace all sets                 | `200 { data: Workout }`                                        | #509  |
+| `DELETE` | `/api/v1/workouts/{id}`                     | delete | —                                                                                | `204`                                                          | #509  |
+| `POST`   | `/api/v1/workouts/{id}/complete`            | write  | —                                                                                | `200 { data: Workout }`                                        | #509  |
+| `GET`    | `/api/v1/workouts/{id}/template`            | read   | —                                                                                | `200 { data: WorkoutTemplate }`                                | #509  |
 
 `AppSettings` is `{ id: "app", statsSince: string | null, timeZone?: string }`. Without a saved
 row the defaults come back (`statsSince: null`, no `timeZone`); the first `PATCH` must contain
@@ -89,6 +98,31 @@ body are read, so a stranger never sees a `422`. The shared request checks of ev
   `kind` — the session view's "Create “…”". Idempotent.
 - Unknown query parameters and body fields are a `422`; an unknown, malformed or deleted
   `{id}` is `404`.
+
+`Workout` is `{ id, date, title, format, status, workS, restS, rounds, durationMin, notes,
+completedAt, createdAt, updatedAt, sets }` with `date` a local day `YYYY-MM-DD`, `format`
+`sets | circuit | emom | flow`, `status` `draft | completed`, and `sets` ordered by round and
+position: `{ exerciseId, round, position, reps, weightKg, durationS, distanceM }` (round 1-based,
+position 0-based, `weightKg` at most two decimals). Workout routes are owner-only, like exercises.
+
+- **Create** makes a draft. `date` and `format` are required; the other fields default to
+  `null`, `sets` to `[]`, and in a set everything but `exerciseId`, `round` and `position`.
+  `status`, `completedAt`, ids and timestamps are refused (422). A set may only use the user's
+  own, not deleted exercises, and two sets may not share a round and position (422, path `sets`).
+- **Patch** takes any subset; given `sets` replace all sets (the autosave sends the whole list).
+  An exercise deleted since keeps working where the workout already used it. A completed
+  workout stays completed, and the correction shows up in the feed again.
+- **Complete** ("Training finished") sets `status: completed` and `completedAt`. Idempotent:
+  completing again returns the workout unchanged. No body, but like every `POST` it needs
+  `Content-Type: application/json` (else `415`).
+- **Template** ("Repeat last training") is an unsaved draft from that workout: `{ title, format,
+workS, restS, rounds, sourceWorkoutId, sets }` with `reps: null` and `lastReps` as the hint.
+  Nothing is stored; `POST` it when the training starts.
+- **Feed:** `?status=completed&updatedSince=<cursor>` is how the daily check-in reads new
+  trainings. The cursor lies a few seconds before the read, so an item can come twice — upsert
+  by `id`.
+- **Progression** is the top set (heaviest, then most reps) of each of the last `limit`
+  completed workouts with that exercise, oldest first: `{ workoutId, date, weightKg, reps }`.
 
 ## Conventions
 
@@ -206,6 +240,25 @@ curl -s -X POST https://morgenmachich.de/api/v1/labels \
 curl -s -X DELETE https://morgenmachich.de/api/v1/labels/<id> \
   -H "Cookie: $COOKIE" \
   -H "Origin: https://morgenmachich.de"
+```
+
+Training (owner only) — the completed workouts since a cursor, a new circuit, finishing it:
+
+```bash
+curl -s 'https://morgenmachich.de/api/v1/workouts?status=completed&updatedSince=2026-12-09T20:00:00Z' \
+  -H "Cookie: $COOKIE"
+
+curl -s -X POST https://morgenmachich.de/api/v1/workouts \
+  -H "Cookie: $COOKIE" \
+  -H "Origin: https://morgenmachich.de" \
+  -H "Content-Type: application/json" \
+  -d '{"date":"2026-12-10","format":"circuit","title":"Circuit 40/20","workS":40,"restS":20,"rounds":3,
+       "sets":[{"exerciseId":"<exercise id>","round":1,"position":0,"reps":12,"weightKg":14}]}'
+
+curl -s -X POST https://morgenmachich.de/api/v1/workouts/<id>/complete \
+  -H "Cookie: $COOKIE" \
+  -H "Origin: https://morgenmachich.de" \
+  -H "Content-Type: application/json"
 ```
 
 Tasks — create with only a title, finish it, delete it:

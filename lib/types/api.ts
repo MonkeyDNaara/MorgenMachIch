@@ -1,5 +1,12 @@
 import { z } from "zod";
-import { ExerciseKindSchema, ExerciseNameSchema, NewExerciseSchema } from "@/lib/types/training";
+import {
+  ExerciseKindSchema,
+  ExerciseNameSchema,
+  NewExerciseSchema,
+  NewWorkoutSchema,
+  WorkoutSetSchema,
+  WorkoutStatusSchema,
+} from "@/lib/types/training";
 import {
   AppSettingsSchema,
   LabelSchema,
@@ -136,3 +143,62 @@ export const ExerciseEnsureBodySchema = z
   })
   .strict();
 export type ExerciseEnsureBody = z.infer<typeof ExerciseEnsureBodySchema>;
+
+/** A set in a workout body: only the slot and the exercise are required. */
+const WorkoutSetBodySchema = z
+  .object({
+    exerciseId: WorkoutSetSchema.shape.exerciseId,
+    round: WorkoutSetSchema.shape.round,
+    position: WorkoutSetSchema.shape.position,
+    reps: WorkoutSetSchema.shape.reps.default(null),
+    weightKg: WorkoutSetSchema.shape.weightKg.default(null),
+    durationS: WorkoutSetSchema.shape.durationS.default(null),
+    distanceM: WorkoutSetSchema.shape.distanceM.default(null),
+  })
+  .strict();
+
+const workoutField = NewWorkoutSchema.shape;
+
+/**
+ * `POST /api/v1/workouts` (#509) — a new draft: `date` and `format` are required, the rest
+ * defaults to `null` / no sets. `status`, `completedAt`, ids and timestamps are the server's.
+ * Two sets in the same round and position are refused by the service (path `sets`).
+ */
+export const WorkoutCreateBodySchema = z
+  .object({
+    date: workoutField.date,
+    format: workoutField.format,
+    title: workoutField.title.default(null),
+    workS: workoutField.workS.default(null),
+    restS: workoutField.restS.default(null),
+    rounds: workoutField.rounds.default(null),
+    durationMin: workoutField.durationMin.default(null),
+    notes: workoutField.notes.default(null),
+    sets: z.array(WorkoutSetBodySchema).default([]),
+  })
+  .strict();
+export type WorkoutCreateBody = z.infer<typeof WorkoutCreateBodySchema>;
+
+/**
+ * `PATCH /api/v1/workouts/{id}` — any subset, at least one field. Given `sets` replace all
+ * sets (the autosave sends the whole list); a completed workout stays completed.
+ */
+export const WorkoutPatchBodySchema = z
+  .object({
+    date: workoutField.date,
+    format: workoutField.format,
+    title: workoutField.title,
+    workS: workoutField.workS,
+    restS: workoutField.restS,
+    rounds: workoutField.rounds,
+    durationMin: workoutField.durationMin,
+    notes: workoutField.notes,
+    sets: z.array(WorkoutSetBodySchema),
+  })
+  .partial()
+  .strict()
+  .refine((patch) => Object.keys(patch).length > 0, { message: "Send at least one field" });
+export type WorkoutPatchBody = z.infer<typeof WorkoutPatchBodySchema>;
+
+/** `GET /api/v1/workouts?status=` — `draft` or `completed`; a typo is a 422 with the path. */
+export const WorkoutStatusQuerySchema = z.object({ status: WorkoutStatusSchema.optional() });
