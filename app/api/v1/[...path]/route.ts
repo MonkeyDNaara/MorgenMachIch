@@ -1,3 +1,4 @@
+import { UNKNOWN_ENDPOINT_MESSAGE } from "@/server/auth/owner";
 import { errorResponse } from "@/server/auth/requireUser";
 
 /**
@@ -5,7 +6,7 @@ import { errorResponse } from "@/server/auth/requireUser";
  * Next's HTML 404 page. Real routes always win over this catch-all.
  */
 function notFound(): Response {
-  return errorResponse(404, "not_found", "There is no such endpoint. See docs/API.md.");
+  return errorResponse(404, "not_found", UNKNOWN_ENDPOINT_MESSAGE);
 }
 
 export const GET = notFound;
