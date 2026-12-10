@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, type SQL } from "drizzle-orm";
 import { normalizeExerciseName } from "@/lib/domain/exerciseNames";
 import {
   ExerciseKindSchema,
@@ -11,6 +11,7 @@ import {
 } from "@/lib/types/training";
 import { exercises } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
+import { cursorAt, deletedSince, readUpdatedSince, type Changes } from "@/server/services/changes";
 import type { ServiceContext } from "@/server/services/context";
 import { NotFoundError, ValidationError } from "@/server/services/errors";
 import { exerciseToRow, parseRows, rowToExercise } from "@/server/services/mappers";
@@ -24,11 +25,11 @@ export function exerciseServices(ctx: ServiceContext) {
   const live = and(eq(exercises.userId, userId), isNull(exercises.deletedAt));
 
   /** The user's exercises, oldest first (id breaks ties of an `ensure` batch). */
-  async function selectExercises(tx: Database): Promise<Exercise[]> {
+  async function selectExercises(tx: Database, where?: SQL): Promise<Exercise[]> {
     const rows = await tx
       .select()
       .from(exercises)
-      .where(live)
+      .where(where ? and(live, where) : live)
       .orderBy(asc(exercises.createdAt), asc(exercises.id));
     return parseRows(ExerciseSchema, "exercise", rows.map(rowToExercise));
   }
@@ -67,6 +68,18 @@ export function exerciseServices(ctx: ServiceContext) {
 
   async function getExercises(): Promise<Exercise[]> {
     return selectExercises(db);
+  }
+
+  /** Changes feed: exercises changed or deleted after `updatedSince` (#507). */
+  async function listExerciseChanges(
+    updatedSince: string,
+    now: Date = new Date(),
+  ): Promise<Changes<Exercise>> {
+    const since = readUpdatedSince(updatedSince);
+    const cursor = cursorAt(now);
+    const items = await selectExercises(db, gt(exercises.updatedAt, since));
+    const deleted = await deletedSince(db, exercises, userId, since);
+    return { items, deleted, cursor };
   }
 
   async function getExercise(id: string): Promise<Exercise | undefined> {
@@ -136,14 +149,17 @@ export function exerciseServices(ctx: ServiceContext) {
       });
       if (!result.success) throw new ValidationError("exercise", result.error);
       assertNameFree(existing, result.data.name, id);
-      await tx
+      // A parallel delete takes no lock: check the row was really still there (review of #432).
+      const updated = await tx
         .update(exercises)
         .set({
           name: result.data.name,
           kind: result.data.kind,
           updatedAt: new Date(result.data.updatedAt),
         })
-        .where(and(live, eq(exercises.id, id)));
+        .where(and(live, eq(exercises.id, id)))
+        .returning({ id: exercises.id });
+      if (updated.length === 0) throw new NotFoundError("exercise", id);
       return result.data;
     });
   }
@@ -165,6 +181,7 @@ export function exerciseServices(ctx: ServiceContext) {
 
   return {
     getExercises,
+    listExerciseChanges,
     getExercise,
     createExercise,
     ensureExercises,
