@@ -1,5 +1,5 @@
 import type { NewTask, NewTaskSeries } from "@/lib/types";
-import type { NewExercise } from "@/lib/types/training";
+import type { NewExercise, NewWorkout, WorkoutSet } from "@/lib/types/training";
 
 /**
  * Inputs for the services in tests (#458): a valid task or series with every required
@@ -36,4 +36,34 @@ export function newSeries(overrides: Partial<NewTaskSeries> = {}): NewTaskSeries
 /** A strength exercise (#432). */
 export function newExercise(overrides: Partial<NewExercise> = {}): NewExercise {
   return { name: "Goblet squat", kind: "strength", ...overrides };
+}
+
+/** A set of `exerciseId` in round 1, first position, 10 reps without weight (#507). */
+export function newSet(exerciseId: string, overrides: Partial<WorkoutSet> = {}): WorkoutSet {
+  return {
+    exerciseId,
+    round: 1,
+    position: 0,
+    reps: 10,
+    weightKg: null,
+    durationS: null,
+    distanceM: null,
+    ...overrides,
+  };
+}
+
+/** A 40/20 circuit draft on 2026-12-10 without sets (#507). */
+export function newWorkout(overrides: Partial<NewWorkout> = {}): NewWorkout {
+  return {
+    date: "2026-12-10",
+    title: "Circuit 40/20",
+    format: "circuit",
+    workS: 40,
+    restS: 20,
+    rounds: 3,
+    durationMin: null,
+    notes: null,
+    sets: [],
+    ...overrides,
+  };
 }

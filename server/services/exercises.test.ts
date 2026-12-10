@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Database } from "@/server/db/types";
 import { NotFoundError, ValidationError } from "@/server/services/errors";
 import { exerciseServices } from "@/server/services/exercises";
@@ -38,9 +38,11 @@ describe("create and read", () => {
 
   it("refuses a name that differs only in case, spaces or hyphens and saves nothing", async () => {
     await me.createExercise(newExercise({ name: "Goblet squat" }));
-    await expect(me.createExercise(newExercise({ name: " goblet SQUAT " }))).rejects.toThrow(
-      ValidationError,
-    );
+    const error = await me
+      .createExercise(newExercise({ name: " goblet SQUAT " }))
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ValidationError);
+    expect((error as ValidationError).issues[0].path).toBe("name");
     await expect(me.createExercise(newExercise({ name: "goblet-squat" }))).rejects.toThrow(
       ValidationError,
     );
@@ -91,6 +93,7 @@ describe("ensure", () => {
     expect(await me.getExercises()).toEqual([]);
   });
 
+  // PGlite has one connection, so this proves the result, not the advisory lock itself.
   it("two parallel ensures create the exercise once", async () => {
     await Promise.all([me.ensureExercises(["Swing"]), me.ensureExercises(["swing"])]);
     expect(await me.getExercises()).toHaveLength(1);
@@ -100,9 +103,10 @@ describe("ensure", () => {
 describe("update and delete", () => {
   it("renames and changes the kind, with a newer updatedAt", async () => {
     const row = await me.createExercise(newExercise({ name: "Row" }));
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 60_000 });
     const updated = await me.updateExercise(row.id, { name: "One-arm row", kind: "strength" });
     expect(updated.name).toBe("One-arm row");
+    vi.useRealTimers();
     expect(updated.updatedAt > row.updatedAt).toBe(true);
     expect(await me.getExercise(row.id)).toEqual(updated);
   });
@@ -138,5 +142,26 @@ describe("other users", () => {
     await expect(other.updateExercise(mine.id, { name: "Hacked" })).rejects.toThrow(NotFoundError);
     await expect(other.deleteExercise(mine.id)).rejects.toThrow(NotFoundError);
     expect(await me.getExercise(mine.id)).toEqual(mine);
+  });
+});
+
+describe("changes feed", () => {
+  it("lists exercises changed since the cursor and reports deleted ones", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-10T08:00:00Z") });
+    const squat = await me.createExercise(newExercise({ name: "Goblet squat" }));
+    const row = await me.createExercise(newExercise({ name: "Row" }));
+    vi.setSystemTime(new Date("2026-12-10T09:00:00Z"));
+    await me.deleteExercise(row.id);
+    const feed = await me.listExerciseChanges("2026-12-10T08:30:00Z");
+    vi.useRealTimers();
+    expect(feed.items).toEqual([]);
+    expect(feed.deleted).toEqual([{ id: row.id, deletedAt: "2026-12-10T09:00:00.000Z" }]);
+    const all = await me.listExerciseChanges("2026-12-10T07:00:00Z");
+    expect(all.items).toEqual([squat]);
+    expect((await other.listExerciseChanges("2026-01-01T00:00:00Z")).deleted).toEqual([]);
+  });
+
+  it("refuses a malformed cursor", async () => {
+    await expect(me.listExerciseChanges("yesterday")).rejects.toThrow(ValidationError);
   });
 });

@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, eq, gt, isNotNull } from "drizzle-orm";
 import { changesCursor, parseUpdatedSince } from "@/lib/domain/updatedSince";
-import { labels, taskSeries, tasks } from "@/server/db/schema";
+import { exercises, labels, taskSeries, tasks, workouts } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
 import { ValidationError } from "@/server/services/errors";
 
@@ -34,7 +34,8 @@ export function readUpdatedSince(value: string): Date {
  */
 export const cursorAt = changesCursor;
 
-type FeedTable = typeof labels | typeof tasks | typeof taskSeries;
+type FeedTable =
+  typeof labels | typeof tasks | typeof taskSeries | typeof exercises | typeof workouts;
 
 /** The user's rows of `table` soft-deleted after `since`, oldest change first. */
 export async function deletedSince(
