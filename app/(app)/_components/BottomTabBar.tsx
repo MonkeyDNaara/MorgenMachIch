@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { Ellipsis, Search } from "lucide-react";
 import { useDismiss } from "@/hooks/useDismiss";
 import { useCommandPalette } from "@/features/command-palette/components/CommandPaletteProvider";
-import { NAV_ITEMS, isActive, type NavItem } from "@/app/(app)/_components/navItems";
+import { NAV_ITEMS, OWNER_NAV, isActive, type NavItem } from "@/app/(app)/_components/navItems";
 import ThemeToggle from "@/features/theme/components/ThemeToggle";
 import AccountMoreItems from "@/features/auth/components/AccountMoreItems";
 
@@ -17,8 +17,8 @@ const MORE_ITEMS: NavItem[] = [
   NAV_ITEMS.settings,
   NAV_ITEMS.about,
 ];
-/** Learn (#469, owner only) goes directly under Stats. */
-const MORE_ITEMS_WITH_LEARN: NavItem[] = [NAV_ITEMS.stats, NAV_ITEMS.learn, ...MORE_ITEMS.slice(1)];
+/** The owner-only entries (Learn #469, Training #510) go directly under Stats. */
+const OWNER_MORE_ITEMS: NavItem[] = [NAV_ITEMS.stats, ...OWNER_NAV, ...MORE_ITEMS.slice(1)];
 
 const tabClasses =
   "flex min-h-11 flex-1 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl text-[11px] outline-none! transition-colors focus-visible:shadow-focus";
@@ -32,15 +32,15 @@ const menuItemClasses =
  * the bar with Stats, Labels, Settings, About (#83), Search, the theme toggle (#266)
  * and the account (sign in / sign out, #445) —
  * plain React state with useDismiss (Escape or an outside click closes
- * it, focus returns to the More button). More counts as active on /stats, /labels, /settings and (owner only) /learn.
+ * it, focus returns to the More button). More counts as active on /stats, /labels, /settings and (owner only) /learn and /training.
  */
-export default function BottomTabBar({ showLearn = false }: { showLearn?: boolean }) {
+export default function BottomTabBar({ isOwner = false }: { isOwner?: boolean }) {
   const pathname = usePathname();
   const { openPalette } = useCommandPalette();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
-  const moreItems = showLearn ? MORE_ITEMS_WITH_LEARN : MORE_ITEMS;
+  const moreItems = isOwner ? OWNER_MORE_ITEMS : MORE_ITEMS;
   const moreActive = moreItems.some((item) => isActive(pathname, item.href));
 
   useDismiss(menuOpen, () => setMenuOpen(false), [menuRef, moreRef], moreRef);

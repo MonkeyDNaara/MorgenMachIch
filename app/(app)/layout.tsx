@@ -13,7 +13,7 @@ import OccurrenceSync from "@/features/series/components/OccurrenceSync";
 import { TaskDrawerProvider } from "@/features/tasks/components/drawer/TaskDrawerProvider";
 import { SeriesDrawerProvider } from "@/features/series/components/SeriesDrawerProvider";
 import { CommandPaletteProvider } from "@/features/command-palette/components/CommandPaletteProvider";
-import { isLearningOwner } from "@/server/learning/isLearningOwner";
+import { isOwner } from "@/server/auth/isOwner";
 import CommandPalette from "@/features/command-palette/components/CommandPalette";
 
 // The app pages show nothing without local data — keep them out of search
@@ -27,8 +27,9 @@ export const metadata: Metadata = { robots: { index: false } };
  * this off the landing page.
  */
 export default async function AppLayout({ children }: { children: ReactNode }) {
-  // Owner only (#469): decided on the server, so the nav never asks the learning proxy.
-  const showLearn = await isLearningOwner();
+  // Owner only (#469, #510): decided on the server, so the nav never asks the learning proxy.
+  // Learn and Training belong to the same owner (decision 12 of #506).
+  const owner = await isOwner();
   return (
     <>
       <MarkAppVisited />
@@ -39,17 +40,17 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         <TaskDrawerProvider>
           <SeriesDrawerProvider>
             <CommandPaletteProvider>
-              <AppNav showLearn={showLearn} />
+              <AppNav isOwner={owner} />
               {/* Below md the BottomTabBar is fixed to the bottom; this padding keeps
                 the last content row from hiding behind it. */}
               <main className="min-w-0 flex-1 pb-[calc(4.75rem+env(safe-area-inset-bottom))] md:pb-0">
                 {children}
               </main>
-              <BottomTabBar showLearn={showLearn} />
+              <BottomTabBar isOwner={owner} />
               <AddTaskFab />
               <TaskDrawer />
               <SeriesDrawer />
-              <CommandPalette showLearn={showLearn} />
+              <CommandPalette showLearn={owner} />
             </CommandPaletteProvider>
           </SeriesDrawerProvider>
         </TaskDrawerProvider>

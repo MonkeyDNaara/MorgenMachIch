@@ -12,19 +12,22 @@ vi.mock("@/features/auth/components/AccountMoreItems", () => ({ default: () => n
 
 afterEach(cleanup);
 
-function moreLinks(showLearn: boolean) {
-  render(<BottomTabBar showLearn={showLearn} />);
+function moreLinks(isOwner: boolean) {
+  render(<BottomTabBar isOwner={isOwner} />);
   fireEvent.click(screen.getByRole("button", { name: "More" }));
   return screen.getAllByRole("link").map((link) => link.getAttribute("href"));
 }
 
-describe("BottomTabBar Learn entry (#469)", () => {
-  it("lists Learn right under Stats in the More menu for the owner", () => {
+describe("BottomTabBar owner entries (#469, #510)", () => {
+  it("lists Learn and Training right under Stats in the More menu for the owner", () => {
     const hrefs = moreLinks(true);
-    expect(hrefs[hrefs.indexOf("/stats") + 1]).toBe("/learn");
+    const stats = hrefs.indexOf("/stats");
+    expect(hrefs.slice(stats + 1, stats + 3)).toEqual(["/learn", "/training"]);
   });
 
-  it("shows no Learn entry for everyone else", () => {
-    expect(moreLinks(false)).not.toContain("/learn");
+  it("shows neither Learn nor Training for everyone else", () => {
+    const hrefs = moreLinks(false);
+    expect(hrefs).not.toContain("/learn");
+    expect(hrefs).not.toContain("/training");
   });
 });
