@@ -224,11 +224,13 @@ Built epic by epic — every decision is recorded in [PLANNING.md](./docs/PLANNI
 - **Design:** own look ("Dawn Tactile" dark / "Dawn Paper" light, System / Light / Dark), keyboard-correct controls, custom date field
 - **PWA:** installable, own logo, offline app shell, update toast
 - **Landing page** with a live quick-add demo, generated screenshots, Open Graph image, Impressum and privacy notice
-- **Quality:** 1100+ Vitest tests in four time zones, Prettier, ESLint layer rules, CI on every pull request
+- **Quality:** 1400+ Vitest tests in four time zones, Prettier, ESLint layer rules, CI on every pull request
 - **Accounts:** sign-up with an emailed code, sign-in, password reset, account in the navigation — Neon Auth, rate-limited; the login gate for the app pages is ready but off until sync arrives
-- **Server layer** (not wired to the UI yet): Neon Postgres in Frankfurt, Drizzle schema and migrations, a user-scoped service layer with server-side recurrence, tested against PGlite
+- **Server layer:** Neon Postgres in Frankfurt, Drizzle schema and migrations, a user-scoped service layer with server-side recurrence, tested against PGlite; `/api/v1` routes for settings, labels, tasks and the training data, with changes feeds (`updatedSince`, paged) — documented in [docs/API.md](./docs/API.md)
+- **Training** (owner only for now): `/training` logs home workouts — circuit, EMOM, sets — with "Repeat last", reps per round and autosave, and an interval timer with beeps, full-page phase colours and a wake lock; completed trainings reach the owner's Second Brain through a read-only API key
+- **API keys** for n8n and Claude: hashed, scoped (`read`, `write`, `health:read`, …), never allowed to delete, rate-limited and revocable at once; created, shown once and revoked in Settings
 - **Hosting:** Render in Frankfurt on [morgenmachich.de](https://morgenmachich.de)
 
-**In progress:** Hosted Database & API (#298) — `/api/v1` routes, then the app moves from browser storage (IndexedDB) to the database. Today Dashboard phase 2 (#419): entries written by agents, Apple Health and training data.
+**In progress:** Training (#506) — feature test and one security review over the feature. Hosted Database & API (#298) — series and backup routes, then the app moves its tasks from browser storage (IndexedDB) to the database. Today Dashboard phase 2 (#419): entries written by agents, Apple Health and the Training widget.
 
 **Planned:** automation and a "second brain" with n8n and Claude/Obsidian (#300), feedback & admin (#323), projects with their own backlog (#435).

@@ -15,12 +15,13 @@ One folder per feature. Each feature owns its UI, hooks and the logic only it us
 | `quick-add/`       | natural-language input: parser, highlighting, chips, autocomplete, quick-add bars                                           |
 | `command-palette/` | ⌘K palette, command registry, fuzzy matching                                                                                |
 | `stats/`           | `/stats`: streaks, heatmap, charts                                                                                          |
-| `settings/`        | `/settings` sections, backup nudge, export download                                                                         |
+| `settings/`        | `/settings` sections, backup nudge, export download, API keys (#524)                                                        |
 | `dnd/`             | drag & drop: handle, move menu, sensors, reorder and reschedule math                                                        |
 | `pwa/`             | service worker (`sw/`), install and update UI                                                                               |
 | `theme/`           | System / Light / Dark preference                                                                                            |
 | `site/`            | public landing page and legal pages, their content                                                                          |
 | `demo/`            | "Try it with sample data"                                                                                                   |
+| `training/`        | `/training` (owner only, #506): list, session view, interval timer engine + UI, beeps, wake lock, API client                |
 | `learning/`        | Learn today: `useLearning({ slot })`, today + review stores, `/learn` (#467, #481); cards live in `dashboard/` (#468, #480) |
 
 Inside a feature: `components/`, `hooks/`, `lib/` (pure, tested next to the file), optional `types.ts`.
