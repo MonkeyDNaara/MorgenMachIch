@@ -2,6 +2,7 @@ import "server-only";
 import { ZodError } from "zod";
 import { errorResponse } from "@/server/auth/requireUser";
 import { ServiceError, ValidationError, type ValidationIssue } from "@/server/services/errors";
+import { loggableError } from "@/server/db/loggableError";
 
 /**
  * An error the API layer raises itself (#455): bad JSON, wrong content type, body too
@@ -55,6 +56,6 @@ export function errorToResponse(error: unknown): Response {
       issues: zodIssues(error),
     });
   }
-  console.error("Unexpected API error", error);
+  console.error("Unexpected API error", loggableError(error));
   return errorResponse(500, "internal_error", "Something went wrong. Try again shortly.");
 }

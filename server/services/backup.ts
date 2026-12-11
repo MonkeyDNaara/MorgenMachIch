@@ -28,6 +28,7 @@ import { occurrenceServices } from "@/server/services/occurrences";
 import { seriesServices } from "@/server/services/series";
 import { settingsServices } from "@/server/services/settings";
 import { taskServices } from "@/server/services/tasks";
+import { loggableError } from "@/server/db/loggableError";
 
 export type DataCounts = { tasks: number; taskSeries: number; labels: number };
 
@@ -220,7 +221,10 @@ export function backupServices(ctx: ServiceContext) {
     try {
       await occurrenceServices(ctx).generateOccurrences(now);
     } catch (error) {
-      console.warn("Imported the backup, but topping up recurring occurrences failed", error);
+      console.warn(
+        "Imported the backup, but topping up recurring occurrences failed",
+        loggableError(error),
+      );
     }
   }
 
