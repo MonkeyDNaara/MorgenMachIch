@@ -23,11 +23,16 @@ import TimerPanel from "@/features/training/components/TimerPanel";
 import { useTrainingSession } from "@/features/training/hooks/useTrainingSession";
 import type { SaveStatus } from "@/features/training/lib/autosave";
 import type { Phase, PhaseKind } from "@/features/training/lib/timer";
-import { formatWeight, parseReps, parseWeight } from "@/features/training/lib/numberInput";
+import {
+  formatWeight,
+  parseCountUpTo,
+  parseReps,
+  parseWeight,
+} from "@/features/training/lib/numberInput";
 import {
   addExercise,
   lineupOf,
-  minutesSince,
+  sessionMinutes,
   moveExercise,
   removeExercise,
   roundCount,
@@ -37,7 +42,17 @@ import {
   withWeight,
 } from "@/features/training/lib/sessionModel";
 import { workoutTitle } from "@/features/training/lib/trainingSummary";
-import { WORKOUT_TITLE_MAX, WorkoutFormatSchema, type WorkoutFormat } from "@/lib/types/training";
+import {
+  REST_S_MAX,
+  WORK_S_MAX,
+  WORKOUT_TITLE_MAX,
+  WorkoutFormatSchema,
+  type WorkoutFormat,
+} from "@/lib/types/training";
+
+/** Work and rest fields accept what the server accepts (#532). */
+const parseWorkS = parseCountUpTo(WORK_S_MAX);
+const parseRestS = parseCountUpTo(REST_S_MAX);
 
 const COLUMN = "mx-auto w-full max-w-3xl px-4 sm:px-6";
 
@@ -143,7 +158,7 @@ export default function SessionView({ id, fetchImpl }: SessionViewProps) {
   // The timer's first start is the real start; without the timer, the draft's creation.
   const durationMin =
     workout.durationMin ??
-    minutesSince(timerStart === null ? workout.createdAt : new Date(timerStart).toISOString());
+    sessionMinutes(timerStart === null ? workout.createdAt : new Date(timerStart).toISOString());
 
   async function finish(notes: string | null) {
     const done = await session.complete({ ...workout, notes, durationMin });
@@ -242,7 +257,7 @@ export default function SessionView({ id, fetchImpl }: SessionViewProps) {
               value={workout.workS}
               inputMode="numeric"
               parse={(text) => {
-                const n = parseReps(text);
+                const n = parseWorkS(text);
                 return n === 0 ? undefined : n;
               }}
               onCommit={(workS) => session.edit((w) => ({ ...w, workS }))}
@@ -255,7 +270,7 @@ export default function SessionView({ id, fetchImpl }: SessionViewProps) {
               label="Rest seconds"
               value={workout.restS}
               inputMode="numeric"
-              parse={parseReps}
+              parse={parseRestS}
               onCommit={(restS) => session.edit((w) => ({ ...w, restS }))}
               className="w-full"
             />

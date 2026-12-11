@@ -1,4 +1,4 @@
-import type { Workout, WorkoutSet } from "@/lib/types/training";
+import { DURATION_MIN_MAX, type Workout, type WorkoutSet } from "@/lib/types/training";
 
 /**
  * The session view's model (#433), pure: a workout is a lineup of exercises (one per
@@ -156,6 +156,15 @@ export function totals(workout: Workout): { sets: number; reps: number } {
 /** Minutes since the draft was started, at least 1 — the duration shown when finishing. */
 export function minutesSince(startIso: string, now: Date = new Date()): number {
   return Math.max(1, Math.round((now.getTime() - new Date(startIso).getTime()) / 60_000));
+}
+
+/**
+ * The duration saved when a training is finished (#532): minutes since the start, at most
+ * `DURATION_MIN_MAX`. A draft made days earlier and finished without the timer would otherwise
+ * count every minute since then — and the server refuses more than the maximum.
+ */
+export function sessionMinutes(startIso: string, now: Date = new Date()): number {
+  return Math.min(DURATION_MIN_MAX, minutesSince(startIso, now));
 }
 
 /**

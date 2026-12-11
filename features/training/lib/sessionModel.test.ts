@@ -1,3 +1,4 @@
+import { DURATION_MIN_MAX } from "@/lib/types/training";
 import { describe, expect, it } from "vitest";
 import type { Workout, WorkoutSet } from "@/lib/types/training";
 import {
@@ -5,6 +6,7 @@ import {
   lastValues,
   lineupOf,
   minutesSince,
+  sessionMinutes,
   moveExercise,
   removeExercise,
   roundCount,
@@ -150,5 +152,13 @@ describe("session model (#433)", () => {
     const start = "2026-12-10T08:00:00.000Z";
     expect(minutesSince(start, new Date("2026-12-10T08:29:20.000Z"))).toBe(29);
     expect(minutesSince(start, new Date("2026-12-10T08:00:05.000Z"))).toBe(1);
+  });
+});
+
+describe("sessionMinutes (#532)", () => {
+  it("caps the duration of a draft started long ago", () => {
+    const now = new Date("2026-12-11T08:00:00.000Z");
+    expect(sessionMinutes("2026-12-11T07:15:00.000Z", now)).toBe(45);
+    expect(sessionMinutes("2026-12-10T08:00:00.000Z", now)).toBe(DURATION_MIN_MAX);
   });
 });

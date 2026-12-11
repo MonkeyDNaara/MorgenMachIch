@@ -6,6 +6,7 @@ import {
   NewWorkoutSchema,
   WorkoutSetSchema,
   WorkoutStatusSchema,
+  WORKOUT_SETS_MAX,
 } from "@/lib/types/training";
 import {
   AppSettingsSchema,
@@ -174,7 +175,7 @@ export const WorkoutCreateBodySchema = z
     rounds: workoutField.rounds.default(null),
     durationMin: workoutField.durationMin.default(null),
     notes: workoutField.notes.default(null),
-    sets: z.array(WorkoutSetBodySchema).default([]),
+    sets: z.array(WorkoutSetBodySchema).max(WORKOUT_SETS_MAX).default([]),
   })
   .strict();
 export type WorkoutCreateBody = z.infer<typeof WorkoutCreateBodySchema>;
@@ -193,7 +194,7 @@ export const WorkoutPatchBodySchema = z
     rounds: workoutField.rounds,
     durationMin: workoutField.durationMin,
     notes: workoutField.notes,
-    sets: z.array(WorkoutSetBodySchema),
+    sets: z.array(WorkoutSetBodySchema).max(WORKOUT_SETS_MAX),
   })
   .partial()
   .strict()
