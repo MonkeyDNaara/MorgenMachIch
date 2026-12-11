@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  KEYCHAIN_COMMAND,
   expiryText,
   isExpired,
   lastUsedText,
@@ -49,5 +50,12 @@ describe("apiKeyFormat (#524)", () => {
     expect(isExpired(at, now)).toBe(true);
     expect(expiryText(at, now)).toBe("expired 10 Dec 2026");
     expect(isExpired(key(), now)).toBe(false);
+  });
+
+  it("stores the key with a command that replaces an older entry and asks for the key (#513)", () => {
+    expect(KEYCHAIN_COMMAND).toContain(" -U ");
+    expect(KEYCHAIN_COMMAND).toContain("-s morgenmachich-api-key");
+    // `-w` last: the key is typed at the prompt, never part of the command line.
+    expect(KEYCHAIN_COMMAND.endsWith(" -w")).toBe(true);
   });
 });

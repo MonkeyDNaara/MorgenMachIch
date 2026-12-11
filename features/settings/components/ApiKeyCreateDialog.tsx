@@ -306,7 +306,8 @@ function OneTimeDisplay({ created, onDone }: { created: ApiKeyCreated; onDone: (
       <div className="flex flex-col gap-2">
         <p className="text-sm">
           Store it in the macOS Keychain: run this command in the terminal and paste the key at the
-          prompt. The key never ends up in your shell history.
+          prompt (twice). An older key stored there is replaced. The key never ends up in your shell
+          history.
         </p>
         <CopyBlock label="Keychain command" value={KEYCHAIN_COMMAND} copyLabel="Copy command" />
       </div>
