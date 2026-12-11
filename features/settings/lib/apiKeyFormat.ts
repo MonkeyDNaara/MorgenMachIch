@@ -18,9 +18,12 @@ export function offeredScopes(isOwner: boolean): ApiKeyScope[] {
 
 export const SOURCE_LABEL = { n8n: "n8n", claude: "Claude" } as const;
 
-/** The macOS command that stores the key; `-w` last makes it ask for the key at the prompt. */
+/**
+ * The macOS command that stores the key; `-w` last makes it ask for the key at the prompt
+ * (twice), `-U` replaces an existing entry, so a new key needs no delete first (#513).
+ */
 export const KEYCHAIN_COMMAND =
-  'security add-generic-password -a "$USER" -s morgenmachich-api-key -w';
+  'security add-generic-password -U -a "$USER" -s morgenmachich-api-key -w';
 
 function day(iso: string): string {
   return new Date(iso).toLocaleDateString(APP_LOCALE, {
