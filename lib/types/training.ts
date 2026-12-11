@@ -6,7 +6,8 @@ import { z } from "zod";
  *
  * One set table serves every format (decision 3 of #506): a set is an exercise in a `round`
  * at a `position`; timed formats (circuit 40/20, EMOM) record the reps done in the interval,
- * classic sets record reps × weight. Limits marked "assumption" are not confirmed by Niko yet.
+ * classic sets record reps × weight. Limits marked "assumption" are not confirmed by Niko yet;
+ * the value bounds below are (#532, Niko 2026-12-11).
  */
 
 export const ExerciseKindSchema = z.enum(["strength", "bodyweight", "cardio"]);
@@ -42,13 +43,27 @@ export type NewExercise = z.input<typeof NewExerciseSchema>;
 
 const count = z.number().int().min(0);
 
+/**
+ * Upper bounds (#532, finding F4 of #515, confirmed by Niko 2026-12-11). Without them a value
+ * above Postgres' `integer` range gave a 500 instead of a 422, and a huge `rounds` would keep
+ * the timer running for days.
+ */
+export const WORK_S_MAX = 3600;
+export const REST_S_MAX = 3600;
+export const ROUNDS_MAX = 100;
+export const DURATION_MIN_MAX = 600;
+export const REPS_MAX = 1000;
+export const SET_DURATION_S_MAX = 86_400;
+export const DISTANCE_M_MAX = 100_000;
+export const WORKOUT_SETS_MAX = 500;
+
 export const WorkoutSetSchema = z.object({
   exerciseId: z.string(),
   /** 1-based round (circuit/EMOM) or set number (classic sets). */
   round: z.number().int().min(1),
   /** Order of the exercise inside the round, 0-based. */
   position: count,
-  reps: count.nullable(),
+  reps: count.max(REPS_MAX).nullable(),
   /** Assumption: up to 999.99 kg, two decimals (numeric(6,2)). */
   weightKg: z
     .number()
@@ -56,8 +71,8 @@ export const WorkoutSetSchema = z.object({
     .max(999.99)
     .refine((kg) => Math.abs(kg * 100 - Math.round(kg * 100)) < 1e-9, "At most two decimals")
     .nullable(),
-  durationS: count.nullable(),
-  distanceM: count.nullable(),
+  durationS: count.max(SET_DURATION_S_MAX).nullable(),
+  distanceM: count.max(DISTANCE_M_MAX).nullable(),
 });
 export type WorkoutSet = z.infer<typeof WorkoutSetSchema>;
 
@@ -78,15 +93,15 @@ const WorkoutFieldsSchema = z.object({
   title: z.string().trim().min(1).max(WORKOUT_TITLE_MAX).nullable(),
   format: WorkoutFormatSchema,
   status: WorkoutStatusSchema,
-  workS: z.number().int().min(1).nullable(),
-  restS: count.nullable(),
-  rounds: z.number().int().min(1).nullable(),
-  durationMin: count.nullable(),
+  workS: z.number().int().min(1).max(WORK_S_MAX).nullable(),
+  restS: count.max(REST_S_MAX).nullable(),
+  rounds: z.number().int().min(1).max(ROUNDS_MAX).nullable(),
+  durationMin: count.max(DURATION_MIN_MAX).nullable(),
   notes: z.string().max(WORKOUT_NOTES_MAX).nullable(),
   completedAt: z.string().nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
-  sets: z.array(WorkoutSetSchema),
+  sets: z.array(WorkoutSetSchema).max(WORKOUT_SETS_MAX),
 });
 
 export const WorkoutSchema = WorkoutFieldsSchema.refine(

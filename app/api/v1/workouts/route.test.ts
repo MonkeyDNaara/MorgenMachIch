@@ -204,6 +204,14 @@ describe("workouts for the owner (#509)", () => {
     const cases: [unknown, string][] = [
       [circuitBody({ status: "completed" }), ""],
       [circuitBody({ format: "tabata" }), "format"],
+      // #532: above the bounds is a 422, never a 500 from the integer column.
+      [circuitBody({ rounds: 101 }), "rounds"],
+      [
+        circuitBody({
+          sets: [{ exerciseId: squat.id, round: 1, position: 0, reps: 3_000_000_000 }],
+        }),
+        "sets.0.reps",
+      ],
       [circuitBody({ sets: [{ exerciseId: foreign.id, round: 1, position: 0 }] }), "sets"],
       [
         circuitBody({

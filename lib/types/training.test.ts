@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  DISTANCE_M_MAX,
+  DURATION_MIN_MAX,
   NewExerciseSchema,
+  REPS_MAX,
+  REST_S_MAX,
+  ROUNDS_MAX,
+  SET_DURATION_S_MAX,
+  WORK_S_MAX,
+  WORKOUT_SETS_MAX,
   WorkoutSchema,
   WorkoutSetSchema,
   type Workout,
@@ -78,5 +86,45 @@ describe("training schemas", () => {
   it("trims exercise names and defaults the kind", () => {
     expect(NewExerciseSchema.parse({ name: "  Row " })).toEqual({ name: "Row", kind: "strength" });
     expect(NewExerciseSchema.safeParse({ name: " " }).success).toBe(false);
+  });
+});
+
+describe("value bounds (#532)", () => {
+  it("accepts each workout field at its limit and refuses it one above", () => {
+    const fields: [keyof Workout, number][] = [
+      ["workS", WORK_S_MAX],
+      ["restS", REST_S_MAX],
+      ["rounds", ROUNDS_MAX],
+      ["durationMin", DURATION_MIN_MAX],
+    ];
+    for (const [field, max] of fields) {
+      expect(WorkoutSchema.safeParse({ ...workout, [field]: max }).success, field).toBe(true);
+      const over = WorkoutSchema.safeParse({ ...workout, [field]: max + 1 });
+      expect(over.success, field).toBe(false);
+      expect(over.error?.issues[0].path, field).toEqual([field]);
+    }
+  });
+
+  it("accepts each set field at its limit and refuses it one above", () => {
+    const fields: [keyof typeof set, number][] = [
+      ["reps", REPS_MAX],
+      ["durationS", SET_DURATION_S_MAX],
+      ["distanceM", DISTANCE_M_MAX],
+    ];
+    for (const [field, max] of fields) {
+      expect(WorkoutSetSchema.safeParse({ ...set, [field]: max }).success, field).toBe(true);
+      expect(WorkoutSetSchema.safeParse({ ...set, [field]: max + 1 }).success, field).toBe(false);
+    }
+    expect(WorkoutSetSchema.safeParse({ ...set, reps: 3_000_000_000 }).success).toBe(false);
+  });
+
+  it("allows at most WORKOUT_SETS_MAX sets", () => {
+    const sets = (n: number) => Array.from({ length: n }, (_, i) => ({ ...set, round: i + 1 }));
+    expect(WorkoutSchema.safeParse({ ...workout, sets: sets(WORKOUT_SETS_MAX) }).success).toBe(
+      true,
+    );
+    expect(WorkoutSchema.safeParse({ ...workout, sets: sets(WORKOUT_SETS_MAX + 1) }).success).toBe(
+      false,
+    );
   });
 });
