@@ -1,3 +1,4 @@
+import { DrizzleQueryError } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { ApiError, errorToResponse } from "@/server/api/errors";
@@ -69,5 +70,18 @@ describe("errorToResponse (#455)", () => {
       error: { code: "internal_error", message: "Something went wrong. Try again shortly." },
     });
     expect(log).toHaveBeenCalledOnce();
+  });
+
+  it("logs a failed query without its params (#531)", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const error = new DrizzleQueryError('update "workouts" set "notes" = $1', ["Knee hurt"]);
+    const { status } = await contract(errorToResponse(error));
+    expect(status).toBe(500);
+    expect(JSON.stringify(log.mock.calls)).not.toContain("Knee hurt");
+    expect(log).toHaveBeenCalledWith(
+      "Unexpected API error",
+      expect.objectContaining({ query: 'update "workouts" set "notes" = $1' }),
+    );
+    log.mockRestore();
   });
 });

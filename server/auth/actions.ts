@@ -4,6 +4,7 @@ import { isValidTimeZone } from "@/lib/date/timeZone";
 import { requireUser } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { services } from "@/server/services";
+import { loggableError } from "@/server/db/loggableError";
 
 /**
  * Server Action (#445): stores the browser's time zone right after sign-in,
@@ -22,6 +23,6 @@ export async function saveTimeZone(timeZone: string): Promise<void> {
       timeZone,
     });
   } catch (error) {
-    console.error("Saving the time zone failed", error);
+    console.error("Saving the time zone failed", loggableError(error));
   }
 }

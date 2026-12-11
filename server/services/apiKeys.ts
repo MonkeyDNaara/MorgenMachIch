@@ -23,6 +23,7 @@ import {
   ValidationError,
 } from "@/server/services/errors";
 import { isUuid, lockUserScope } from "@/server/services/shared";
+import { loggableError } from "@/server/db/loggableError";
 
 const DAY_MS = 86_400_000;
 /** `last_used_at` is written at most this often per key (decision 13). */
@@ -183,7 +184,9 @@ export async function authenticateApiKey(
           or(isNull(apiKeys.lastUsedAt), lte(apiKeys.lastUsedAt, before)),
         ),
       )
-      .catch((error: unknown) => console.error("Could not update an API key's last use", error));
+      .catch((error: unknown) =>
+        console.error("Could not update an API key's last use", loggableError(error)),
+      );
   }
   return {
     keyId: row.id,
