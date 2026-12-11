@@ -14,6 +14,7 @@ import {
   NewLabelSchema,
   PrioritySchema,
   TaskSchema,
+  TaskSeriesSchema,
   TaskStatusSchema,
   type NewTask,
   type Subtask,
@@ -119,6 +120,101 @@ export function taskPatchFromBody(body: TaskPatchBody): Partial<Task> {
   const { subtasks, ...rest } = body;
   return subtasks === undefined ? rest : { ...rest, subtasks: toSubtasks(subtasks) };
 }
+
+/* ── Series (#459) ── */
+
+/** Upper bounds of a series body (#459, Niko 2026-12-11). */
+export const SERIES_INTERVAL_MAX = 99;
+export const SERIES_SUBTASKS_MAX = 50;
+export const SERIES_LABELS_MAX = 50;
+
+/**
+ * The recurrence rule over the API: strict, with an upper bound on `interval`, unique
+ * `daysOfWeek` and `endDate` as a local day (`YYYY-MM-DD`, what `parseDateOnly` reads).
+ * The domain rules (weekly needs a day, monthly needs a mode …) run in the service, which
+ * parses with `RecurrenceRuleSchema`.
+ */
+const SeriesRecurrenceBodySchema = z
+  .object({
+    frequency: z.enum(["daily", "weekly", "monthly"]),
+    interval: z.number().int().min(1).max(SERIES_INTERVAL_MAX),
+    daysOfWeek: z
+      .array(z.number().int().min(0).max(6))
+      .max(7)
+      .refine((days) => new Set(days).size === days.length, {
+        message: "Each day of the week only once",
+      })
+      .optional(),
+    monthlyMode: z.enum(["dayOfMonth", "nthWeekday"]).optional(),
+    dayOfMonth: z.number().int().min(1).max(31).optional(),
+    nthWeekday: z
+      .object({ n: z.number().int(), weekday: z.number().int().min(0).max(6) })
+      .strict()
+      .optional(),
+    endDate: z.iso.date().nullable().optional(),
+  })
+  .strict();
+
+const seriesField = TaskSeriesSchema.shape;
+const SubtaskTemplateBodySchema = z
+  .array(z.object({ title: seriesField.title }).strict())
+  .max(SERIES_SUBTASKS_MAX);
+const SeriesLabelIdsBodySchema = z.array(z.string()).max(SERIES_LABELS_MAX);
+
+/**
+ * `POST /api/v1/series` — `title`, `recurrence` and `startDate` (ISO with offset or `Z`, the
+ * first occurrence) are required; the rest has the drawer's defaults. Ids and timestamps are
+ * the server's. Without a saved time zone the service answers 422 with the path `timeZone`.
+ */
+export const SeriesCreateBodySchema = z
+  .object({
+    title: seriesField.title,
+    notes: z.string().optional(),
+    priority: PrioritySchema.default("none"),
+    labelIds: SeriesLabelIdsBodySchema.default([]),
+    subtaskTemplate: SubtaskTemplateBodySchema.default([]),
+    recurrence: SeriesRecurrenceBodySchema,
+    startDate: z.iso.datetime({ offset: true }),
+    allDay: z.boolean().default(false),
+    active: z.boolean().default(true),
+  })
+  .strict();
+export type SeriesCreateBody = z.infer<typeof SeriesCreateBodySchema>;
+
+/**
+ * `PATCH /api/v1/series/{id}` — any subset, at least one field (an empty body would
+ * otherwise take the regenerate path). Only `active` = pause / resume; anything else edits
+ * the template and regenerates the upcoming open occurrences (see `isPauseOnly`).
+ */
+export const SeriesPatchBodySchema = z
+  .object({
+    title: seriesField.title,
+    notes: z.string(),
+    priority: PrioritySchema,
+    labelIds: SeriesLabelIdsBodySchema,
+    subtaskTemplate: SubtaskTemplateBodySchema,
+    recurrence: SeriesRecurrenceBodySchema,
+    startDate: z.iso.datetime({ offset: true }),
+    allDay: z.boolean(),
+    active: z.boolean(),
+  })
+  .partial()
+  .strict()
+  .refine((patch) => Object.keys(patch).length > 0, { message: "Send at least one field" });
+export type SeriesPatchBody = z.infer<typeof SeriesPatchBodySchema>;
+
+/** A patch with nothing but `active` pauses or resumes; occurrences stay untouched. */
+export function isPauseOnly(body: SeriesPatchBody): boolean {
+  const keys = Object.keys(body);
+  return keys.length === 1 && keys[0] === "active";
+}
+
+/** `DELETE /api/v1/series/{id}?occurrences=` — required, no hidden default (#148). */
+export const SeriesDeleteQuerySchema = z.object({
+  occurrences: z.enum(["keep", "upcoming", "all"], {
+    error: "Choose keep, upcoming or all",
+  }),
+});
 
 /* ── Training (#508) ── */
 

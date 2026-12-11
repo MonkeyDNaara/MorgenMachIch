@@ -27,6 +27,13 @@ contract, body parsing, CSRF checks), the request schemas in `lib/types/api.ts`.
 | `PATCH`  | `/api/v1/tasks/{id}`                        | write       | any of `title, notes, status, priority, dueDate, allDay, labelIds, subtasks`              | `200 { data: Task }`                                                 | #458  |
 | `DELETE` | `/api/v1/tasks/{id}`                        | delete      | —                                                                                         | `204`                                                                | #458  |
 | `POST`   | `/api/v1/tasks/{id}/reorder`                | write       | `{ prevId: string \| null, nextId: string \| null }`                                      | `204`                                                                | #458  |
+| `GET`    | `/api/v1/series`                            | read        | —                                                                                         | `200 { data: TaskSeries[] }`                                         | #459  |
+| `GET`    | `/api/v1/series?updatedSince=`              | read        | —                                                                                         | `200 { data: { items, deleted }, meta: { cursor, hasMore, next? } }` | #459  |
+| `POST`   | `/api/v1/series`                            | write       | `{ title, recurrence, startDate, notes?, priority?, labelIds?, … }` (all fields below)    | `201 { data: TaskSeries }`                                           | #459  |
+| `GET`    | `/api/v1/series/{id}`                       | read        | —                                                                                         | `200 { data: TaskSeries }`                                           | #459  |
+| `PATCH`  | `/api/v1/series/{id}`                       | write       | any of the create fields (at least one); only `active` = pause / resume                   | `200 { data: TaskSeries }`                                           | #459  |
+| `DELETE` | `/api/v1/series/{id}?occurrences=`          | delete      | — (`occurrences` `keep \| upcoming \| all`, required)                                     | `204`                                                                | #459  |
+| `GET`    | `/api/v1/series/{id}/occurrences`           | read        | —                                                                                         | `200 { data: { upcoming: number, total: number } }`                  | #459  |
 | `GET`    | `/api/v1/exercises`                         | health:read | —                                                                                         | `200 { data: Exercise[] }`                                           | #508  |
 | `GET`    | `/api/v1/exercises?updatedSince=`           | health:read | —                                                                                         | `200 { data: { items, deleted }, meta: { cursor, hasMore, next? } }` | #508  |
 | `POST`   | `/api/v1/exercises`                         | session     | `{ name: string, kind?: ExerciseKind }`                                                   | `201 { data: Exercise }`                                             | #508  |
@@ -86,6 +93,35 @@ seriesId, createdAt, updatedAt, completedAt, sortOrder }` with `status` `open | 
   at most once per local day — a GET with a side effect, on purpose, so a new day's occurrences
   show up.
 - No filters besides `updatedSince` in v1; unknown query parameters are a `422`.
+
+`TaskSeries` (#459) is a recurring task's template: `{ id, title, notes?, priority, labelIds,
+subtaskTemplate, recurrence, startDate, allDay, active, createdAt, updatedAt }` with
+`subtaskTemplate` `{ title }[]` and `recurrence` `{ frequency, interval, daysOfWeek?, monthlyMode?,
+dayOfMonth?, nthWeekday?, endDate? }`: `frequency` `daily | weekly | monthly`, `interval` 1–99,
+`daysOfWeek` 0 (Sunday) – 6, each once, required for `weekly`; `monthly` needs `monthlyMode`
+`dayOfMonth` (with `dayOfMonth` 1–31) or `nthWeekday` (with `nthWeekday: { n, weekday }`, `n`
+1–4 or -1 for the last); `endDate` is a local day `YYYY-MM-DD` (or `null`). Lists are oldest
+first. Occurrences are ordinary tasks with `seriesId`; they are generated in the user's saved
+time zone, from today through the horizon.
+
+- **Create** needs `title`, `recurrence` and `startDate` (ISO 8601 with an offset or `Z`: the
+  first occurrence and its time of day). Defaults: `priority: "none"`, `labelIds: []` (≤ 50),
+  `subtaskTemplate: []` (≤ 50), `allDay: false`, `active: true`. The occurrences exist right
+  away. Without a saved time zone it is a `422` with the path `timeZone` — the first
+  `PATCH /settings` must contain it.
+- **Patch** takes any subset, at least one field (`{}` is a `422`). A body with **only
+  `active`** pauses or resumes: occurrences stay as they are, resuming tops up the missing
+  ones. **Any other field** — also together with `active` — edits the template and brings the
+  open occurrences from today on in line, in place; done, skipped and past ones are history
+  and stay. Changed `labelIds` or `subtaskTemplate` reset those occurrences' labels or subtasks.
+- **Delete** needs `?occurrences=` — no default, because `all` erases history the stats count.
+  `keep`: every occurrence becomes a standalone task. `upcoming`: the open occurrences from
+  today on are deleted, the rest stays as standalone tasks. `all`: every occurrence is deleted.
+  Missing or unknown is a `422` with the path `occurrences`.
+- **Occurrences** returns the counts of the delete dialog: `upcoming` (open, from today on) and
+  `total` (every occurrence not deleted).
+- A label id that isn't the user's is `403 forbidden`; an unknown, malformed or another user's
+  `{id}` is `404` (also for the counts).
 
 **Owner-only routes (#508).** Training belongs to one person: `/api/v1/exercises` (and the
 workout routes of #509) answer everyone but the owner — the user id in `LEARNING_OWNER_ID`,
@@ -208,7 +244,7 @@ an unknown field). Fields the server owns — `id`, `userId`, `source`, timestam
 ### Changes feed (`updatedSince`)
 
 n8n and Claude poll "what changed since my last call". The list routes of labels (#457),
-tasks (#458), exercises (#508) and workouts (#509) answer `?updatedSince=` with the feed of
+tasks (#458), series (#459), exercises (#508) and workouts (#509) answer `?updatedSince=` with the feed of
 #456, paged since #315:
 
 ```json
@@ -321,6 +357,29 @@ curl -s -X PATCH https://morgenmachich.de/api/v1/tasks/<id> \
   -d '{"status":"done"}'
 
 curl -s -X DELETE https://morgenmachich.de/api/v1/tasks/<id> \
+  -H "Cookie: $COOKIE" \
+  -H "Origin: https://morgenmachich.de"
+```
+
+Series — a weekly one (Monday, Wednesday, Friday at 7:00 Berlin time), pause it, then delete
+it and keep its tasks:
+
+```bash
+curl -s -X POST https://morgenmachich.de/api/v1/series \
+  -H "Cookie: $COOKIE" \
+  -H "Origin: https://morgenmachich.de" \
+  -H "Content-Type: application/json" \
+  -d '{"title":"Gym","recurrence":{"frequency":"weekly","interval":1,"daysOfWeek":[1,3,5]},"startDate":"2026-12-14T07:00:00+01:00"}'
+
+curl -s https://morgenmachich.de/api/v1/series/<id>/occurrences -H "Cookie: $COOKIE"
+
+curl -s -X PATCH https://morgenmachich.de/api/v1/series/<id> \
+  -H "Cookie: $COOKIE" \
+  -H "Origin: https://morgenmachich.de" \
+  -H "Content-Type: application/json" \
+  -d '{"active":false}'
+
+curl -s -X DELETE 'https://morgenmachich.de/api/v1/series/<id>?occurrences=keep' \
   -H "Cookie: $COOKIE" \
   -H "Origin: https://morgenmachich.de"
 ```
