@@ -8,7 +8,8 @@ import { useToast } from "@/components/ui/ToastProvider";
 
 type SnoozeButtonProps = {
   task: Task;
-  /** Overdue cards always show it; otherwise it appears on hover/focus (and always on touch). */
+  /** Overdue cards always show it; otherwise it appears on hover/focus (and always on touch
+   * and on narrow cards, #539 — the card's `@container` puts it in its own row there). */
   alwaysVisible: boolean;
 };
 
@@ -41,7 +42,7 @@ export default function SnoozeButton({ task, alwaysVisible }: SnoozeButtonProps)
       className={`flex h-7 cursor-pointer items-center gap-1.5 rounded-full bg-line-strong px-2.5 text-xs text-primary shadow-raised-sm outline-none! transition-[opacity,color] hover:text-base-content focus-visible:opacity-100 focus-visible:shadow-focus ${
         alwaysVisible
           ? ""
-          : "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+          : "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 @max-sm:opacity-100 [@media(hover:none)]:opacity-100"
       }`}
     >
       <Sunrise size={13} strokeWidth={2} />
