@@ -21,6 +21,10 @@ const MAX_VISIBLE_LABELS = 2;
  * or skip action here, just the series' own info and a pause/resume
  * toggle. Clicking the title/recurrence area opens the series-edit
  * drawer (#63); the pause/resume button is a separate quick action.
+ *
+ * Same container-query layout as TaskCard (#537): from `@sm` up one row;
+ * narrower, labels and the pause button move into a row under the title,
+ * which shows up to two lines and its full text on hover.
  */
 export default function SeriesRow({ series, labels }: SeriesRowProps) {
   const { openSeriesDrawer } = useSeriesDrawer();
@@ -36,49 +40,60 @@ export default function SeriesRow({ series, labels }: SeriesRowProps) {
   }
 
   return (
-    <div
-      className={`flex w-full flex-wrap items-center gap-3 rounded-box border p-3 transition-colors ${
-        paused ? "border-line bg-transparent" : "surface-raised border-transparent"
-      }`}
-    >
-      <span
-        aria-hidden
-        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 border-base-content/30 surface-sunken text-subtle"
-        style={ringColor ? { borderColor: ringColor } : undefined}
+    <div className="@container w-full">
+      <div
+        className={`flex w-full items-start gap-3 rounded-box border p-3 transition-colors ${
+          paused ? "border-line bg-transparent" : "surface-raised border-transparent"
+        } @sm:items-center`}
       >
-        <Repeat size={12} />
-      </span>
-      <button
-        type="button"
-        onClick={() => openSeriesDrawer(series.id)}
-        className="min-w-0 flex-1 cursor-pointer text-left outline-none!"
-      >
-        <span className={`block truncate text-body font-medium ${paused ? "text-subtle" : ""}`}>
-          {series.title}
-        </span>
-        <span className="mt-1 block font-mono text-meta text-subtle">
-          {formatRecurrenceRule(series.recurrence)}
-          {paused ? " · paused" : ""}
-        </span>
-      </button>
-      <div className="ml-auto flex flex-shrink-0 items-center gap-1.5">
-        {visibleLabels.map((label) => (
-          <LabelChip key={label.id} name={label.name} color={label.color} size="sm" />
-        ))}
-        {overflowCount > 0 && (
-          <span className="inline-flex items-center rounded-full bg-line-strong px-2 py-0.5 text-[10px] font-medium text-muted">
-            +{overflowCount}
-          </span>
-        )}
-        <button
-          type="button"
-          onClick={handleToggleActive}
-          aria-label={paused ? "Resume series" : "Pause series"}
-          title={paused ? "Resume series" : "Pause series"}
-          className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-faint outline-none! transition-colors hover:bg-line-strong hover:text-base-content/70"
+        <span
+          aria-hidden
+          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 border-base-content/30 surface-sunken text-subtle"
+          style={ringColor ? { borderColor: ringColor } : undefined}
         >
-          {paused ? <Play size={14} /> : <Pause size={14} />}
-        </button>
+          <Repeat size={12} />
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col gap-2 @sm:flex-row @sm:items-center @sm:gap-3">
+          <button
+            type="button"
+            onClick={() => openSeriesDrawer(series.id)}
+            className="min-w-0 flex-1 cursor-pointer text-left outline-none!"
+          >
+            <span
+              title={series.title}
+              className={`line-clamp-2 text-body font-medium break-words ${paused ? "text-subtle" : ""}`}
+            >
+              {series.title}
+            </span>
+            <span className="mt-1 block font-mono text-meta text-subtle">
+              {formatRecurrenceRule(series.recurrence)}
+              {paused ? " · paused" : ""}
+            </span>
+          </button>
+          <div className="flex items-center gap-1.5 @sm:ml-auto @sm:flex-shrink-0">
+            {seriesLabels.length > 0 && (
+              <div className="flex items-center gap-1.5">
+                {visibleLabels.map((label) => (
+                  <LabelChip key={label.id} name={label.name} color={label.color} size="sm" />
+                ))}
+                {overflowCount > 0 && (
+                  <span className="inline-flex items-center rounded-full bg-line-strong px-2 py-0.5 text-[10px] font-medium text-muted">
+                    +{overflowCount}
+                  </span>
+                )}
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={handleToggleActive}
+              aria-label={paused ? "Resume series" : "Pause series"}
+              title={paused ? "Resume series" : "Pause series"}
+              className="ml-auto flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-faint outline-none! transition-colors hover:bg-line-strong hover:text-base-content/70"
+            >
+              {paused ? <Play size={14} /> : <Pause size={14} />}
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );
