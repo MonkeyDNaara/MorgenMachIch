@@ -59,11 +59,15 @@ const MAX_VISIBLE_LABELS = 2;
  * button, below the date, so it's naturally a third stacked line rather
  * than a separate row competing with the label chips for card height.
  *
- * Label chips (added for #118) sit as a third, flex-shrink-0 item in the
- * same row, pushed right — not a new row, so a task with no labels is
- * unaffected. The title/date button keeps min-w-0 + truncate so it's
- * what yields horizontal space first; the row itself can wrap as a
- * last-resort fallback on a narrow viewport with a long title.
+ * Label chips (added for #118) and the quick actions form one group.
+ * Since #537 the card is a container query (`@container`): from `@sm`
+ * (24rem) up the group sits right of the title in the same row, as
+ * before; on narrower cards (Recurring/Backlog columns, mobile) it moves
+ * into its own row under the title — labels left, actions right — so the
+ * title keeps the full width. The title shows up to two lines
+ * (`line-clamp-2`) and its full text on hover (`title`). Title and group
+ * share one column next to the status circle, so the second row lines up
+ * with the title without a fixed indent (drag handle or not).
  */
 const META_TONE = {
   accent: "text-accent",
@@ -98,6 +102,7 @@ export default function TaskCard({
   const taskLabels = labels.filter((label) => task.labelIds.includes(label.id));
   const visibleLabels = taskLabels.slice(0, MAX_VISIBLE_LABELS);
   const overflowCount = taskLabels.length - visibleLabels.length;
+  const hasActions = canSkip || canPlan || canSnooze;
 
   async function handleToggle() {
     await updateTask(task.id, {
@@ -115,83 +120,98 @@ export default function TaskCard({
   const priorityRing = !done && !skipped && !overdue ? PRIORITY_DOT_COLORS[task.priority] : null;
 
   return (
-    <div
-      className={`group flex w-full flex-wrap items-center gap-3 rounded-box border p-3 transition-colors focus-within:shadow-focus! ${
-        done || skipped
-          ? "border-line bg-transparent"
-          : `surface-raised ${overdue ? "border-error/50" : "border-transparent"}`
-      }`}
-    >
-      {dragHandle}
-      <button
-        type="button"
-        onClick={handleToggle}
-        aria-label={done ? "Mark as incomplete" : "Mark as complete"}
-        aria-pressed={done}
-        className={`flex h-6 w-6 flex-shrink-0 cursor-pointer items-center justify-center rounded-full border-2 outline-none! transition-colors ${
-          done
-            ? "border-transparent bg-line-strong"
-            : skipped
-              ? "border-base-content/20"
-              : overdue
-                ? "surface-sunken border-error/70 hover:border-error"
-                : priorityRing
-                  ? "surface-sunken hover:brightness-125"
-                  : "surface-sunken border-base-content/30 hover:border-base-content/60"
+    <div className="@container w-full">
+      <div
+        className={`group flex w-full items-start gap-3 rounded-box border p-3 transition-colors focus-within:shadow-focus! @sm:items-center ${
+          done || skipped
+            ? "border-line bg-transparent"
+            : `surface-raised ${overdue ? "border-error/50" : "border-transparent"}`
         }`}
-        style={priorityRing ? { borderColor: priorityRing } : undefined}
       >
-        {done && <Check size={14} className="text-base-content/70" />}
-        {skipped && <Minus size={14} className="text-faint" />}
-      </button>
-      <button
-        type="button"
-        onClick={() => openTaskDrawer(task.id)}
-        className="min-w-0 flex-1 cursor-pointer text-left outline-none!"
-      >
-        <span
-          className={`block truncate text-body font-medium ${
-            done || skipped ? "text-subtle line-through decoration-base-content/30" : ""
+        {dragHandle}
+        <button
+          type="button"
+          onClick={handleToggle}
+          aria-label={done ? "Mark as incomplete" : "Mark as complete"}
+          aria-pressed={done}
+          className={`flex h-6 w-6 flex-shrink-0 cursor-pointer items-center justify-center rounded-full border-2 outline-none! transition-colors ${
+            done
+              ? "border-transparent bg-line-strong"
+              : skipped
+                ? "border-base-content/20"
+                : overdue
+                  ? "surface-sunken border-error/70 hover:border-error"
+                  : priorityRing
+                    ? "surface-sunken hover:brightness-125"
+                    : "surface-sunken border-base-content/30 hover:border-base-content/60"
           }`}
+          style={priorityRing ? { borderColor: priorityRing } : undefined}
         >
-          {task.title}
-        </span>
-        {(meta || showAge || task.seriesId) && (
-          <span className="mt-1 flex items-center gap-1.5 font-mono text-meta">
-            {meta && <span className={META_TONE[meta.tone]}>{meta.text}</span>}
-            {!meta && showAge && (
-              <span className="text-subtle">added {formatTaskAge(task.createdAt)}</span>
-            )}
-            {task.seriesId && <Repeat size={12} aria-label="Recurring" className="text-faint" />}
-          </span>
-        )}
-        <SubtaskProgressBar subtasks={task.subtasks} />
-      </button>
-      {(taskLabels.length > 0 || canSkip || canPlan || canSnooze) && (
-        <div className="ml-auto flex flex-shrink-0 items-center gap-1.5">
-          {visibleLabels.map((label) => (
-            <LabelChip key={label.id} name={label.name} color={label.color} size="sm" />
-          ))}
-          {overflowCount > 0 && (
-            <span className="inline-flex items-center rounded-full bg-line-strong px-2 py-0.5 text-[10px] font-medium text-muted">
-              +{overflowCount}
-            </span>
-          )}
-          {canSkip && (
-            <button
-              type="button"
-              onClick={handleSkip}
-              aria-label="Skip this occurrence"
-              title="Skip this occurrence"
-              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-faint outline-none! transition-colors hover:bg-line-strong hover:text-base-content/70"
+          {done && <Check size={14} className="text-base-content/70" />}
+          {skipped && <Minus size={14} className="text-faint" />}
+        </button>
+        <div className="flex min-w-0 flex-1 flex-col gap-2 @sm:flex-row @sm:items-center @sm:gap-3">
+          <button
+            type="button"
+            onClick={() => openTaskDrawer(task.id)}
+            className="min-w-0 flex-1 cursor-pointer text-left outline-none!"
+          >
+            <span
+              title={task.title}
+              className={`line-clamp-2 text-body font-medium break-words ${
+                done || skipped ? "text-subtle line-through decoration-base-content/30" : ""
+              }`}
             >
-              <SkipForward size={14} />
-            </button>
+              {task.title}
+            </span>
+            {(meta || showAge || task.seriesId) && (
+              <span className="mt-1 flex items-center gap-1.5 font-mono text-meta">
+                {meta && <span className={META_TONE[meta.tone]}>{meta.text}</span>}
+                {!meta && showAge && (
+                  <span className="text-subtle">added {formatTaskAge(task.createdAt)}</span>
+                )}
+                {task.seriesId && (
+                  <Repeat size={12} aria-label="Recurring" className="text-faint" />
+                )}
+              </span>
+            )}
+            <SubtaskProgressBar subtasks={task.subtasks} />
+          </button>
+          {(taskLabels.length > 0 || hasActions) && (
+            <div className="flex items-center gap-1.5 @sm:ml-auto @sm:flex-shrink-0">
+              {taskLabels.length > 0 && (
+                <div className="flex items-center gap-1.5">
+                  {visibleLabels.map((label) => (
+                    <LabelChip key={label.id} name={label.name} color={label.color} size="sm" />
+                  ))}
+                  {overflowCount > 0 && (
+                    <span className="inline-flex items-center rounded-full bg-line-strong px-2 py-0.5 text-[10px] font-medium text-muted">
+                      +{overflowCount}
+                    </span>
+                  )}
+                </div>
+              )}
+              {hasActions && (
+                <div className="ml-auto flex items-center gap-1.5">
+                  {canSkip && (
+                    <button
+                      type="button"
+                      onClick={handleSkip}
+                      aria-label="Skip this occurrence"
+                      title="Skip this occurrence"
+                      className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-faint outline-none! transition-colors hover:bg-line-strong hover:text-base-content/70"
+                    >
+                      <SkipForward size={14} />
+                    </button>
+                  )}
+                  {canPlan && <PlanForMenu task={task} />}
+                  {canSnooze && <SnoozeButton task={task} alwaysVisible={overdue} />}
+                </div>
+              )}
+            </div>
           )}
-          {canPlan && <PlanForMenu task={task} />}
-          {canSnooze && <SnoozeButton task={task} alwaysVisible={overdue} />}
         </div>
-      )}
+      </div>
     </div>
   );
 }
