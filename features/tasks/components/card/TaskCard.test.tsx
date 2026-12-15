@@ -53,6 +53,15 @@ describe("TaskCard readable titles (#537)", () => {
     expect(screen.getByRole("button", { name: "Move to tomorrow" })).toBeTruthy();
   });
 
+  it("always shows the snooze button on narrow cards (#539)", () => {
+    const today = new Date();
+    const dueToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).toISOString();
+    render(<TaskCard task={makeTask({ dueDate: dueToday, allDay: true })} labels={[]} />);
+    const snooze = screen.getByRole("button", { name: "Move to tomorrow" });
+    expect(snooze.className).toContain("opacity-0");
+    expect(snooze.className).toContain("@max-sm:opacity-100");
+  });
+
   it("renders no second row without labels and actions", () => {
     const task = makeTask({ title: "Plain", status: "done" });
     render(<TaskCard task={task} labels={[]} />);
