@@ -1,0 +1,285 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { buildSampleData } from "@/features/demo/lib/buildSampleData";
+import { LABEL_COLOR_HEXES } from "@/lib/constants/labelColors";
+import { BACKUP_APP_NAME, BACKUP_VERSION, buildBackup, serializeBackup } from "@/lib/domain/backup";
+import { makeSeries } from "@/lib/test/factories";
+import { DEFAULT_APP_SETTINGS } from "@/lib/types";
+import type { Database } from "@/server/db/types";
+import { services } from "@/server/services";
+import { createTestDb, createTestUser } from "@/server/test/db";
+
+/**
+ * The real backup and data routes (#460) against PGlite, with a fake session and a fake
+ * API key (scopes `read` + `write`) of the same user — one file for both route modules.
+ */
+const SECRET = `mmi_${"a".repeat(43)}`;
+const state = vi.hoisted(() => ({ db: null as unknown, userId: null as string | null }));
+
+vi.mock("@/server/api/handle", async () => {
+  const { createHandler } = await import("@/server/api/handler");
+  const { services } = await import("@/server/services");
+  const { errorResponse } = await import("@/server/auth/requireUser");
+  const { createRateLimiter } = await import("@/server/auth/rateLimit");
+  return {
+    handle: createHandler({
+      requireUser: async () =>
+        state.userId
+          ? { ok: true, userId: state.userId, source: "ui" }
+          : { ok: false, response: errorResponse(401, "unauthorized", "Sign in to continue.") },
+      keys: {
+        authenticate: async (secret: string) =>
+          secret === `mmi_${"a".repeat(43)}` && state.userId
+            ? {
+                keyId: "key-1",
+                userId: state.userId,
+                scopes: ["read", "write"],
+                source: "claude" as const,
+              }
+            : null,
+        limiter: createRateLimiter({ limit: 1000, windowMs: 60_000 }),
+      },
+      services: (ctx) => services({ db: state.db as Database, ...ctx }),
+    }),
+  };
+});
+
+const backupRoute = await import("@/app/api/v1/backup/route");
+const dataRoute = await import("@/app/api/v1/data/route");
+
+const BACKUP = "http://localhost/api/v1/backup";
+const DATA = "http://localhost/api/v1/data";
+const noParams = { params: Promise.resolve({}) };
+const now = new Date();
+
+let close: () => Promise<void>;
+
+const api = () => services({ db: state.db as Database, userId: state.userId!, source: "ui" });
+
+async function newUser() {
+  state.userId = await createTestUser(state.db as Database);
+  await api().updateSettings({ timeZone: "Europe/Berlin" });
+  return state.userId;
+}
+
+const sampleFile = () =>
+  serializeBackup(
+    buildBackup(
+      {
+        ...buildSampleData(now),
+        settings: { ...DEFAULT_APP_SETTINGS, statsSince: "2026-09-01T00:00:00.000Z" },
+      },
+      now,
+    ),
+  );
+
+const exportFile = (headers: Record<string, string> = {}) =>
+  backupRoute.GET(new Request(BACKUP, { headers }), noParams);
+const importFile = (body: BodyInit, headers: Record<string, string> = {}) =>
+  backupRoute.PUT(
+    new Request(BACKUP, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", ...headers },
+      body,
+    }),
+    noParams,
+  );
+const countsOf = (headers: Record<string, string> = {}) =>
+  dataRoute.GET(new Request(DATA, { headers }), noParams);
+const deleteAll = (query = "", headers: Record<string, string> = {}) =>
+  dataRoute.DELETE(new Request(`${DATA}${query}`, { method: "DELETE", headers }), noParams);
+
+async function counts() {
+  const response = await countsOf();
+  expect(response.status).toBe(200);
+  return (await response.json()).data as { tasks: number; taskSeries: number; labels: number };
+}
+
+async function issuesOf(response: Response) {
+  expect(response.status).toBe(422);
+  const { error } = await response.json();
+  expect(error.code).toBe("validation");
+  return error.details.issues as { path: string; message: string }[];
+}
+
+beforeAll(async () => {
+  const test = await createTestDb();
+  state.db = test.db;
+  close = test.close;
+});
+afterAll(() => close());
+beforeEach(async () => {
+  await newUser();
+});
+
+describe("auth (#460)", () => {
+  it("answers 401 on every route without a session", async () => {
+    state.userId = null;
+    const responses = await Promise.all([
+      exportFile(),
+      importFile(sampleFile()),
+      countsOf(),
+      deleteAll("?confirm=delete-all-data"),
+    ]);
+    expect(responses.map((r) => r.status)).toEqual([401, 401, 401, 401]);
+  });
+
+  it("lets a read key export and count, never import or delete (403)", async () => {
+    await importFile(sampleFile());
+    const before = await counts();
+    const key = { Authorization: `Bearer ${SECRET}` };
+
+    expect((await exportFile(key)).status).toBe(200);
+    expect((await countsOf(key)).status).toBe(200);
+    const imported = await importFile(sampleFile(), key);
+    expect(imported.status).toBe(403);
+    expect((await imported.json()).error.code).toBe("forbidden");
+    expect((await deleteAll("?confirm=delete-all-data", key)).status).toBe(403);
+
+    expect(await counts()).toEqual(before);
+  });
+});
+
+describe("GET /api/v1/backup", () => {
+  it("returns the raw envelope as a download, not wrapped in { data }", async () => {
+    await importFile(sampleFile());
+    const response = await exportFile();
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toContain("application/json");
+    expect(response.headers.get("Content-Disposition")).toMatch(
+      /^attachment; filename="morgenmachich-backup-\d{4}-\d{2}-\d{2}\.json"$/,
+    );
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    const file = await response.json();
+    expect(file).toMatchObject({ app: BACKUP_APP_NAME, version: BACKUP_VERSION });
+    expect(Object.keys(file.data).sort()).toEqual(["labels", "settings", "taskSeries", "tasks"]);
+    expect(file.data.settings.statsSince).toBe("2026-09-01T00:00:00.000Z");
+  });
+
+  it("refuses unknown query parameters (422)", async () => {
+    const response = await backupRoute.GET(new Request(`${BACKUP}?format=csv`), noParams);
+    expect(await issuesOf(response)).toEqual([
+      { path: "format", message: "Unknown query parameter" },
+    ]);
+  });
+});
+
+describe("PUT /api/v1/backup", () => {
+  it("round-trips: export, then import into another user gives the same counts, fresh ids", async () => {
+    await importFile(sampleFile());
+    const first = await counts();
+    expect(first.tasks).toBeGreaterThan(0);
+    expect(first.taskSeries).toBeGreaterThan(0);
+    expect(first.labels).toBeGreaterThan(0);
+    const firstIds = new Set((await api().getTasks()).map((t) => t.id));
+    const file = await (await exportFile()).text();
+
+    await newUser();
+    const response = await importFile(file);
+    expect(response.status).toBe(200);
+    expect((await response.json()).data).toEqual(first);
+    expect(await counts()).toEqual(first);
+    const secondIds = (await api().getTasks()).map((t) => t.id);
+    expect(secondIds.some((id) => firstIds.has(id))).toBe(false);
+  });
+
+  it("replaces everything and is idempotent", async () => {
+    await api().createLabel({ name: "old-label", color: LABEL_COLOR_HEXES[0] });
+    const once = await importFile(sampleFile());
+    const twice = await importFile(sampleFile());
+    expect((await twice.json()).data).toEqual((await once.json()).data);
+    expect((await api().getLabels()).map((l) => l.name)).not.toContain("old-label");
+  });
+
+  it("answers 422 with one issue per message for a broken file; the data stays", async () => {
+    await importFile(sampleFile());
+    const before = await counts();
+
+    const notBackup = await issuesOf(await importFile(JSON.stringify({ hello: "world" })));
+    expect(notBackup).toEqual([
+      { path: "", message: "This doesn't look like a MorgenMachIch backup file." },
+    ]);
+    expect((await importFile("{ broken")).status).toBe(422);
+
+    const file = JSON.parse(sampleFile());
+    file.data.tasks[0].labelIds = ["missing"];
+    file.data.labels.push({ id: "x" });
+    const issues = await issuesOf(await importFile(JSON.stringify(file)));
+    expect(issues.length).toBeGreaterThanOrEqual(2);
+    expect(issues.every((issue) => issue.path === "")).toBe(true);
+
+    expect(await counts()).toEqual(before);
+  });
+
+  it("caps the messages at 20 plus a summary line", async () => {
+    const file = JSON.parse(sampleFile());
+    file.data.tasks = Array.from({ length: 30 }, () => ({ title: "x" }));
+    const issues = await issuesOf(await importFile(JSON.stringify(file)));
+    expect(issues).toHaveLength(21);
+    expect(issues[20].message).toBe("…and 10 more problems.");
+  });
+
+  it("answers 422 (not 500) for an invalid series start date", async () => {
+    const file = JSON.parse(sampleFile());
+    file.data.taskSeries = [makeSeries({ title: "Gym", startDate: "foo" })];
+    file.data.tasks = [];
+    expect(await issuesOf(await importFile(JSON.stringify(file)))).toEqual([
+      { path: "", message: 'Series "Gym" has an invalid startDate.' },
+    ]);
+  });
+
+  it("accepts a v1 file", async () => {
+    const file = JSON.parse(sampleFile());
+    file.version = 1;
+    delete file.data.settings;
+    const response = await importFile(JSON.stringify(file));
+    expect(response.status).toBe(200);
+    expect((await response.json()).data.tasks).toBeGreaterThan(0);
+  });
+
+  it("needs a saved time zone (422 timeZone)", async () => {
+    state.userId = await createTestUser(state.db as Database);
+    expect(await issuesOf(await importFile(sampleFile()))).toEqual([
+      { path: "timeZone", message: "Save the time zone in the settings first" },
+    ]);
+  });
+
+  it("answers 413 above 20 MB and 415 for another content type", async () => {
+    const big = await importFile("x".repeat(20 * 1024 * 1024 + 1));
+    expect(big.status).toBe(413);
+    expect((await big.json()).error.code).toBe("payload_too_large");
+    const text = await importFile(sampleFile(), { "Content-Type": "text/plain" });
+    expect(text.status).toBe(415);
+    expect(await counts()).toEqual({ tasks: 0, taskSeries: 0, labels: 0 });
+  });
+});
+
+describe("GET / DELETE /api/v1/data", () => {
+  it("counts the live rows", async () => {
+    expect(await counts()).toEqual({ tasks: 0, taskSeries: 0, labels: 0 });
+    await importFile(sampleFile());
+    const data = await counts();
+    expect(data.labels).toBe((await api().getLabels()).length);
+    expect(data.tasks).toBe((await api().getTasks()).length);
+  });
+
+  it("needs confirm=delete-all-data (422), else deletes nothing", async () => {
+    await importFile(sampleFile());
+    const before = await counts();
+    for (const query of ["", "?confirm=yes", "?confirm=DELETE-ALL-DATA"]) {
+      expect(await issuesOf(await deleteAll(query)), query).toEqual([
+        { path: "confirm", message: "Send confirm=delete-all-data to delete all data" },
+      ]);
+    }
+    expect((await deleteAll("?confirm=delete-all-data&force=1")).status).toBe(422);
+    expect(await counts()).toEqual(before);
+  });
+
+  it("deletes everything (204) and keeps the time zone", async () => {
+    await importFile(sampleFile());
+    const response = await deleteAll("?confirm=delete-all-data");
+    expect(response.status).toBe(204);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await counts()).toEqual({ tasks: 0, taskSeries: 0, labels: 0 });
+    expect((await api().getSettings()).timeZone).toBe("Europe/Berlin");
+  });
+});
