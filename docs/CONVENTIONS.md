@@ -191,6 +191,35 @@ The server-side twin of `lib/db`, in `server/services/`. A route builds one obje
 - **Tests** run against PGlite (`server/test/db.ts`): a fresh in-memory Postgres per test file with the
   real migrations and a `neon_auth.user` stand-in; `server-only` is aliased to a stub in Vitest.
 
+### API routes (#310)
+
+Every `/api/v1` Route Handler follows the same pattern (labels #457, tasks #458, series #459,
+backup #460); the contract for callers is in `docs/API.md`.
+
+- **One file per path** under `app/api/v1/`, each method one `handle({ access }, fn)` call
+  (`server/api/handle.ts`): it runs the CSRF checks, authenticates (session or API key), checks
+  `access` and maps every thrown error to the error contract. A route never builds an error
+  response itself — it throws (`ValidationError`, `NotFoundError`, `ApiError`, or lets Zod throw).
+- **Access:** `read` / `write` for what a key with that scope may do, `delete` for every delete and
+  for anything that erases data (backup import), `session` for what a key may never do (training
+  writes, key management). Owner-only routes check `requireOwner()` first.
+- **Query:** every route calls `readQuery(request, [...allowed])`, also routes without parameters
+  (`[]`), so a typo is a 422 instead of being ignored. Feeds use `readFeedQuery()` / `feedOk()`.
+- **Body:** `readJson()` (JSON only, 1 MB) and a strict request schema from `lib/types/api.ts`
+  (`.strict()`, unknown fields 422; stricter than the domain schema where the API takes outside
+  input, e.g. ISO dates with an offset). `readText()` only for a route that parses the text itself
+  (the backup import, 20 MB).
+- **Responses:** `ok()`, `created()` (with `Location`), `noContent()` from `server/api/json.ts`;
+  `Cache-Control: no-store` is set by `handle()`, the security headers globally in `next.config.ts`
+  (#533) — not per route.
+- **Logging:** errors go through `loggableError()` (`server/db/loggableError.ts`, #534), never the
+  raw error: a failed query's params and Postgres `detail` contain user data.
+- **Tests:** one `route.test.ts` per resource against PGlite with the real services; it mocks
+  `@/server/api/handle` with `createHandler()` and a fake session (and, where access matters, a fake
+  key). Cover 401, every 422 / 404 / 403 the route can answer, and the happy path end to end.
+- **Docs:** a new route adds its row, its paragraph and a curl example to `docs/API.md` in the same
+  PR.
+
 ## Types
 
 `lib/types` holds the shared domain schemas (Zod) and their inferred types
