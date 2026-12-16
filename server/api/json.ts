@@ -47,22 +47,46 @@ async function readBytes(request: Request, maxBytes: number): Promise<Uint8Array
 }
 
 /**
- * Reads a JSON request body (#455): 415 unless `Content-Type: application/json`, 413 above
- * `maxBytes`, 400 for an empty body, invalid UTF-8 or unparsable JSON. The result is
- * `unknown` on purpose — the route validates it with a schema from `lib/types/api.ts`.
+ * Reads a JSON request body as text (#460): 415 unless `Content-Type: application/json`, 413
+ * above `maxBytes`, 400 for an empty body or invalid UTF-8. For routes that parse the text
+ * themselves — the backup import hands it to `parseBackup`, so a 20 MB body is parsed once.
  */
-export async function readJson(
+export async function readText(
   request: Request,
   { maxBytes = MAX_JSON_BYTES }: { maxBytes?: number } = {},
-): Promise<unknown> {
+): Promise<string> {
   if (!isJsonContentType(request.headers.get("content-type"))) {
     throw new ApiError(415, "unsupported_media_type", "Send the body as application/json.");
   }
   const bytes = await readBytes(request, maxBytes);
+  let text: string;
   try {
-    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
-    throw new ApiError(400, "invalid_json", "The request body is not valid JSON.");
+    throw invalidJson();
+  }
+  if (text.trim() === "") throw invalidJson();
+  return text;
+}
+
+function invalidJson(): ApiError {
+  return new ApiError(400, "invalid_json", "The request body is not valid JSON.");
+}
+
+/**
+ * Reads a JSON request body (#455): the checks of `readText`, plus 400 for unparsable JSON.
+ * The result is `unknown` on purpose — the route validates it with a schema from
+ * `lib/types/api.ts`.
+ */
+export async function readJson(
+  request: Request,
+  options: { maxBytes?: number } = {},
+): Promise<unknown> {
+  const text = await readText(request, options);
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw invalidJson();
   }
 }
 

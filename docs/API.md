@@ -34,6 +34,10 @@ contract, body parsing, CSRF checks), the request schemas in `lib/types/api.ts`.
 | `PATCH`  | `/api/v1/series/{id}`                       | write       | any of the create fields (at least one); only `active` = pause / resume                   | `200 { data: TaskSeries }`                                           | #459  |
 | `DELETE` | `/api/v1/series/{id}?occurrences=`          | delete      | — (`occurrences` `keep \| upcoming \| all`, required)                                     | `204`                                                                | #459  |
 | `GET`    | `/api/v1/series/{id}/occurrences`           | read        | —                                                                                         | `200 { data: { upcoming: number, total: number } }`                  | #459  |
+| `GET`    | `/api/v1/backup`                            | read        | —                                                                                         | `200` the backup file itself (not in `{ data }`), as a download      | #460  |
+| `PUT`    | `/api/v1/backup`                            | delete      | a backup file (≤ 20 MB) — replaces everything                                             | `200 { data: { tasks, taskSeries, labels } }` (counts after)         | #460  |
+| `GET`    | `/api/v1/data`                              | read        | —                                                                                         | `200 { data: { tasks, taskSeries, labels } }`                        | #460  |
+| `DELETE` | `/api/v1/data?confirm=delete-all-data`      | delete      | — (`confirm` required, exactly this value)                                                | `204`                                                                | #460  |
 | `GET`    | `/api/v1/exercises`                         | health:read | —                                                                                         | `200 { data: Exercise[] }`                                           | #508  |
 | `GET`    | `/api/v1/exercises?updatedSince=`           | health:read | —                                                                                         | `200 { data: { items, deleted }, meta: { cursor, hasMore, next? } }` | #508  |
 | `POST`   | `/api/v1/exercises`                         | session     | `{ name: string, kind?: ExerciseKind }`                                                   | `201 { data: Exercise }`                                             | #508  |
@@ -123,6 +127,25 @@ time zone, from today through the horizon.
 - A label id that isn't the user's is `403 forbidden`; an unknown, malformed or another user's
   `{id}` is `404` (also for the counts).
 
+**Backup and data (#460).** The backup file is the same as the app's Settings → Export: a
+versioned envelope `{ app: "morgenmachich", version: 3, exportedAt, data: { tasks, taskSeries,
+labels, settings } }` without ids of deleted rows and without the time zone. `GET /backup`
+returns it as is, with `Content-Disposition: attachment; filename="morgenmachich-backup-<date>.json"`,
+so `curl … > file` and `PUT` round-trip.
+
+- **Import** (`PUT /backup`) replaces **all** tasks, series and labels with the file, in one
+  transaction: a broken file leaves the account exactly as it was. Every row gets a new id, so
+  the same file can go into any number of accounts. Older formats (v1, v2) are accepted. A
+  broken file is a `422` with one issue per problem (`path: ""`, at most 20 plus a summary
+  line) — the messages of the app's import preview. Without a saved time zone it is a `422`
+  with the path `timeZone`. Up to 20 MB (`413` above).
+- **Data** (`GET /data`) counts what the user sees (deleted rows don't count) — the numbers of
+  the delete dialog. **Delete all** needs `?confirm=delete-all-data` (anything else is a `422`
+  with the path `confirm`); the saved time zone stays, the stats start date is reset.
+- Import and delete-all are **hard** deletes, so the changes feeds can't report them (see
+  "Not covered yet" below). They are `delete` access: **an API key can never restore or wipe an
+  account**, only a signed-in session. A `read` key may export.
+
 **Owner-only routes (#508).** Training belongs to one person: `/api/v1/exercises` (and the
 workout routes of #509) answer everyone but the owner — the user id in `LEARNING_OWNER_ID`,
 the same as Learn today — with the `404 not_found` of an unknown path, byte for byte. Without
@@ -185,10 +208,10 @@ another:
 
 | Access        | Key needs       | Routes                                              |
 | ------------- | --------------- | --------------------------------------------------- |
-| `read`        | `read`          | reading tasks, labels, settings                     |
+| `read`        | `read`          | reading tasks, series, labels, settings, the backup |
 | `write`       | `write`         | creating and changing tasks, labels, settings       |
 | `health:read` | `health:read`   | reading exercises, workouts, progression, templates |
-| `delete`      | — (never a key) | every `DELETE` on data                              |
+| `delete`      | — (never a key) | every `DELETE` on data, the backup import           |
 | `session`     | — (never a key) | training writes, the key management                 |
 
 `health:write` and `dashboard:write` can be granted already; their routes (health metrics,
@@ -380,6 +403,25 @@ curl -s -X PATCH https://morgenmachich.de/api/v1/series/<id> \
   -d '{"active":false}'
 
 curl -s -X DELETE 'https://morgenmachich.de/api/v1/series/<id>?occurrences=keep' \
+  -H "Cookie: $COOKIE" \
+  -H "Origin: https://morgenmachich.de"
+```
+
+Backup — export to a file, import it (into this or another account; replaces everything there),
+count, delete all. Import and delete-all need the session, never a key:
+
+```bash
+curl -s https://morgenmachich.de/api/v1/backup -H "Cookie: $COOKIE" -o backup.json
+
+curl -s -X PUT https://morgenmachich.de/api/v1/backup \
+  -H "Cookie: $COOKIE" \
+  -H "Origin: https://morgenmachich.de" \
+  -H "Content-Type: application/json" \
+  --data-binary @backup.json
+
+curl -s https://morgenmachich.de/api/v1/data -H "Cookie: $COOKIE"
+
+curl -s -X DELETE 'https://morgenmachich.de/api/v1/data?confirm=delete-all-data' \
   -H "Cookie: $COOKIE" \
   -H "Origin: https://morgenmachich.de"
 ```

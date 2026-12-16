@@ -1,0 +1,40 @@
+import { backupFileName, buildBackup, parseBackup, serializeBackup } from "@/lib/domain/backup";
+import { handle } from "@/server/api/handle";
+import { MAX_IMPORT_BYTES, ok, readText } from "@/server/api/json";
+import { readQuery } from "@/server/api/query";
+import { ValidationError } from "@/server/services/errors";
+
+/**
+ * `GET /api/v1/backup` (#460): the whole account as a backup file — the raw envelope
+ * (format v3), not wrapped in `{ data }`, as a download. `curl … > file` and `PUT` round-trip.
+ */
+export const GET = handle({ access: "read" }, async ({ api, request }) => {
+  readQuery(request, []);
+  const now = new Date();
+  const text = serializeBackup(buildBackup(await api.exportAll(), now));
+  return new Response(text, {
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Content-Disposition": `attachment; filename="${backupFileName(now)}"`,
+    },
+  });
+});
+
+/**
+ * `PUT /api/v1/backup`: replaces all tasks, series and labels with the file (idempotent),
+ * atomically — a broken file leaves the account as it was. 422 lists one problem per
+ * message like the import preview; up to 20 MB. Session only (`delete`): a key never
+ * restores or wipes an account. Answers the counts afterwards.
+ */
+export const PUT = handle({ access: "delete" }, async ({ api, request }) => {
+  readQuery(request, []);
+  const parsed = parseBackup(await readText(request, { maxBytes: MAX_IMPORT_BYTES }));
+  if (!parsed.ok) {
+    throw new ValidationError(
+      "backup",
+      parsed.errors.map((message) => ({ path: "", message })),
+    );
+  }
+  await api.importAll(parsed.backup.data);
+  return ok(await api.getDataCounts());
+});

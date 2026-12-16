@@ -216,6 +216,15 @@ export const SeriesDeleteQuerySchema = z.object({
   }),
 });
 
+/* ── Backup and data (#460) ── */
+
+/** `DELETE /api/v1/data?confirm=delete-all-data` — the value guards a mistyped curl. */
+export const DataDeleteQuerySchema = z.object({
+  confirm: z.literal("delete-all-data", {
+    error: "Send confirm=delete-all-data to delete all data",
+  }),
+});
+
 /* ── Training (#508) ── */
 
 /** `POST /api/v1/exercises` — `kind` defaults to `strength`. */
