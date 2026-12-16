@@ -7,7 +7,7 @@ import { makeLabel, makeSeries, makeTask } from "@/lib/test/factories";
 import { DEFAULT_APP_SETTINGS } from "@/lib/types";
 import { appSettings, tasks } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
-import { backupServices } from "@/server/services/backup";
+import { backupServices, invalidBackupDates } from "@/server/services/backup";
 import { ValidationError } from "@/server/services/errors";
 import { labelServices } from "@/server/services/labels";
 import { settingsServices } from "@/server/services/settings";
@@ -224,6 +224,54 @@ describe("importAll / exportAll", () => {
     await expect(noZone.importAll(sample(), now)).rejects.toMatchObject({
       issues: [{ path: "timeZone" }],
     });
+  });
+});
+
+describe("invalid dates (#460)", () => {
+  it("lists every unparsable date the import would turn into a Date", () => {
+    const data: BackupData = {
+      tasks: [makeTask({ title: "Pay", dueDate: "soon", completedAt: "x", createdAt: "?" })],
+      taskSeries: [makeSeries({ title: "Gym", startDate: "foo" })],
+      labels: [makeLabel({ id: "l", name: "work", createdAt: "never" })],
+      settings: { ...DEFAULT_APP_SETTINGS, statsSince: "later" },
+    };
+    expect(invalidBackupDates(data)).toEqual([
+      'Task "Pay" has an invalid dueDate.',
+      'Task "Pay" has an invalid completedAt.',
+      'Task "Pay" has an invalid createdAt.',
+      'Series "Gym" has an invalid startDate.',
+      'Label "work" has an invalid createdAt.',
+      "The settings has an invalid statsSince.",
+    ]);
+    expect(invalidBackupDates(sample())).toEqual([]);
+  });
+
+  it("caps the list like parseBackup", () => {
+    const data: BackupData = {
+      ...sample(),
+      taskSeries: Array.from({ length: 25 }, (_, i) =>
+        makeSeries({ id: `s${i}`, title: `S${i}`, startDate: "foo" }),
+      ),
+      tasks: [],
+    };
+    const errors = invalidBackupDates(data);
+    expect(errors).toHaveLength(21);
+    expect(errors[20]).toBe("…and 5 more problems.");
+  });
+
+  it("rejects the import with a 422 and leaves the data untouched", async () => {
+    await backup.importAll(sample(), now);
+    const before = await backup.exportAll();
+    const bad: BackupData = {
+      ...sample(),
+      taskSeries: [makeSeries({ title: "Gym", startDate: "foo" })],
+      tasks: [],
+    };
+    await expect(backup.importAll(bad, now)).rejects.toMatchObject({
+      code: "validation",
+      issues: [{ path: "", message: 'Series "Gym" has an invalid startDate.' }],
+    });
+    expect(normalize(await backup.exportAll())).toEqual(normalize(before));
   });
 });
 

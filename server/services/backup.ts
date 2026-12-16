@@ -42,6 +42,44 @@ const chunks = <T>(rows: T[]): T[][] =>
 /** done > skipped > open: which of two occurrences on the same day keeps the slot. */
 const STATUS_RANK: Record<Task["status"], number> = { done: 0, skipped: 1, open: 2 };
 
+/** Same cap as `parseBackup`'s message list. */
+const MAX_DATE_ERRORS = 20;
+
+const isDate = (value: string) => !Number.isNaN(Date.parse(value));
+
+/**
+ * The domain schemas only check that dates are strings (#314 tightens them), but the import
+ * turns them into `Date`s for Postgres and the user's local day: an unparsable one would end
+ * in a 500. Every date the import reads is checked first, so the answer is a 422 (#460).
+ */
+export function invalidBackupDates(data: BackupData): string[] {
+  const errors: string[] = [];
+  const check = (name: string, field: string, value: string | null) => {
+    if (value !== null && !isDate(value)) errors.push(`${name} has an invalid ${field}.`);
+  };
+  for (const task of data.tasks) {
+    const name = `Task "${task.title}"`;
+    check(name, "dueDate", task.dueDate);
+    check(name, "completedAt", task.completedAt);
+    check(name, "createdAt", task.createdAt);
+    check(name, "updatedAt", task.updatedAt);
+  }
+  for (const series of data.taskSeries) {
+    const name = `Series "${series.title}"`;
+    check(name, "startDate", series.startDate);
+    check(name, "createdAt", series.createdAt);
+    check(name, "updatedAt", series.updatedAt);
+  }
+  for (const label of data.labels) check(`Label "${label.name}"`, "createdAt", label.createdAt);
+  check("The settings", "statsSince", data.settings.statsSince);
+
+  if (errors.length <= MAX_DATE_ERRORS) return errors;
+  return [
+    ...errors.slice(0, MAX_DATE_ERRORS),
+    `…and ${errors.length - MAX_DATE_ERRORS} more problems.`,
+  ];
+}
+
 /** Backup services (#408) — the server twin of `lib/db/backup.ts`. */
 export function backupServices(ctx: ServiceContext) {
   const { db, userId } = ctx;
@@ -134,6 +172,13 @@ export function backupServices(ctx: ServiceContext) {
       );
     }
     const backup = parsed.backup.data;
+    const dateErrors = invalidBackupDates(backup);
+    if (dateErrors.length > 0) {
+      throw new ValidationError(
+        "backup",
+        dateErrors.map((message) => ({ path: "", message })),
+      );
+    }
 
     const [settingsRow] = await db
       .select({ timeZone: appSettings.timeZone })

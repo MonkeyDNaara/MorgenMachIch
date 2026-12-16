@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "@/server/api/errors";
-import { created, isJsonContentType, noContent, ok, readJson } from "@/server/api/json";
+import { created, isJsonContentType, noContent, ok, readJson, readText } from "@/server/api/json";
 
 function post(body: BodyInit | null, headers: Record<string, string> = {}) {
   return new Request("http://localhost/api/v1/x", {
@@ -27,6 +27,27 @@ describe("isJsonContentType (#455)", () => {
     for (const type of [null, "", "text/plain", "application/x-www-form-urlencoded"]) {
       expect(isJsonContentType(type), String(type)).toBe(false);
     }
+  });
+});
+
+describe("readText (#460)", () => {
+  it("returns the body as text, unparsed", async () => {
+    expect(await readText(post('{"app":"x"}'))).toBe('{"app":"x"}');
+    expect(await readText(post("{ broken"))).toBe("{ broken");
+  });
+
+  it("has the same 415 / 400 / 413 checks as readJson", async () => {
+    expect(await failure(readText(post("{}", { "Content-Type": "text/plain" })))).toEqual({
+      status: 415,
+      code: "unsupported_media_type",
+    });
+    for (const body of [null, "", "  ", new Uint8Array([0x7b, 0xff, 0x7d])]) {
+      expect(await failure(readText(post(body)))).toEqual({ status: 400, code: "invalid_json" });
+    }
+    expect(await failure(readText(post("x".repeat(200)), { maxBytes: 100 }))).toEqual({
+      status: 413,
+      code: "payload_too_large",
+    });
   });
 });
 
