@@ -231,6 +231,6 @@ Built epic by epic — every decision is recorded in [PLANNING.md](./docs/PLANNI
 - **API keys** for n8n and Claude: hashed, scoped (`read`, `write`, `health:read`, …), never allowed to delete, rate-limited and revocable at once; created, shown once and revoked in Settings
 - **Hosting:** Render in Frankfurt on [morgenmachich.de](https://morgenmachich.de)
 
-**In progress:** Training (#506) — feature test and one security review over the feature. Hosted Database & API (#298) — the app moves its tasks from browser storage (IndexedDB) to the database. Today Dashboard phase 2 (#419): entries written by agents, Apple Health and the Training widget.
+**In progress:** Hosted Database & API (#298) — a feature test and one security review over the API routes (#310), then the app moves its tasks from browser storage (IndexedDB) to the database. Today Dashboard phase 2 (#419): entries written by agents, Apple Health and the Training widget.
 
 **Planned:** automation and a "second brain" with n8n and Claude/Obsidian (#300), feedback & admin (#323), projects with their own backlog (#435).
