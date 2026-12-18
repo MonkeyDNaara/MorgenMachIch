@@ -43,11 +43,11 @@ export type LabelCreateBody = z.infer<typeof LabelCreateBodySchema>;
 export const LabelPatchBodySchema = NewLabelSchema.partial().strict();
 export type LabelPatchBody = z.infer<typeof LabelPatchBodySchema>;
 
-/** Most names one `ensure` call may send (a quick-add line or an agent's label set). */
 /** Longest task / series note the API takes (#544) — about 1,500 words of Markdown. */
 export const NOTES_MAX = 10_000;
 const NotesBodySchema = z.string().max(NOTES_MAX, `At most ${NOTES_MAX} characters`);
 
+/** Most names one `ensure` call may send (a quick-add line or an agent's label set). */
 export const MAX_ENSURE_NAMES = 50;
 
 /** `POST /api/v1/labels/ensure` — labels for these names, creating the missing ones (#283). */
