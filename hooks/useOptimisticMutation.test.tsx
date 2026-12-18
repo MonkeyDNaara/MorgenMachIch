@@ -1,0 +1,106 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, renderHook, screen, waitFor } from "@testing-library/react";
+import { QueryClientProvider, onlineManager, type QueryClient } from "@tanstack/react-query";
+import type { ReactNode } from "react";
+import { ApiRequestError } from "@/lib/api/client";
+import { createQueryClient } from "@/lib/api/queries";
+import { ToastProvider } from "@/components/ui/ToastProvider";
+import { useOptimisticMutation } from "@/hooks/useOptimisticMutation";
+
+type Item = { id: string; done: boolean };
+const KEY = ["items"];
+let client: QueryClient;
+
+function wrapper({ children }: { children: ReactNode }) {
+  return (
+    <QueryClientProvider client={client}>
+      <ToastProvider>{children}</ToastProvider>
+    </QueryClientProvider>
+  );
+}
+
+/** A toggle with the result applied at once; `mutationFn` decides how the server answers. */
+function useToggle(mutationFn: (id: string) => Promise<unknown>) {
+  return useOptimisticMutation<string, unknown, Item[]>({
+    mutationFn,
+    queryKey: KEY,
+    apply: (items, id) =>
+      items.map((item) => (item.id === id ? { ...item, done: !item.done } : item)),
+  });
+}
+
+const cached = () => client.getQueryData<Item[]>(KEY);
+
+beforeEach(() => {
+  client = createQueryClient();
+  client.setQueryData<Item[]>(KEY, [{ id: "a", done: false }]);
+  onlineManager.setOnline(true);
+});
+afterEach(() => {
+  cleanup();
+  onlineManager.setOnline(true);
+});
+
+describe("useOptimisticMutation (#549)", () => {
+  it("shows the change before the server answers", async () => {
+    let answer!: () => void;
+    const mutationFn = vi.fn(() => new Promise<void>((resolve) => (answer = resolve)));
+    const { result } = renderHook(() => useToggle(mutationFn), { wrapper });
+    act(() => result.current.mutate("a"));
+    await waitFor(() => expect(cached()).toEqual([{ id: "a", done: true }]));
+    expect(mutationFn).toHaveBeenCalledWith("a", expect.anything());
+    act(() => answer());
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  });
+
+  it("puts the old state back and says why when the server refuses", async () => {
+    const mutationFn = vi.fn(async () => {
+      throw new ApiRequestError(500, "internal", "Something went wrong on our side.");
+    });
+    const { result } = renderHook(() => useToggle(mutationFn), { wrapper });
+    act(() => result.current.mutate("a"));
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(cached()).toEqual([{ id: "a", done: false }]);
+    expect(screen.getByRole("status").textContent).toContain("Something went wrong on our side.");
+  });
+
+  it("changes nothing offline and says so", async () => {
+    onlineManager.setOnline(false);
+    const mutationFn = vi.fn(async () => undefined);
+    const { result } = renderHook(() => useToggle(mutationFn), { wrapper });
+    act(() => result.current.mutate("a"));
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(mutationFn).not.toHaveBeenCalled();
+    expect(cached()).toEqual([{ id: "a", done: false }]);
+    expect(screen.getByRole("status").textContent).toContain("You're offline");
+  });
+
+  it("refetches the list and the extra lists afterwards", async () => {
+    const spy = vi.spyOn(client, "invalidateQueries");
+    const { result } = renderHook(
+      () =>
+        useOptimisticMutation<string>({
+          mutationFn: async () => undefined,
+          queryKey: ["series"],
+          invalidate: [["tasks"]],
+        }),
+      { wrapper },
+    );
+    act(() => result.current.mutate("s1"));
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(spy).toHaveBeenCalledWith({ queryKey: ["series"] });
+    expect(spy).toHaveBeenCalledWith({ queryKey: ["tasks"] });
+  });
+
+  it("ends with the last of two quick clicks", async () => {
+    const mutationFn = vi.fn(async () => undefined);
+    const { result } = renderHook(() => useToggle(mutationFn), { wrapper });
+    act(() => {
+      result.current.mutate("a");
+      result.current.mutate("a");
+    });
+    await waitFor(() => expect(mutationFn).toHaveBeenCalledTimes(2));
+    expect(cached()).toEqual([{ id: "a", done: false }]);
+  });
+});
