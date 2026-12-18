@@ -16,6 +16,14 @@ import { isValidTimeZone } from "@/lib/date/timeZone";
 export const PrioritySchema = z.enum(["none", "low", "medium", "high"]);
 export type Priority = z.infer<typeof PrioritySchema>;
 
+/**
+ * Dates (#548): every timestamp is ISO 8601 with `Z` or an offset (what `toISOString()` and
+ * the API write); a series' `endDate` is a local day `YYYY-MM-DD` (what `parseDateOnly`
+ * reads). Older backups may hold looser values — `parseBackup` normalises those first.
+ */
+export const IsoDateTimeSchema = z.iso.datetime({ offset: true });
+export const DateOnlySchema = z.iso.date();
+
 export const TaskStatusSchema = z.enum(["open", "done", "skipped"]);
 export type TaskStatus = z.infer<typeof TaskStatusSchema>;
 
@@ -44,7 +52,7 @@ export const RecurrenceRuleSchema = z
         weekday: z.number().int().min(0).max(6),
       })
       .optional(), // monthlyMode: "nthWeekday"
-    endDate: z.string().nullable().optional(),
+    endDate: DateOnlySchema.nullable().optional(),
   })
   .refine((rule) => rule.frequency !== "weekly" || (rule.daysOfWeek?.length ?? 0) > 0, {
     message: "Weekly recurrence needs at least one day of the week selected",
@@ -83,14 +91,14 @@ export const TaskSchema = z.object({
   notes: z.string().optional(), // Markdown
   status: TaskStatusSchema,
   priority: PrioritySchema,
-  dueDate: z.string().nullable(), // ISO datetime
+  dueDate: IsoDateTimeSchema.nullable(),
   allDay: z.boolean(),
   labelIds: z.array(z.string()),
   subtasks: z.array(SubtaskSchema),
   seriesId: z.string().nullable(), // set if generated from a recurring series
-  createdAt: z.string(),
-  updatedAt: z.string(),
-  completedAt: z.string().nullable(),
+  createdAt: IsoDateTimeSchema,
+  updatedAt: IsoDateTimeSchema,
+  completedAt: IsoDateTimeSchema.nullable(),
   // Manual Backlog order (#75): a fractional key from lib/domain/orderKey,
   // compared as a plain string. `default(null)` lets rows and backups from
   // before this field parse unchanged; only the Backlog reads it.
@@ -106,11 +114,11 @@ export const TaskSeriesSchema = z.object({
   labelIds: z.array(z.string()),
   subtaskTemplate: z.array(z.object({ title: z.string().min(1) })),
   recurrence: RecurrenceRuleSchema,
-  startDate: z.string(), // ISO datetime of the first occurrence
+  startDate: IsoDateTimeSchema, // the first occurrence
   allDay: z.boolean(), // every generated occurrence inherits this (added for #58)
   active: z.boolean(), // pause without deleting
-  createdAt: z.string(),
-  updatedAt: z.string(),
+  createdAt: IsoDateTimeSchema,
+  updatedAt: IsoDateTimeSchema,
 });
 export type TaskSeries = z.infer<typeof TaskSeriesSchema>;
 
@@ -118,7 +126,7 @@ export const LabelSchema = z.object({
   id: z.string(),
   name: z.string().min(1),
   color: z.enum(LABEL_COLOR_HEXES), // one of the 12 fixed palette hexes (lib/constants/labelColors)
-  createdAt: z.string(),
+  createdAt: IsoDateTimeSchema,
 });
 export type Label = z.infer<typeof LabelSchema>;
 
@@ -132,7 +140,7 @@ export type Label = z.infer<typeof LabelSchema>;
  */
 export const AppSettingsSchema = z.object({
   id: z.literal("app"),
-  statsSince: z.string().nullable(),
+  statsSince: IsoDateTimeSchema.nullable(),
   timeZone: z.string().refine(isValidTimeZone, "Unknown time zone").optional(),
 });
 export type AppSettings = z.infer<typeof AppSettingsSchema>;
