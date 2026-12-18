@@ -187,6 +187,13 @@ describe("parseBackup — legacy dates (#548)", () => {
     expect(result.backup.data.settings.statsSince).toBe("2026-08-31T22:00:00.000Z");
   });
 
+  it("normalises a timestamp without seconds", () => {
+    const old = { ...good, tasks: [task({ dueDate: "2026-09-30T10:00Z" })] };
+    const result = parseBackup(file({ ...old, settings }));
+    if (!result.ok) throw new Error(result.errors.join("\n"));
+    expect(result.backup.data.tasks[0].dueDate).toBe(NOW);
+  });
+
   it("turns a full ISO series end date into its day", () => {
     const old = {
       ...good,

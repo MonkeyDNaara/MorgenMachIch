@@ -1,6 +1,7 @@
 import {
   AppSettingsSchema,
   DEFAULT_APP_SETTINGS,
+  IsoDateTimeSchema,
   LabelSchema,
   TaskSchema,
   TaskSeriesSchema,
@@ -66,12 +67,11 @@ const DATETIME_FIELDS = {
   taskSeries: ["startDate", "createdAt", "updatedAt"],
   labels: ["createdAt"],
 } as const;
-const STRICT_DATETIME = /^\d{4}-\d{2}-\d{2}T[^]*(Z|[+-]\d{2}:\d{2})$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** A timestamp from an older file as `toISOString()`; strict values and non-dates stay as they are. */
 function normaliseDateTime(value: unknown): unknown {
-  if (typeof value !== "string" || STRICT_DATETIME.test(value)) return value;
+  if (typeof value !== "string" || IsoDateTimeSchema.safeParse(value).success) return value;
   const time = Date.parse(value);
   return Number.isNaN(time) ? value : new Date(time).toISOString();
 }
