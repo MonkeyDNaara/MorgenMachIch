@@ -243,13 +243,58 @@ describe("PUT /api/v1/backup", () => {
     ]);
   });
 
-  it("answers 413 above 20 MB and 415 for another content type", async () => {
-    const big = await importFile("x".repeat(20 * 1024 * 1024 + 1));
+  it("answers 413 above 5 MB and 415 for another content type", async () => {
+    const big = await importFile("x".repeat(5 * 1024 * 1024 + 1));
     expect(big.status).toBe(413);
     expect((await big.json()).error.code).toBe("payload_too_large");
     const text = await importFile(sampleFile(), { "Content-Type": "text/plain" });
     expect(text.status).toBe(415);
     expect(await counts()).toEqual({ tasks: 0, taskSeries: 0, labels: 0 });
+  });
+});
+
+describe("rate limit and caps (#544)", () => {
+  it("shares 5 imports / deletes per user in 10 minutes, then 429 with Retry-After", async () => {
+    await importFile(sampleFile());
+    await importFile(sampleFile());
+    await importFile(JSON.stringify({ broken: true })); // failed attempts count too
+    expect((await deleteAll("?confirm=delete-all-data")).status).toBe(204);
+    expect((await deleteAll()).status).toBe(422);
+
+    const limited = await importFile(sampleFile());
+    expect(limited.status).toBe(429);
+    expect((await limited.json()).error.code).toBe("rate_limited");
+    expect(Number(limited.headers.get("Retry-After"))).toBeGreaterThan(0);
+    expect((await deleteAll("?confirm=delete-all-data")).status).toBe(429);
+    expect(await counts()).toEqual({ tasks: 0, taskSeries: 0, labels: 0 });
+
+    // Another user has their own budget.
+    await newUser();
+    expect((await importFile(sampleFile())).status).toBe(200);
+  });
+
+  it("refuses a file with more labels than the cap or a long note (422), data unchanged", async () => {
+    await importFile(sampleFile());
+    const before = await counts();
+    const file = JSON.parse(sampleFile());
+    const extra = 201 - file.data.labels.length;
+    file.data.labels.push(
+      ...Array.from({ length: extra }, (_, i) => ({
+        id: `l${i}`,
+        name: `label-${i}`,
+        color: LABEL_COLOR_HEXES[0],
+        createdAt: now.toISOString(),
+      })),
+    );
+    file.data.tasks[0].notes = "x".repeat(10_001);
+    expect(await issuesOf(await importFile(JSON.stringify(file)))).toEqual([
+      { path: "", message: "The backup has 201 labels; at most 200 can be imported." },
+      {
+        path: "",
+        message: `Task "${file.data.tasks[0].title}" has notes longer than 10000 characters.`,
+      },
+    ]);
+    expect(await counts()).toEqual(before);
   });
 });
 

@@ -7,7 +7,8 @@ import { makeLabel, makeSeries, makeTask } from "@/lib/test/factories";
 import { DEFAULT_APP_SETTINGS } from "@/lib/types";
 import { appSettings, tasks } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
-import { backupServices, invalidBackupDates } from "@/server/services/backup";
+import { backupProblems, backupServices, IMPORT_MAX } from "@/server/services/backup";
+import { NOTES_MAX } from "@/lib/types/api";
 import { ValidationError } from "@/server/services/errors";
 import { labelServices } from "@/server/services/labels";
 import { settingsServices } from "@/server/services/settings";
@@ -193,10 +194,9 @@ describe("importAll / exportAll", () => {
     await backup.importAll(sample(), now);
     const before = await backup.exportAll();
 
-    const broken: BackupData = {
-      ...sample(),
-      tasks: [makeTask({ id: "t", labelIds: ["missing-label"] })],
-    };
+    // References are `parseBackup`'s job in the route (#544); the service still refuses its own
+    // checks before writing anything.
+    const broken: BackupData = { ...sample(), tasks: [makeTask({ id: "t", dueDate: "soon" })] };
     await expect(backup.importAll(broken, now)).rejects.toBeInstanceOf(ValidationError);
 
     // A failure inside the transaction (after the wipe) rolls back too.
@@ -235,7 +235,7 @@ describe("invalid dates (#460)", () => {
       labels: [makeLabel({ id: "l", name: "work", createdAt: "never" })],
       settings: { ...DEFAULT_APP_SETTINGS, statsSince: "later" },
     };
-    expect(invalidBackupDates(data)).toEqual([
+    expect(backupProblems(data)).toEqual([
       'Task "Pay" has an invalid dueDate.',
       'Task "Pay" has an invalid completedAt.',
       'Task "Pay" has an invalid createdAt.',
@@ -243,7 +243,7 @@ describe("invalid dates (#460)", () => {
       'Label "work" has an invalid createdAt.',
       "The settings has an invalid statsSince.",
     ]);
-    expect(invalidBackupDates(sample())).toEqual([]);
+    expect(backupProblems(sample())).toEqual([]);
   });
 
   it("caps the list like parseBackup", () => {
@@ -254,7 +254,7 @@ describe("invalid dates (#460)", () => {
       ),
       tasks: [],
     };
-    const errors = invalidBackupDates(data);
+    const errors = backupProblems(data);
     expect(errors).toHaveLength(21);
     expect(errors[20]).toBe("…and 5 more problems.");
   });
@@ -272,6 +272,36 @@ describe("invalid dates (#460)", () => {
       issues: [{ path: "", message: 'Series "Gym" has an invalid startDate.' }],
     });
     expect(normalize(await backup.exportAll())).toEqual(normalize(before));
+  });
+});
+
+describe("caps (#544)", () => {
+  it("refuses more rows than IMPORT_MAX and notes over NOTES_MAX", () => {
+    const many = <T>(count: number, make: (i: number) => T) =>
+      Array.from({ length: count }, (_, i) => make(i));
+    const data: BackupData = {
+      ...sample(),
+      tasks: many(IMPORT_MAX.tasks + 1, (i) => makeTask({ id: `t${i}` })),
+      taskSeries: many(IMPORT_MAX.taskSeries + 1, (i) => makeSeries({ id: `s${i}` })),
+      labels: many(IMPORT_MAX.labels + 1, (i) => makeLabel({ id: `l${i}`, name: `l${i}` })),
+    };
+    expect(backupProblems(data).slice(0, 3)).toEqual([
+      `The backup has ${IMPORT_MAX.tasks + 1} tasks; at most ${IMPORT_MAX.tasks} can be imported.`,
+      `The backup has ${IMPORT_MAX.taskSeries + 1} series; at most ${IMPORT_MAX.taskSeries} can be imported.`,
+      `The backup has ${IMPORT_MAX.labels + 1} labels; at most ${IMPORT_MAX.labels} can be imported.`,
+    ]);
+
+    const long: BackupData = {
+      ...sample(),
+      tasks: [makeTask({ title: "Essay", notes: "x".repeat(NOTES_MAX + 1) })],
+      taskSeries: [makeSeries({ title: "Diary", notes: "x".repeat(NOTES_MAX + 1) })],
+    };
+    expect(backupProblems(long)).toEqual([
+      `Task "Essay" has notes longer than ${NOTES_MAX} characters.`,
+      `Series "Diary" has notes longer than ${NOTES_MAX} characters.`,
+    ]);
+    const exact: BackupData = { ...sample(), tasks: [makeTask({ notes: "x".repeat(NOTES_MAX) })] };
+    expect(backupProblems(exact)).toEqual([]);
   });
 });
 

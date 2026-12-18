@@ -44,6 +44,10 @@ export const LabelPatchBodySchema = NewLabelSchema.partial().strict();
 export type LabelPatchBody = z.infer<typeof LabelPatchBodySchema>;
 
 /** Most names one `ensure` call may send (a quick-add line or an agent's label set). */
+/** Longest task / series note the API takes (#544) — about 1,500 words of Markdown. */
+export const NOTES_MAX = 10_000;
+const NotesBodySchema = z.string().max(NOTES_MAX, `At most ${NOTES_MAX} characters`);
+
 export const MAX_ENSURE_NAMES = 50;
 
 /** `POST /api/v1/labels/ensure` — labels for these names, creating the missing ones (#283). */
@@ -74,7 +78,7 @@ const SubtaskPatchSchema = SubtaskCreateSchema.extend({ id: z.string().min(1).op
 export const TaskCreateBodySchema = z
   .object({
     title: TaskSchema.shape.title,
-    notes: z.string().optional(),
+    notes: NotesBodySchema.optional(),
     priority: PrioritySchema.default("none"),
     dueDate: DueDateSchema.default(null),
     allDay: z.boolean().default(false),
@@ -88,7 +92,7 @@ export type TaskCreateBody = z.infer<typeof TaskCreateBodySchema>;
 export const TaskPatchBodySchema = z
   .object({
     title: TaskSchema.shape.title,
-    notes: z.string(),
+    notes: NotesBodySchema,
     status: TaskStatusSchema,
     priority: PrioritySchema,
     dueDate: DueDateSchema,
@@ -169,7 +173,7 @@ const SeriesLabelIdsBodySchema = z.array(z.string()).max(SERIES_LABELS_MAX);
 export const SeriesCreateBodySchema = z
   .object({
     title: seriesField.title,
-    notes: z.string().optional(),
+    notes: NotesBodySchema.optional(),
     priority: PrioritySchema.default("none"),
     labelIds: SeriesLabelIdsBodySchema.default([]),
     subtaskTemplate: SubtaskTemplateBodySchema.default([]),
@@ -189,7 +193,7 @@ export type SeriesCreateBody = z.infer<typeof SeriesCreateBodySchema>;
 export const SeriesPatchBodySchema = z
   .object({
     title: seriesField.title,
-    notes: z.string(),
+    notes: NotesBodySchema,
     priority: PrioritySchema,
     labelIds: SeriesLabelIdsBodySchema,
     subtaskTemplate: SubtaskTemplateBodySchema,

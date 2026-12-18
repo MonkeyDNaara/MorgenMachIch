@@ -1,6 +1,7 @@
 import "server-only";
 import { and, count, eq, isNull } from "drizzle-orm";
-import { buildBackup, parseBackup, serializeBackup, type BackupData } from "@/lib/domain/backup";
+import type { BackupData } from "@/lib/domain/backup";
+import { NOTES_MAX } from "@/lib/types/api";
 import { localDayIn } from "@/lib/domain/occurrencePlan";
 import type { Task } from "@/lib/types";
 import {
@@ -43,19 +44,43 @@ const chunks = <T>(rows: T[]): T[][] =>
 const STATUS_RANK: Record<Task["status"], number> = { done: 0, skipped: 1, open: 2 };
 
 /** Same cap as `parseBackup`'s message list. */
-const MAX_DATE_ERRORS = 20;
+const MAX_PROBLEMS = 20;
+
+/** Rows one import may carry (#544): enough for years of tasks, small enough for 512 MB. */
+export const IMPORT_MAX = { tasks: 5_000, taskSeries: 500, labels: 200 } as const;
 
 const isDate = (value: string) => !Number.isNaN(Date.parse(value));
 
 /**
- * The domain schemas only check that dates are strings (#314 tightens them), but the import
- * turns them into `Date`s for Postgres and the user's local day: an unparsable one would end
- * in a 500. Every date the import reads is checked first, so the answer is a 422 (#460).
+ * What `parseBackup` doesn't check but the server import needs (#460, #544):
+ *
+ * - **Dates:** the domain schemas only check that dates are strings (#314 tightens them),
+ *   but the import turns them into `Date`s for Postgres and the user's local day — an
+ *   unparsable one would end in a 500.
+ * - **Caps:** at most `IMPORT_MAX` rows per kind and notes up to `NOTES_MAX` characters, the
+ *   limit of the API bodies.
+ *
+ * Every problem becomes a message (capped like `parseBackup`), so the answer is a 422.
  */
-export function invalidBackupDates(data: BackupData): string[] {
+export function backupProblems(data: BackupData): string[] {
   const errors: string[] = [];
+  const kinds = [
+    ["tasks", "tasks", data.tasks.length],
+    ["series", "taskSeries", data.taskSeries.length],
+    ["labels", "labels", data.labels.length],
+  ] as const;
+  for (const [word, kind, length] of kinds) {
+    if (length > IMPORT_MAX[kind]) {
+      errors.push(`The backup has ${length} ${word}; at most ${IMPORT_MAX[kind]} can be imported.`);
+    }
+  }
   const check = (name: string, field: string, value: string | null) => {
     if (value !== null && !isDate(value)) errors.push(`${name} has an invalid ${field}.`);
+  };
+  const checkNotes = (name: string, notes: string | undefined) => {
+    if (notes !== undefined && notes.length > NOTES_MAX) {
+      errors.push(`${name} has notes longer than ${NOTES_MAX} characters.`);
+    }
   };
   for (const task of data.tasks) {
     const name = `Task "${task.title}"`;
@@ -63,21 +88,20 @@ export function invalidBackupDates(data: BackupData): string[] {
     check(name, "completedAt", task.completedAt);
     check(name, "createdAt", task.createdAt);
     check(name, "updatedAt", task.updatedAt);
+    checkNotes(name, task.notes);
   }
   for (const series of data.taskSeries) {
     const name = `Series "${series.title}"`;
     check(name, "startDate", series.startDate);
     check(name, "createdAt", series.createdAt);
     check(name, "updatedAt", series.updatedAt);
+    checkNotes(name, series.notes);
   }
   for (const label of data.labels) check(`Label "${label.name}"`, "createdAt", label.createdAt);
   check("The settings", "statsSince", data.settings.statsSince);
 
-  if (errors.length <= MAX_DATE_ERRORS) return errors;
-  return [
-    ...errors.slice(0, MAX_DATE_ERRORS),
-    `…and ${errors.length - MAX_DATE_ERRORS} more problems.`,
-  ];
+  if (errors.length <= MAX_PROBLEMS) return errors;
+  return [...errors.slice(0, MAX_PROBLEMS), `…and ${errors.length - MAX_PROBLEMS} more problems.`];
 }
 
 /** Backup services (#408) — the server twin of `lib/db/backup.ts`. */
@@ -152,7 +176,8 @@ export function backupServices(ctx: ServiceContext) {
    * Replaces all of the user's data with a backup, atomically: a failure leaves the old
    * data exactly as it was.
    *
-   * - Validated again with `parseBackup` (rows, references) — the API gets it from outside.
+   * - `data` must come from `parseBackup` (rows, references) — the route parses the body once
+   *   and hands the result over (#544); here only `backupProblems` (dates, caps) runs.
    * - Every row gets a **fresh uuid**, references are rewritten through one map: the
    *   public demo file can be imported by any number of accounts, and old non-uuid ids
    *   don't matter.
@@ -164,19 +189,12 @@ export function backupServices(ctx: ServiceContext) {
    * Afterwards occurrences are topped up, best effort (the next `getTasks` catches up).
    */
   async function importAll(data: BackupData, now: Date = new Date()): Promise<void> {
-    const parsed = parseBackup(serializeBackup(buildBackup(data, now)));
-    if (!parsed.ok) {
+    const backup = data;
+    const problems = backupProblems(backup);
+    if (problems.length > 0) {
       throw new ValidationError(
         "backup",
-        parsed.errors.map((message) => ({ path: "", message })),
-      );
-    }
-    const backup = parsed.backup.data;
-    const dateErrors = invalidBackupDates(backup);
-    if (dateErrors.length > 0) {
-      throw new ValidationError(
-        "backup",
-        dateErrors.map((message) => ({ path: "", message })),
+        problems.map((message) => ({ path: "", message })),
       );
     }
 

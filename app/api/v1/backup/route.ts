@@ -1,4 +1,5 @@
 import { backupFileName, buildBackup, parseBackup, serializeBackup } from "@/lib/domain/backup";
+import { limitAccountWrite } from "@/server/api/accountLimit";
 import { handle } from "@/server/api/handle";
 import { MAX_IMPORT_BYTES, ok, readText } from "@/server/api/json";
 import { readQuery } from "@/server/api/query";
@@ -23,10 +24,12 @@ export const GET = handle({ access: "read" }, async ({ api, request }) => {
 /**
  * `PUT /api/v1/backup`: replaces all tasks, series and labels with the file (idempotent),
  * atomically — a broken file leaves the account as it was. 422 lists one problem per
- * message like the import preview; up to 20 MB. Session only (`delete`): a key never
- * restores or wipes an account. Answers the counts afterwards.
+ * message like the import preview; up to 5 MB, 5 imports / deletes per user in 10 minutes
+ * (#544). Session only (`delete`): a key never restores or wipes an account. Answers the
+ * counts afterwards.
  */
 export const PUT = handle({ access: "delete" }, async ({ api, request }) => {
+  limitAccountWrite(api.ctx.userId);
   readQuery(request, []);
   const parsed = parseBackup(await readText(request, { maxBytes: MAX_IMPORT_BYTES }));
   if (!parsed.ok) {

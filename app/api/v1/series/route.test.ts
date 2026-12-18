@@ -107,6 +107,17 @@ describe("auth (#459)", () => {
 });
 
 describe("POST /api/v1/series", () => {
+  it("refuses notes over 10,000 characters on create and patch (#544)", async () => {
+    const issues = await issuesOf(
+      await post({ title: "x", recurrence: daily, startDate: START, notes: "x".repeat(10_001) }),
+    );
+    expect(issues[0].path).toBe("notes");
+    const series = await createSeries({ notes: "x".repeat(10_000) });
+    expect((await issuesOf(await patch(series.id, { notes: "x".repeat(10_001) })))[0].path).toBe(
+      "notes",
+    );
+  });
+
   it("creates a weekly series with the defaults (201 + Location); GET /tasks shows it", async () => {
     const response = await post({ title: "Gym", recurrence: weekly, startDate: START });
     expect(response.status).toBe(201);

@@ -3,8 +3,8 @@ import { ApiError } from "@/server/api/errors";
 
 /** Default body limit for `/api/v1` (#455). */
 export const MAX_JSON_BYTES = 1024 * 1024;
-/** The backup import (#460) carries a whole data set. */
-export const MAX_IMPORT_BYTES = 20 * 1024 * 1024;
+/** The backup import (#460) carries a whole data set — 5 MB since #544 (was 20 MB). */
+export const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
@@ -49,7 +49,7 @@ async function readBytes(request: Request, maxBytes: number): Promise<Uint8Array
 /**
  * Reads a JSON request body as text (#460): 415 unless `Content-Type: application/json`, 413
  * above `maxBytes`, 400 for an empty body or invalid UTF-8. For routes that parse the text
- * themselves — the backup import hands it to `parseBackup`, so a 20 MB body is parsed once.
+ * themselves — the backup import hands it to `parseBackup`, so the up-to-5 MB body is parsed once.
  */
 export async function readText(
   request: Request,

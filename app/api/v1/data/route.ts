@@ -1,4 +1,5 @@
 import { DataDeleteQuerySchema } from "@/lib/types/api";
+import { limitAccountWrite } from "@/server/api/accountLimit";
 import { handle } from "@/server/api/handle";
 import { noContent, ok } from "@/server/api/json";
 import { readQuery } from "@/server/api/query";
@@ -15,6 +16,7 @@ export const GET = handle({ access: "read" }, async ({ api, request }) => {
  * only (`delete`).
  */
 export const DELETE = handle({ access: "delete" }, async ({ api, request }) => {
+  limitAccountWrite(api.ctx.userId);
   DataDeleteQuerySchema.parse(readQuery(request, ["confirm"]));
   await api.deleteAllData();
   return noContent();
