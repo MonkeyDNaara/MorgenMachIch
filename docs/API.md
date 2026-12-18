@@ -35,7 +35,7 @@ contract, body parsing, CSRF checks), the request schemas in `lib/types/api.ts`.
 | `DELETE` | `/api/v1/series/{id}?occurrences=`          | delete      | — (`occurrences` `keep \| upcoming \| all`, required)                                     | `204`                                                                | #459  |
 | `GET`    | `/api/v1/series/{id}/occurrences`           | read        | —                                                                                         | `200 { data: { upcoming: number, total: number } }`                  | #459  |
 | `GET`    | `/api/v1/backup`                            | read        | —                                                                                         | `200` the backup file itself (not in `{ data }`), as a download      | #460  |
-| `PUT`    | `/api/v1/backup`                            | delete      | a backup file (≤ 20 MB) — replaces everything                                             | `200 { data: { tasks, taskSeries, labels } }` (counts after)         | #460  |
+| `PUT`    | `/api/v1/backup`                            | delete      | a backup file (≤ 5 MB) — replaces everything                                              | `200 { data: { tasks, taskSeries, labels } }` (counts after)         | #460  |
 | `GET`    | `/api/v1/data`                              | read        | —                                                                                         | `200 { data: { tasks, taskSeries, labels } }`                        | #460  |
 | `DELETE` | `/api/v1/data?confirm=delete-all-data`      | delete      | — (`confirm` required, exactly this value)                                                | `204`                                                                | #460  |
 | `GET`    | `/api/v1/exercises`                         | health:read | —                                                                                         | `200 { data: Exercise[] }`                                           | #508  |
@@ -79,7 +79,8 @@ row the defaults come back (`statsSince: null`, no `timeZone`); the first `PATCH
 
 `Task` is `{ id, title, notes?, status, priority, dueDate, allDay, labelIds, subtasks,
 seriesId, createdAt, updatedAt, completedAt, sortOrder }` with `status` `open | done | skipped`,
-`priority` `none | low | medium | high` and subtasks `{ id, title, done }`.
+`priority` `none | low | medium | high` and subtasks `{ id, title, done }`. `notes` (Markdown)
+has at most 10,000 characters, also on series (#544).
 
 - **Create** needs only `title`. Defaults: `priority: "none"`, `dueDate: null`, `allDay: false`,
   `labelIds: []`, `subtasks: []`. Subtasks are `{ title, done? }` — the server assigns the ids.
@@ -138,10 +139,13 @@ so `curl … > file` and `PUT` round-trip.
   the same file can go into any number of accounts. Older formats (v1, v2) are accepted. A
   broken file is a `422` with one issue per problem (`path: ""`, at most 20 plus a summary
   line) — the messages of the app's import preview. Without a saved time zone it is a `422`
-  with the path `timeZone`. Up to 20 MB (`413` above).
+  with the path `timeZone`. Up to 5 MB (`413` above) and at most 5,000 tasks, 500 series and
+  200 labels per file, notes up to 10,000 characters (`422` above, #544).
 - **Data** (`GET /data`) counts what the user sees (deleted rows don't count) — the numbers of
   the delete dialog. **Delete all** needs `?confirm=delete-all-data` (anything else is a `422`
   with the path `confirm`); the saved time zone stays, the stats start date is reset.
+- **Rate limit** (#544): import and delete-all share **5 calls per user in 10 minutes**, failed
+  ones included; more is a `429 rate_limited` with `Retry-After`.
 - Import and delete-all are **hard** deletes, so the changes feeds can't report them (see
   "Not covered yet" below). They are `delete` access: **an API key can never restore or wipe an
   account**, only a signed-in session. A `read` key may export.
@@ -245,20 +249,20 @@ Every error has the same shape:
 }
 ```
 
-| Status | `code`                   | When                                                                                     |
-| ------ | ------------------------ | ---------------------------------------------------------------------------------------- |
-| 400    | `invalid_json`           | The body is empty, not UTF-8 or not valid JSON                                           |
-| 401    | `unauthorized`           | No valid session, or the API key is unknown, revoked or expired                          |
-| 403    | `forbidden`              | The record belongs to someone else, or the credential may not do it                      |
-| 403    | `forbidden_origin`       | A write with cookies from another site (see below)                                       |
-| 404    | `not_found`              | The record doesn't exist (for this user), or the path is unknown                         |
-| 409    | `conflict`               | A limit or a unique name among API keys (10 active keys)                                 |
-| 413    | `payload_too_large`      | The body is larger than 1 MB (backup import: 20 MB)                                      |
-| 415    | `unsupported_media_type` | `POST` / `PUT` / `PATCH` without `Content-Type: application/json`                        |
-| 422    | `validation`             | The body fails the schema or a business rule; `details.issues` lists `{ path, message }` |
-| 429    | `rate_limited`           | More than 120 requests a minute with one API key; see `Retry-After`                      |
-| 500    | `internal_error`         | Anything unexpected — no details; the error is in the server log                         |
-| 503    | `auth_unavailable`       | Neon Auth is unreachable                                                                 |
+| Status | `code`                   | When                                                                                                                            |
+| ------ | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| 400    | `invalid_json`           | The body is empty, not UTF-8 or not valid JSON                                                                                  |
+| 401    | `unauthorized`           | No valid session, or the API key is unknown, revoked or expired                                                                 |
+| 403    | `forbidden`              | The record belongs to someone else, or the credential may not do it                                                             |
+| 403    | `forbidden_origin`       | A write with cookies from another site (see below)                                                                              |
+| 404    | `not_found`              | The record doesn't exist (for this user), or the path is unknown                                                                |
+| 409    | `conflict`               | A limit or a unique name among API keys (10 active keys)                                                                        |
+| 413    | `payload_too_large`      | The body is larger than 1 MB (backup import: 5 MB)                                                                              |
+| 415    | `unsupported_media_type` | `POST` / `PUT` / `PATCH` without `Content-Type: application/json`                                                               |
+| 422    | `validation`             | The body fails the schema or a business rule; `details.issues` lists `{ path, message }`                                        |
+| 429    | `rate_limited`           | More than 120 requests a minute with one API key, or more than 5 imports / deletes of all data in 10 minutes; see `Retry-After` |
+| 500    | `internal_error`         | Anything unexpected — no details; the error is in the server log                                                                |
+| 503    | `auth_unavailable`       | Neon Auth is unreachable                                                                                                        |
 
 `path` is the dotted field path (`subtasks.0.title`); an empty path means the body itself (e.g.
 an unknown field). Fields the server owns — `id`, `userId`, `source`, timestamps such as
