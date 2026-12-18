@@ -3,7 +3,7 @@ import { and, count, eq, isNull } from "drizzle-orm";
 import type { BackupData } from "@/lib/domain/backup";
 import { NOTES_MAX } from "@/lib/types/api";
 import { localDayIn } from "@/lib/domain/occurrencePlan";
-import type { Task } from "@/lib/types";
+import { IsoDateTimeSchema, type Task } from "@/lib/types";
 import {
   appSettings,
   labels,
@@ -49,14 +49,15 @@ const MAX_PROBLEMS = 20;
 /** Rows one import may carry (#544): enough for years of tasks, small enough for 512 MB. */
 export const IMPORT_MAX = { tasks: 5_000, taskSeries: 500, labels: 200 } as const;
 
-const isDate = (value: string) => !Number.isNaN(Date.parse(value));
+/** The domain rule (#548); `parseBackup` has already normalised older forms. */
+const isDate = (value: string) => IsoDateTimeSchema.safeParse(value).success;
 
 /**
  * What `parseBackup` doesn't check but the server import needs (#460, #544):
  *
- * - **Dates:** the domain schemas only check that dates are strings (#314 tightens them),
- *   but the import turns them into `Date`s for Postgres and the user's local day — an
- *   unparsable one would end in a 500.
+ * - **Dates:** the import turns them into `Date`s for Postgres and the user's local day — an
+ *   unparsable one would end in a 500. `parseBackup` already rejects them (#548); this is the
+ *   same rule again for callers that pass `BackupData` directly.
  * - **Caps:** at most `IMPORT_MAX` rows per kind and notes up to `NOTES_MAX` characters, the
  *   limit of the API bodies.
  *

@@ -223,7 +223,7 @@ describe("PUT /api/v1/backup", () => {
     file.data.taskSeries = [makeSeries({ title: "Gym", startDate: "foo" })];
     file.data.tasks = [];
     expect(await issuesOf(await importFile(JSON.stringify(file)))).toEqual([
-      { path: "", message: 'Series "Gym" has an invalid startDate.' },
+      { path: "", message: 'Series #1 ("Gym") is invalid — startDate: Invalid ISO datetime' },
     ]);
   });
 
