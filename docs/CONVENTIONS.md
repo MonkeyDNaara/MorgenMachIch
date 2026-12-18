@@ -208,7 +208,7 @@ backup #460); the contract for callers is in `docs/API.md`.
 - **Body:** `readJson()` (JSON only, 1 MB) and a strict request schema from `lib/types/api.ts`
   (`.strict()`, unknown fields 422; stricter than the domain schema where the API takes outside
   input, e.g. ISO dates with an offset). `readText()` only for a route that parses the text itself
-  (the backup import, 20 MB).
+  (the backup import, 5 MB since #544).
 - **Responses:** `ok()`, `created()` (with `Location`), `noContent()` from `server/api/json.ts`;
   `Cache-Control: no-store` is set by `handle()`, the security headers globally in `next.config.ts`
   (#533) — not per route.

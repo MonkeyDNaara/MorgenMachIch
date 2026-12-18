@@ -156,6 +156,16 @@ describe("POST /api/v1/tasks", () => {
       "subtasks.0.title",
     );
   });
+  it("takes notes up to 10,000 characters, refuses longer ones on create and patch (#544)", async () => {
+    const task = await createTask({ title: "Essay", notes: "x".repeat(10_000) });
+    expect(task.notes).toHaveLength(10_000);
+    expect(await issuesOf(await post({ title: "x", notes: "x".repeat(10_001) }))).toEqual([
+      { path: "notes", message: "At most 10000 characters" },
+    ]);
+    expect((await issuesOf(await patch(task.id, { notes: "x".repeat(10_001) })))[0].path).toBe(
+      "notes",
+    );
+  });
 });
 
 describe("GET /api/v1/tasks", () => {
