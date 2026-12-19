@@ -36,9 +36,10 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   return (
     <>
       <MarkAppVisited />
-      <TitleCount />
       <OccurrenceSync />
       <QueryProvider>
+        {/* Reads the cached task list (#551), so it lives inside the provider. */}
+        <TitleCount />
         <ToastProvider>
           <OfflineBanner />
           <UpdateToast />
