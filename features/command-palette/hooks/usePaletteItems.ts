@@ -2,10 +2,13 @@
 
 import { useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { useLiveQuery } from "dexie-react-hooks";
+import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { CalendarPlus, Circle, CircleCheck, Inbox, Repeat } from "lucide-react";
 import { COMMANDS, type CommandContext } from "@/features/command-palette/lib/commands";
-import { createTask, getTasks, updateTask } from "@/lib/db/tasks";
+import { ApiRequestError, offlineError } from "@/lib/api/client";
+import { queryKeys } from "@/lib/api/queries";
+import { useTasks } from "@/hooks/useServerData";
+import { useCreateTask, usePatchTask } from "@/features/tasks/hooks/useTaskActions";
 import type { Label, Task } from "@/lib/types";
 import { formatDueDate } from "@/features/tasks/lib/formatDueDate";
 import { formatQuickAddDue } from "@/features/quick-add/lib/formatQuickAddDue";
@@ -31,11 +34,11 @@ const DONE_PENALTY = 20;
  * without a date lands in the backlog. Since #275 a recurrence ("Gym every
  * mon 7am") turns it into "Add series", created via useAddSeries.
  *
- * Tasks come from a live query, so completing one with Cmd/Ctrl+Enter
- * updates its row in place. Recurring occurrences are left out — a
+ * Tasks come from the cached task list (#551), so completing one with
+ * Cmd/Ctrl+Enter updates its row in place; adding and ticking off are
+ * instant like on the cards (useCreateTask, usePatchTask). Recurring occurrences are left out — a
  * series would list dozens of identical titles; they stay reachable via
- * Today and Tasks. The hook only runs while the palette is open (its body
- * is unmounted when closed), so the query costs nothing otherwise.
+ * Today and Tasks.
  */
 export function usePaletteItems(
   query: string,
@@ -47,9 +50,18 @@ export function usePaletteItems(
   const { openTaskDrawer } = useTaskDrawer();
   const { notify } = useToast();
   const addSeries = useAddSeries();
-  const tasks = useLiveQuery(getTasks, []);
+  const createTask = useCreateTask();
+  const { mutate: patch } = usePatchTask();
+  const client = useQueryClient();
+  const tasks = useTasks().data;
 
   return useMemo(() => {
+    const toggle = (task: Task) =>
+      patch({
+        id: task.id,
+        patch: { status: task.status === "done" ? "open" : "done" },
+        errorMessage: `Couldn't update “${task.title}”.`,
+      });
     const context: CommandContext = {
       navigate: (path) => router.push(path),
       openNewTask: () => openTaskDrawer(),
@@ -89,7 +101,13 @@ export function usePaletteItems(
         preferred: true,
         chips,
         run: () => {
-          addSeries(quickAdd).catch(() => notify(`Couldn't add “${title}” — try again`));
+          addSeries(quickAdd).catch((error: unknown) =>
+            notify(
+              error instanceof ApiRequestError && error.code === "network"
+                ? error.message
+                : `Couldn't add “${title}” — try again`,
+            ),
+          );
         },
       });
     } else if (title) {
@@ -105,17 +123,21 @@ export function usePaletteItems(
         preferred: tokens.length > 0,
         chips,
         run: async () => {
+          if (!onlineManager.isOnline()) {
+            notify(offlineError().message);
+            return;
+          }
           try {
             // Unknown #tags become labels first (#283).
             const { result: resolved, created } = await withNewLabels(quickAdd);
-            await createTask({
+            if (created.length > 0) void client.invalidateQueries({ queryKey: queryKeys.labels });
+            // Shown at once; if the server refuses, the hook's toast replaces this one.
+            createTask({
               title,
               priority: priority ?? "none",
               dueDate,
               allDay: dueDate ? allDay : false,
               labelIds: resolved.labelIds,
-              subtasks: [],
-              seriesId: null,
             });
             notify(`Added “${title}” ${where}${newLabelsNote(created)}`);
           } catch {
@@ -127,13 +149,30 @@ export function usePaletteItems(
 
     for (const task of tasks ?? []) {
       if (task.seriesId !== null || task.status === "skipped") continue;
-      items.push(taskItem(task, openTaskDrawer));
+      items.push(taskItem(task, openTaskDrawer, toggle));
     }
     return items;
-  }, [router, openTaskDrawer, notify, addSeries, tasks, query, quickAdd, labels, showLearn]);
+  }, [
+    router,
+    openTaskDrawer,
+    notify,
+    addSeries,
+    createTask,
+    patch,
+    client,
+    tasks,
+    query,
+    quickAdd,
+    labels,
+    showLearn,
+  ]);
 }
 
-function taskItem(task: Task, openTaskDrawer: (taskId?: string) => void): PaletteItem {
+function taskItem(
+  task: Task,
+  openTaskDrawer: (taskId?: string) => void,
+  toggle: (task: Task) => void,
+): PaletteItem {
   const done = task.status === "done";
   return {
     id: `task-${task.id}`,
@@ -149,12 +188,7 @@ function taskItem(task: Task, openTaskDrawer: (taskId?: string) => void): Palett
     alternate: {
       label: done ? `Marked “${task.title}” as not done` : `Marked “${task.title}” as done`,
       // Same toggle as the card's status circle.
-      run: () => {
-        void updateTask(task.id, {
-          status: done ? "open" : "done",
-          completedAt: done ? null : new Date().toISOString(),
-        });
-      },
+      run: () => toggle(task),
     },
   };
 }

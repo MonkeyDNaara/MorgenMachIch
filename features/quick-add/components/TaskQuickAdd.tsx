@@ -1,8 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import type { Label, Task } from "@/lib/types";
-import { createTask } from "@/lib/db/tasks";
+import { ApiRequestError, offlineError } from "@/lib/api/client";
+import { queryKeys } from "@/lib/api/queries";
+import { useCreateTask } from "@/features/tasks/hooks/useTaskActions";
 import { formatQuickAddDue } from "@/features/quick-add/lib/formatQuickAddDue";
 import type { QuickAddResult } from "@/features/quick-add/lib/parseQuickAdd";
 import QuickAddInput from "@/features/quick-add/components/QuickAddInput";
@@ -37,6 +40,11 @@ type TaskQuickAddProps = {
  * Text with a recurrence ("Gym every mon 7am", #275) creates a series
  * instead, confirmed by a toast with Undo (useAddSeries); the note rule is
  * the same, checked against the series' first occurrence.
+ *
+ * On the server since #551: a task shows at once (useCreateTask) and the
+ * field clears; if the server refuses, the task disappears again and a toast
+ * names it. New `#tags` and series wait for the server first. Offline,
+ * nothing is added and the field keeps the text with a note saying so.
  */
 export default function TaskQuickAdd({
   defaultDate,
@@ -46,6 +54,8 @@ export default function TaskQuickAdd({
 }: TaskQuickAddProps) {
   const [message, setMessage] = useState<{ kind: "error" | "info"; text: string } | null>(null);
   const addSeries = useAddSeries();
+  const createTask = useCreateTask();
+  const client = useQueryClient();
   const { notify } = useToast();
 
   const defaultIso = defaultDate
@@ -89,34 +99,43 @@ export default function TaskQuickAdd({
             : `Series added — first on ${when}, not shown here.`,
       });
     } catch (error) {
-      setMessage({ kind: "error", text: "Couldn't add this series — try again." });
-      throw error; // keeps the typed text in the field
+      fail(error, "Couldn't add this series — try again.");
     }
+  }
+
+  /** Shows why nothing was added and keeps the typed text in the field. */
+  function fail(error: unknown, text: string): never {
+    const offline = error instanceof ApiRequestError && error.code === "network";
+    setMessage({ kind: "error", text: offline ? error.message : text });
+    throw error;
   }
 
   async function handleSubmit(result: QuickAddResult) {
     setMessage(null);
+    if (!onlineManager.isOnline()) fail(offlineError(), "");
     if (result.recurrence) return handleSeries(result);
     const dueDate = result.dueDate ?? defaultIso;
-    let task: Task;
-    let created: Label[];
-    try {
-      // Unknown #tags become labels first (#283).
-      const resolved = await withNewLabels(result);
-      created = resolved.created;
-      task = await createTask({
-        title: result.title,
-        priority: result.priority ?? "none",
-        dueDate,
-        allDay: result.dueDate ? result.allDay : dueDate !== null,
-        labelIds: resolved.result.labelIds,
-        subtasks: [],
-        seriesId: null,
-      });
-    } catch (error) {
-      setMessage({ kind: "error", text: "Couldn't add this task — try again." });
-      throw error; // keeps the typed text in the field
+    let labelIds = result.labelIds;
+    let created: Label[] = [];
+    if (result.newLabels.length > 0) {
+      try {
+        // Unknown #tags become labels first (#283).
+        const resolved = await withNewLabels(result);
+        labelIds = resolved.result.labelIds;
+        created = resolved.created;
+        void client.invalidateQueries({ queryKey: queryKeys.labels });
+      } catch (error) {
+        fail(error, "Couldn't add this task — try again.");
+      }
     }
+    // Shown at once; a refused create takes it away again with a toast.
+    const task: Task = createTask({
+      title: result.title,
+      priority: result.priority ?? "none",
+      dueDate,
+      allDay: result.dueDate ? result.allDay : dueDate !== null,
+      labelIds,
+    });
     // Normal adds stay silent; a created label is worth a toast (typos!).
     if (created.length > 0) notify(`Added “${task.title}”${newLabelsNote(created)}`);
 

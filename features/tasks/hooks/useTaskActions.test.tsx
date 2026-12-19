@@ -2,13 +2,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { QueryClient } from "@tanstack/react-query";
+import { onlineManager, type QueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/lib/api/queries";
 import type { Task } from "@/lib/types";
 import { isBacklogTask, sortBacklogTasks } from "@/lib/domain/backlog";
 import { makeTask } from "@/lib/test/factories";
 import { apiWrapper, createFakeApi, type FakeApi } from "@/lib/test/fakeApi";
 import {
+  isTempTaskId,
+  swapInCreated,
+  useCreateTask,
   useDeleteTask,
   usePatchTask,
   useReorderBacklogTask,
@@ -120,5 +123,118 @@ describe("useReorderBacklogTask (#550)", () => {
     await expect(outcome).rejects.toBeTruthy();
     expect(await screen.findByText("Couldn't save the new order.")).toBeTruthy();
     expect(order()).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("useCreateTask (#551)", () => {
+  beforeEach(() => setup([makeTask({ id: "a", title: "Call mom" })]));
+
+  it("shows the task at once under a temporary id, then swaps in the server's task", async () => {
+    const gate = api.hold();
+    const { result } = renderHook(() => useCreateTask(), { wrapper: Wrapper });
+    let shown!: Task;
+    act(() => {
+      shown = result.current({ title: "Buy milk", priority: "high", dueDate: null });
+    });
+    expect(isTempTaskId(shown.id)).toBe(true);
+    await waitFor(() => expect(cached().map((t) => t.title)).toEqual(["Call mom", "Buy milk"]));
+    expect(cached()[1]).toMatchObject({ id: shown.id, priority: "high", status: "open" });
+    expect(api.writes()).toEqual(["POST /api/v1/tasks"]);
+    gate.release();
+    await waitFor(() => expect(isTempTaskId(cached()[1]?.id ?? "temp-")).toBe(false));
+    expect(cached()[1].id).toBe(api.tasks[1].id);
+  });
+
+  it("removes only the refused task and names it in a toast", async () => {
+    api.failNext("POST");
+    const gate = api.hold();
+    const { result } = renderHook(() => useCreateTask(), { wrapper: Wrapper });
+    act(() => {
+      result.current({ title: "Refused" });
+      result.current({ title: "Kept" });
+    });
+    await waitFor(() => expect(cached()).toHaveLength(3));
+    gate.release();
+    expect(await screen.findByText("Couldn't add “Refused”.")).toBeTruthy();
+    await waitFor(() => expect(cached().map((t) => t.title)).toEqual(["Call mom", "Kept"]));
+  });
+
+  it("adds nothing offline", async () => {
+    onlineManager.setOnline(false);
+    try {
+      const { result } = renderHook(() => useCreateTask(), { wrapper: Wrapper });
+      act(() => {
+        result.current({ title: "Buy milk" });
+      });
+      expect(await screen.findByText(/You're offline/)).toBeTruthy();
+      expect(cached()).toHaveLength(1);
+      expect(api.writes()).toEqual([]);
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  it("refuses changes to a task the server has not answered for yet", async () => {
+    const gate = api.hold();
+    const { result } = renderHook(() => ({ create: useCreateTask(), patch: usePatchTask() }), {
+      wrapper: Wrapper,
+    });
+    let shown!: Task;
+    act(() => {
+      shown = result.current.create({ title: "Buy milk" });
+    });
+    act(() => result.current.patch.mutate({ id: shown.id, patch: { status: "done" } }));
+    expect(await screen.findByText("Still saving this task — try again in a moment.")).toBeTruthy();
+    expect(api.writes()).toEqual(["POST /api/v1/tasks"]);
+    gate.release();
+    await waitFor(() => expect(isTempTaskId(cached()[1]?.id ?? "temp-")).toBe(false));
+    expect(cached()[1].status).toBe("open");
+  });
+});
+
+describe("swapInCreated (#551)", () => {
+  const real = makeTask({ id: "real", title: "Buy milk" });
+  const temp = { ...real, id: "temp-1" };
+  const other = makeTask({ id: "b" });
+
+  it("replaces the temporary task in place", () => {
+    expect(swapInCreated([temp, other], "temp-1", real)).toEqual([real, other]);
+  });
+
+  it("adds the task when a refetch dropped the temporary one", () => {
+    expect(swapInCreated([other], "temp-1", real)).toEqual([other, real]);
+  });
+
+  it("adds nothing when the refetch already brought the task", () => {
+    expect(swapInCreated([real, other], "temp-1", real)).toEqual([real, other]);
+  });
+
+  it("leaves a list that is not loaded alone", () => {
+    expect(swapInCreated(undefined, "temp-1", real)).toBeUndefined();
+  });
+});
+
+describe("temporary ids are refused by every instant action (#551)", () => {
+  beforeEach(() =>
+    setup([
+      makeTask({ id: "a", title: "Backlog A", dueDate: null, sortOrder: "a0" }),
+      makeTask({ id: "temp-x", title: "Pending", dueDate: null, sortOrder: "a1" }),
+    ]),
+  );
+
+  it("does not delete a task the server has not answered for yet", async () => {
+    const { result } = renderHook(() => useDeleteTask(), { wrapper: Wrapper });
+    act(() => result.current(cached()[1]));
+    expect(await screen.findByText("Still saving this task — try again in a moment.")).toBeTruthy();
+    expect(cached()).toHaveLength(2);
+    expect(api.writes()).toEqual([]);
+  });
+
+  it("does not reorder next to a task the server has not answered for yet", async () => {
+    const { result } = renderHook(() => useReorderBacklogTask(), { wrapper: Wrapper });
+    await act(async () => {
+      await expect(result.current("a", "temp-x", null)).rejects.toThrow("Still saving");
+    });
+    expect(api.writes()).toEqual([]);
   });
 });

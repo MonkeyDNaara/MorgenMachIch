@@ -4,12 +4,21 @@ import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { createQueryClient, queryKeys } from "@/lib/api/queries";
 import { ToastProvider } from "@/components/ui/ToastProvider";
 import { applyTaskPatch } from "@/lib/domain/applyTaskPatch";
-import type { Label, Task, TaskSeries } from "@/lib/types";
+import { LABEL_COLOR_HEXES } from "@/lib/constants/labelColors";
+import {
+  DEFAULT_APP_SETTINGS,
+  TaskSeriesSchema,
+  type AppSettings,
+  type Label,
+  type Task,
+  type TaskSeries,
+} from "@/lib/types";
 
 /**
  * Test-only stand-in for `/api/v1` (#550) — replaces the fake IndexedDB of the Dexie era for
  * component tests. Keeps tasks in memory, answers the task routes like the server (contract
- * `{ data }` / `{ error }`), records every call and can refuse the next write.
+ * `{ data }` / `{ error }`; since #551 also label ensure, series create / delete and the
+ * settings read), records every call and can refuse the next write.
  */
 
 type Call = { method: string; path: string; body: unknown };
@@ -19,6 +28,7 @@ export type FakeApi = {
   tasks: Task[];
   labels: Label[];
   series: TaskSeries[];
+  settings: AppSettings;
   calls: Call[];
   /** Calls other than GET, as "METHOD path". */
   writes: () => string[];
@@ -33,7 +43,7 @@ const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 export function createFakeApi(
-  seed: { tasks?: Task[]; labels?: Label[]; series?: TaskSeries[] } = {},
+  seed: { tasks?: Task[]; labels?: Label[]; series?: TaskSeries[]; settings?: AppSettings } = {},
 ) {
   const failures: { method: string; pathPart?: string; failure: Failure }[] = [];
   let gate: Promise<void> | null = null;
@@ -43,6 +53,7 @@ export function createFakeApi(
     tasks: [...(seed.tasks ?? [])],
     labels: [...(seed.labels ?? [])],
     series: [...(seed.series ?? [])],
+    settings: seed.settings ?? DEFAULT_APP_SETTINGS,
     calls: [],
     writes: () => api.calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`),
     failNext: (method, failure = {}, pathPart) =>
@@ -90,6 +101,51 @@ function answer(
   if (method === "GET" && path === "/api/v1/tasks") return json(200, { data: api.tasks });
   if (method === "GET" && path === "/api/v1/labels") return json(200, { data: api.labels });
   if (method === "GET" && path === "/api/v1/series") return json(200, { data: api.series });
+  if (method === "GET" && path === "/api/v1/settings") return json(200, { data: api.settings });
+  if (method === "POST" && path === "/api/v1/labels/ensure") {
+    const { names } = body as { names: string[] };
+    const created: Label[] = [];
+    const labels = names.map((name) => {
+      const found = api.labels.find((l) => l.name.toLowerCase() === name.toLowerCase());
+      if (found) return found;
+      const label: Label = {
+        id: crypto.randomUUID(),
+        name,
+        color: LABEL_COLOR_HEXES[0],
+        createdAt: new Date().toISOString(),
+      };
+      api.labels = [...api.labels, label];
+      created.push(label);
+      return label;
+    });
+    return json(200, { data: { labels, created } });
+  }
+  if (method === "POST" && path === "/api/v1/series") {
+    const now = new Date().toISOString();
+    const created: TaskSeries = TaskSeriesSchema.parse({
+      priority: "none",
+      labelIds: [],
+      subtaskTemplate: [],
+      allDay: false,
+      active: true,
+      ...(body as object),
+      id: crypto.randomUUID(),
+      createdAt: now,
+      updatedAt: now,
+    });
+    api.series = [...api.series, created];
+    return json(201, { data: created });
+  }
+  const seriesMatch = path.match(/^\/api\/v1\/series\/([^/?]+)\?occurrences=(\w+)$/);
+  if (method === "DELETE" && seriesMatch) {
+    const id = decodeURIComponent(seriesMatch[1]);
+    if (!api.series.some((s) => s.id === id)) {
+      return json(404, { error: { code: "not_found", message: "Series not found" } });
+    }
+    api.series = api.series.filter((s) => s.id !== id);
+    if (seriesMatch[2] === "all") api.tasks = api.tasks.filter((t) => t.seriesId !== id);
+    return new Response(null, { status: 204 });
+  }
   if (method === "POST" && path === "/api/v1/tasks") {
     const input = body as Partial<Task> & { title: string };
     const now = new Date().toISOString();
@@ -150,6 +206,7 @@ export function apiWrapper(api: FakeApi): {
   client.setQueryData(queryKeys.tasks, api.tasks);
   client.setQueryData(queryKeys.labels, api.labels);
   client.setQueryData(queryKeys.series, api.series);
+  client.setQueryData(queryKeys.settings, api.settings);
   function Wrapper({ children }: { children: ReactNode }) {
     return (
       <QueryClientProvider client={client}>

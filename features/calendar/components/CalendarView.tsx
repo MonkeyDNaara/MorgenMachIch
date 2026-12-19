@@ -2,7 +2,6 @@
 
 import { useId, useState, useSyncExternalStore } from "react";
 import { DndContext, DragOverlay, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
-import { useLiveQuery } from "dexie-react-hooks";
 import {
   CalendarDays,
   ChevronLeft,
@@ -12,9 +11,8 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import type { Task } from "@/lib/types";
-import { getTasks } from "@/lib/db/tasks";
-import { listTaskSeries } from "@/lib/db/taskSeries";
-import { getLabels } from "@/lib/db/labels";
+import { useLabels, useSeries, useTasks } from "@/hooks/useServerData";
+import LoadError from "@/components/ui/LoadError";
 import { getMonthGrid } from "@/lib/date/monthGrid";
 import { groupTasksByDate, dateKey } from "@/lib/domain/groupTasksByDate";
 import { isSameLocalDay } from "@/features/tasks/lib/isDueToday";
@@ -85,9 +83,11 @@ function scopeToSelectedDay(day: Date) {
  * The week-view toggle is a separate stretch issue (#145).
  */
 export default function CalendarView() {
-  const tasks = useLiveQuery(() => getTasks(), []);
-  const series = useLiveQuery(() => listTaskSeries(), []);
-  const labels = useLiveQuery(() => getLabels(), []);
+  const tasksQuery = useTasks();
+  const seriesQuery = useSeries();
+  const tasks = tasksQuery.data;
+  const series = seriesQuery.data;
+  const labels = useLabels().data;
   const [activeLabelIds, setActiveLabelIds] = useState<string[]>([]);
   const [priority, setPriority] = useState<PriorityFilter>("all");
   const today = new Date();
@@ -241,6 +241,11 @@ export default function CalendarView() {
   }
 
   if (tasks === undefined || series === undefined) {
+    // Server lists (#551): a failed first load says why; later failures keep the last data.
+    const failed = tasks === undefined ? tasksQuery : seriesQuery;
+    if (failed.error) {
+      return <LoadError message={failed.error.message} onRetry={failed.refetch} />;
+    }
     return <p className="p-8 text-center text-faint">Loading…</p>;
   }
 

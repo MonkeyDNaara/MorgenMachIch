@@ -1,13 +1,16 @@
 "use client";
 
 import { useCallback } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import type { Task } from "@/lib/types";
 import { queryKeys } from "@/lib/api/queries";
 import {
+  createTask,
   deleteTask,
   patchTask,
   reorderTask,
   restoreTask,
+  type TaskCreateInput,
   type TaskPatchInput,
 } from "@/lib/api/tasks";
 import { isBacklogTask, planBacklogReorder } from "@/lib/domain/backlog";
@@ -17,9 +20,92 @@ import { useToast } from "@/components/ui/ToastProvider";
 
 /**
  * The instant task actions (#550, decision 5 of #314): tick off, skip, snooze, plan, move to a
- * day, reorder and delete show their result at once and are undone, with a toast, if the
- * server refuses. Drawer saves are not here — they wait for the server.
+ * day, reorder, delete and quick add (#551) show their result at once and are undone, with a
+ * toast, if the server refuses. Drawer saves are not here — they wait for the server.
  */
+
+const TEMP_ID_PREFIX = "temp-";
+
+/** A quick-added task the server has not answered for yet (#551): it has no real id. */
+export const isTempTaskId = (id: string): boolean => id.startsWith(TEMP_ID_PREFIX);
+
+const STILL_SAVING = "Still saving this task — try again in a moment.";
+
+/** Refuses a change of a task that only exists on screen so far. */
+const refuseTemp = (...ids: (string | null)[]): string | null =>
+  ids.some((id) => id !== null && isTempTaskId(id)) ? STILL_SAVING : null;
+
+/**
+ * The task a create shows until the server answers: the API's defaults, a temporary id and
+ * the browser's clock. The server's task replaces it (#314 decision 5).
+ */
+export function optimisticTask(tempId: string, body: TaskCreateInput, now = new Date()): Task {
+  const stamp = now.toISOString();
+  return {
+    id: tempId,
+    title: body.title,
+    ...(body.notes ? { notes: body.notes } : {}),
+    status: "open",
+    priority: body.priority ?? "none",
+    dueDate: body.dueDate ?? null,
+    allDay: body.allDay ?? false,
+    labelIds: body.labelIds ?? [],
+    subtasks: (body.subtasks ?? []).map((subtask, index) => ({
+      id: `${tempId}-${index}`,
+      title: subtask.title,
+      done: subtask.done ?? false,
+    })),
+    seriesId: null,
+    completedAt: null,
+    sortOrder: null,
+    createdAt: stamp,
+    updatedAt: stamp,
+  };
+}
+
+type CreateVariables = { tempId: string; body: TaskCreateInput };
+
+/**
+ * The list with the server's `task` in place of the temporary one. A refetch may have
+ * replaced the list in the meantime (the temp task is gone, the real one not there yet):
+ * then the task is added, unless the refetch already brought it.
+ */
+export function swapInCreated(
+  tasks: Task[] | undefined,
+  tempId: string,
+  task: Task,
+): Task[] | undefined {
+  if (tasks === undefined) return tasks;
+  if (tasks.some((t) => t.id === tempId)) return tasks.map((t) => (t.id === tempId ? task : t));
+  return tasks.some((t) => t.id === task.id) ? tasks : [...tasks, task];
+}
+
+/**
+ * Quick add (#551): the task shows at once under a temporary id, which the server's task
+ * replaces when it answers; a refused create removes just that task again, with a toast.
+ * Returns the task as shown, so the caller can tell where it went. Offline the hook's toast
+ * says why nothing was added — callers that keep typed text check `onlineManager` first.
+ */
+export function useCreateTask(): (body: TaskCreateInput) => Task {
+  const client = useQueryClient();
+  const { mutate } = useOptimisticMutation<CreateVariables, Task, Task[]>({
+    mutationFn: ({ body }) => createTask(body),
+    queryKey: queryKeys.tasks,
+    apply: (tasks, { tempId, body }) => [...tasks, optimisticTask(tempId, body)],
+    rollback: (tasks, { tempId }) => tasks.filter((task) => task.id !== tempId),
+    errorMessage: ({ body }) => `Couldn't add “${body.title}”.`,
+    onSuccess: (task, { tempId }) =>
+      client.setQueryData<Task[]>(queryKeys.tasks, (tasks) => swapInCreated(tasks, tempId, task)),
+  });
+  return useCallback(
+    (body: TaskCreateInput) => {
+      const tempId = `${TEMP_ID_PREFIX}${crypto.randomUUID()}`;
+      mutate({ tempId, body });
+      return optimisticTask(tempId, body);
+    },
+    [mutate],
+  );
+}
 
 export type TaskPatchVariables = {
   id: string;
@@ -35,6 +121,7 @@ export function usePatchTask() {
     queryKey: queryKeys.tasks,
     apply: (tasks, { id, patch }) =>
       tasks.map((task) => (task.id === id ? applyTaskPatch(task, patch) : task)),
+    refuse: ({ id }) => refuseTemp(id),
     errorMessage: (variables) => variables.errorMessage,
   });
 }
@@ -55,6 +142,7 @@ export function useDeleteTask(): (task: Task) => void {
     mutationFn: (task) => deleteTask(task.id),
     queryKey: queryKeys.tasks,
     apply: (tasks, task) => tasks.filter((t) => t.id !== task.id),
+    refuse: (task) => refuseTemp(task.id),
     errorMessage: (task) => `Couldn't delete “${task.title}”.`,
     onSuccess: (_data, task) =>
       notify(`Deleted “${task.title}”`, {
@@ -87,6 +175,7 @@ export function useReorderBacklogTask() {
         keys.has(task.id) ? { ...task, sortOrder: keys.get(task.id) ?? task.sortOrder } : task,
       );
     },
+    refuse: ({ id, prevId, nextId }) => refuseTemp(id, prevId, nextId),
     errorMessage: "Couldn't save the new order.",
   });
   return useCallback(

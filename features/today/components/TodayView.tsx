@@ -8,9 +8,8 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
-import { useLiveQuery } from "dexie-react-hooks";
 import type { Task } from "@/lib/types";
-import { getTasks } from "@/lib/db/tasks";
+import { useTasks } from "@/hooks/useServerData";
 import { dayProgress } from "@/features/today/lib/dayProgress";
 import { isTodayOrOverdue, isSameLocalDay } from "@/features/tasks/lib/isDueToday";
 import TaskList from "@/features/tasks/components/list/TaskList";
@@ -63,7 +62,8 @@ function scopeToTodayOrOverdue(tasks: Task[]): Task[] {
  */
 export default function TodayView() {
   const [selectedDay, setSelectedDay] = useState<Date | null>(null);
-  const tasks = useLiveQuery(() => getTasks(), []);
+  // The list itself (TaskList) shows loading and load errors; this is for the header and drags.
+  const tasks = useTasks().data;
   const now = new Date();
   const dndId = useId();
   const sensors = useAppSensors({ coordinateGetter: dayKeyboardCoordinates });
