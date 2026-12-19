@@ -4,6 +4,9 @@ import { onlineManager, useMutation, useQueryClient, type QueryKey } from "@tans
 import { ApiRequestError, offlineError } from "@/lib/api/client";
 import { useToast } from "@/components/ui/ToastProvider";
 
+/** Error code of a change refused before it was sent (`refuse`). */
+const REFUSED = "refused";
+
 type Options<TVariables, TData, TCache> = {
   /** The server call. */
   mutationFn: (variables: TVariables) => Promise<TData>;
@@ -11,6 +14,13 @@ type Options<TVariables, TData, TCache> = {
   queryKey: QueryKey;
   /** The instant result; leave out for a pessimistic change (it only refetches afterwards). */
   apply?: (current: TCache, variables: TVariables) => TCache;
+  /**
+   * Undoes `apply` for this change alone when the server refuses (e.g. removes one created
+   * task); without it the list is put back as it was before the change.
+   */
+  rollback?: (current: TCache, variables: TVariables) => TCache;
+  /** A reason to refuse the change before anything happens (shown as the toast), or null. */
+  refuse?: (variables: TVariables) => string | null;
   /** Further lists to refetch afterwards (e.g. tasks after a series change). */
   invalidate?: QueryKey[];
   /** Toast text when the server refuses the change; the API's message is used when absent. */
@@ -29,6 +39,8 @@ export function useOptimisticMutation<TVariables, TData = unknown, TCache = unkn
   mutationFn,
   queryKey,
   apply,
+  rollback,
+  refuse,
   invalidate = [],
   errorMessage,
   onSuccess,
@@ -41,6 +53,8 @@ export function useOptimisticMutation<TVariables, TData = unknown, TCache = unkn
     mutationFn,
     onMutate: async (variables: TVariables) => {
       if (!onlineManager.isOnline()) throw offlineError();
+      const reason = refuse?.(variables);
+      if (reason) throw new ApiRequestError(0, REFUSED, reason);
       if (!apply) return { previous: undefined, applied: false };
       await client.cancelQueries({ queryKey });
       const previous = client.getQueryData<TCache>(queryKey);
@@ -48,10 +62,19 @@ export function useOptimisticMutation<TVariables, TData = unknown, TCache = unkn
       return { previous, applied: previous !== undefined };
     },
     onError: (error, variables, context) => {
-      if (context?.applied) client.setQueryData(queryKey, context.previous);
-      const offline = error instanceof ApiRequestError && error.code === "network";
+      if (context?.applied) {
+        if (rollback) {
+          client.setQueryData<TCache>(queryKey, (current) =>
+            current === undefined ? current : rollback(current, variables),
+          );
+        } else {
+          client.setQueryData(queryKey, context.previous);
+        }
+      }
+      const own =
+        error instanceof ApiRequestError && (error.code === "network" || error.code === REFUSED);
       const custom = typeof errorMessage === "function" ? errorMessage(variables) : errorMessage;
-      notify(offline || !custom ? error.message : custom);
+      notify(own || !custom ? error.message : custom);
     },
     onSuccess: (data, variables) => onSuccess?.(data, variables),
     onSettled: () => {

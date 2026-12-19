@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTask, deleteTask, patchTask, reorderTask, restoreTask } from "@/lib/api/tasks";
 import { ensureLabels } from "@/lib/api/labels";
-import { createSeries } from "@/lib/api/series";
+import { createSeries, deleteSeries } from "@/lib/api/series";
 import { LABEL_COLOR_HEXES } from "@/lib/constants/labelColors";
 import type { Task, TaskSeries } from "@/lib/types";
 
@@ -115,5 +115,14 @@ describe("label and series writes (#550)", () => {
     const { recurrence, startDate, title } = series;
     await expect(createSeries({ title, recurrence, startDate })).resolves.toEqual(series);
     expect(last()).toMatchObject({ path: "/api/v1/series", method: "POST" });
+  });
+
+  it("deletes a series with the chosen occurrences (#551)", async () => {
+    const last = stubFetch(204);
+    await expect(deleteSeries("s/1", "all")).resolves.toBeUndefined();
+    expect(last()).toMatchObject({
+      path: "/api/v1/series/s%2F1?occurrences=all",
+      method: "DELETE",
+    });
   });
 });
