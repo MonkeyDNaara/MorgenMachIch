@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { Check, Minus, Repeat, SkipForward } from "lucide-react";
 import type { Label, Task } from "@/lib/types";
-import { updateTask } from "@/lib/db/tasks";
+import { usePatchTask } from "@/features/tasks/hooks/useTaskActions";
 import { isOverdue } from "@/features/tasks/lib/formatDueDate";
 import { dueMeta } from "@/features/tasks/lib/dueMeta";
 import { formatTaskAge } from "@/lib/domain/backlog";
@@ -83,6 +83,7 @@ export default function TaskCard({
   dragHandle,
 }: TaskCardProps) {
   const { openTaskDrawer } = useTaskDrawer();
+  const { mutate: patch } = usePatchTask();
   const done = task.status === "done";
   const skipped = task.status === "skipped";
   const overdue =
@@ -104,15 +105,22 @@ export default function TaskCard({
   const overflowCount = taskLabels.length - visibleLabels.length;
   const hasActions = canSkip || canPlan || canSnooze;
 
-  async function handleToggle() {
-    await updateTask(task.id, {
-      status: done ? "open" : "done",
-      completedAt: done ? null : new Date().toISOString(),
+  // Instant (#550): the card changes at once and goes back, with a toast, if the server
+  // refuses. `completedAt` is the server's.
+  function handleToggle() {
+    patch({
+      id: task.id,
+      patch: { status: done ? "open" : "done" },
+      errorMessage: `Couldn't update “${task.title}”.`,
     });
   }
 
-  async function handleSkip() {
-    await updateTask(task.id, { status: "skipped" });
+  function handleSkip() {
+    patch({
+      id: task.id,
+      patch: { status: "skipped" },
+      errorMessage: `Couldn't skip “${task.title}”.`,
+    });
   }
 
   // Priority lives on the checkbox ring (#232) instead of a dot before the

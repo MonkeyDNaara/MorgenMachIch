@@ -1,12 +1,14 @@
 import type { Label } from "@/lib/types";
-import { ensureLabels } from "@/lib/db/labels";
+import { ensureLabels } from "@/lib/api/labels";
 import type { QuickAddResult } from "@/features/quick-add/lib/parseQuickAdd";
 
 /**
  * Creates the labels a quick-add parse asked for (#283) and returns the
  * result with their ids added to `labelIds`, plus the newly created ones
  * (for the toast). Run before saving the task or series: if that save then
- * fails, the labels stay — harmless, a retry simply matches them.
+ * fails, the labels stay — harmless, a retry simply matches them. On the
+ * server since #550 (`POST /api/v1/labels/ensure`); the caller refetches the
+ * label list.
  */
 export async function withNewLabels(
   result: QuickAddResult,

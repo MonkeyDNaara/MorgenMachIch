@@ -1,0 +1,94 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { onlineManager, type QueryClient } from "@tanstack/react-query";
+import TaskDrawerPanel from "@/features/tasks/components/drawer/TaskDrawerPanel";
+import { queryKeys } from "@/lib/api/queries";
+import type { Task } from "@/lib/types";
+import { makeTask } from "@/lib/test/factories";
+import { apiWrapper, createFakeApi, type FakeApi } from "@/lib/test/fakeApi";
+
+let api: FakeApi;
+let client: QueryClient;
+let onClose: ReturnType<typeof vi.fn<() => void>>;
+let onDelete: ReturnType<typeof vi.fn<(task: Task) => void>>;
+const cached = () => client.getQueryData<Task[]>(queryKeys.tasks) ?? [];
+
+beforeEach(() => {
+  api = createFakeApi({ tasks: [makeTask({ id: "a", title: "Call mom" })] });
+  vi.stubGlobal("fetch", api.fetch);
+  onClose = vi.fn<() => void>();
+  onDelete = vi.fn<(task: Task) => void>();
+  onlineManager.setOnline(true);
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  onlineManager.setOnline(true);
+});
+
+/** Renders the edit form with its own wrapper and keeps the query client for assertions. */
+function setup(id = "a") {
+  const wrapper = apiWrapper(api);
+  client = wrapper.client;
+  render(<TaskDrawerPanel taskId={id} onClose={onClose} onDelete={onDelete} />, {
+    wrapper: wrapper.Wrapper,
+  });
+}
+
+async function rename(to: string) {
+  const title = await screen.findByDisplayValue("Call mom");
+  await userEvent.clear(title);
+  await userEvent.type(title, to);
+}
+
+describe("TaskDrawerPanel on the API (#550)", () => {
+  it("saves with a pending state, then closes and shows the saved task in the list", async () => {
+    setup();
+    await rename("Call dad");
+    const gate = api.hold();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByRole("button", { name: "Saving…" })).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+    gate.release();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(api.calls.find((c) => c.method === "PATCH")?.body).toMatchObject({ title: "Call dad" });
+    expect(cached()[0].title).toBe("Call dad");
+  });
+
+  it("keeps the drawer open with the reason when the server refuses", async () => {
+    setup();
+    await rename("Call dad");
+    api.failNext("PATCH", { status: 422, code: "validation", message: "Invalid task" });
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Couldn't save this task");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
+    expect(screen.getByDisplayValue("Call dad")).toBeTruthy();
+  });
+
+  it("says it is offline and sends nothing", async () => {
+    setup();
+    await rename("Call dad");
+    onlineManager.setOnline(false);
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("You're offline");
+    expect(api.writes()).toEqual([]);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("deletes with one click: hands the task to the drawer and closes", async () => {
+    setup();
+    await screen.findByDisplayValue("Call mom");
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(onDelete).toHaveBeenCalledWith(expect.objectContaining({ id: "a", title: "Call mom" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Really delete?")).toBeNull();
+  });
+
+  it("says so when the task isn't there", async () => {
+    setup("gone");
+    expect(await screen.findByText(/couldn't be found/)).toBeTruthy();
+  });
+});

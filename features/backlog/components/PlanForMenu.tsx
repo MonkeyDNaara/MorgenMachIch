@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CalendarPlus } from "lucide-react";
 import type { Task } from "@/lib/types";
-import { updateTask } from "@/lib/db/tasks";
+import { usePatchTask } from "@/features/tasks/hooks/useTaskActions";
 import { planDateOptions, planDueDateIso, toLocalDateKey } from "@/lib/date/planDateOptions";
 import { APP_LOCALE } from "@/lib/constants/locale";
 import DateField from "@/components/ui/date-field/DateField";
@@ -27,6 +27,7 @@ type PlanForMenuProps = {
  */
 export default function PlanForMenu({ task }: PlanForMenuProps) {
   const [open, setOpen] = useState(false);
+  const { mutate: patch } = usePatchTask();
   const [picking, setPicking] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -54,9 +55,14 @@ export default function PlanForMenu({ task }: PlanForMenuProps) {
     setPicking(false);
   }
 
-  async function plan(dateKey: string) {
+  // Instant (#550): the card leaves the Backlog at once and comes back if the server refuses.
+  function plan(dateKey: string) {
     close();
-    await updateTask(task.id, { dueDate: planDueDateIso(dateKey), allDay: true });
+    patch({
+      id: task.id,
+      patch: { dueDate: planDueDateIso(dateKey), allDay: true },
+      errorMessage: `Couldn't plan “${task.title}”.`,
+    });
   }
 
   const options = open ? planDateOptions() : [];
