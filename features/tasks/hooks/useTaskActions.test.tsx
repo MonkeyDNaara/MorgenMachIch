@@ -10,6 +10,7 @@ import { makeTask } from "@/lib/test/factories";
 import { apiWrapper, createFakeApi, type FakeApi } from "@/lib/test/fakeApi";
 import {
   isTempTaskId,
+  swapInCreated,
   useCreateTask,
   useDeleteTask,
   usePatchTask,
@@ -188,5 +189,52 @@ describe("useCreateTask (#551)", () => {
     gate.release();
     await waitFor(() => expect(isTempTaskId(cached()[1]?.id ?? "temp-")).toBe(false));
     expect(cached()[1].status).toBe("open");
+  });
+});
+
+describe("swapInCreated (#551)", () => {
+  const real = makeTask({ id: "real", title: "Buy milk" });
+  const temp = { ...real, id: "temp-1" };
+  const other = makeTask({ id: "b" });
+
+  it("replaces the temporary task in place", () => {
+    expect(swapInCreated([temp, other], "temp-1", real)).toEqual([real, other]);
+  });
+
+  it("adds the task when a refetch dropped the temporary one", () => {
+    expect(swapInCreated([other], "temp-1", real)).toEqual([other, real]);
+  });
+
+  it("adds nothing when the refetch already brought the task", () => {
+    expect(swapInCreated([real, other], "temp-1", real)).toEqual([real, other]);
+  });
+
+  it("leaves a list that is not loaded alone", () => {
+    expect(swapInCreated(undefined, "temp-1", real)).toBeUndefined();
+  });
+});
+
+describe("temporary ids are refused by every instant action (#551)", () => {
+  beforeEach(() =>
+    setup([
+      makeTask({ id: "a", title: "Backlog A", dueDate: null, sortOrder: "a0" }),
+      makeTask({ id: "temp-x", title: "Pending", dueDate: null, sortOrder: "a1" }),
+    ]),
+  );
+
+  it("does not delete a task the server has not answered for yet", async () => {
+    const { result } = renderHook(() => useDeleteTask(), { wrapper: Wrapper });
+    act(() => result.current(cached()[1]));
+    expect(await screen.findByText("Still saving this task — try again in a moment.")).toBeTruthy();
+    expect(cached()).toHaveLength(2);
+    expect(api.writes()).toEqual([]);
+  });
+
+  it("does not reorder next to a task the server has not answered for yet", async () => {
+    const { result } = renderHook(() => useReorderBacklogTask(), { wrapper: Wrapper });
+    await act(async () => {
+      await expect(result.current("a", "temp-x", null)).rejects.toThrow("Still saving");
+    });
+    expect(api.writes()).toEqual([]);
   });
 });

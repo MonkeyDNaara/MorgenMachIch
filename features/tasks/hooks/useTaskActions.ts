@@ -66,6 +66,21 @@ export function optimisticTask(tempId: string, body: TaskCreateInput, now = new 
 type CreateVariables = { tempId: string; body: TaskCreateInput };
 
 /**
+ * The list with the server's `task` in place of the temporary one. A refetch may have
+ * replaced the list in the meantime (the temp task is gone, the real one not there yet):
+ * then the task is added, unless the refetch already brought it.
+ */
+export function swapInCreated(
+  tasks: Task[] | undefined,
+  tempId: string,
+  task: Task,
+): Task[] | undefined {
+  if (tasks === undefined) return tasks;
+  if (tasks.some((t) => t.id === tempId)) return tasks.map((t) => (t.id === tempId ? task : t));
+  return tasks.some((t) => t.id === task.id) ? tasks : [...tasks, task];
+}
+
+/**
  * Quick add (#551): the task shows at once under a temporary id, which the server's task
  * replaces when it answers; a refused create removes just that task again, with a toast.
  * Returns the task as shown, so the caller can tell where it went. Offline the hook's toast
@@ -80,9 +95,7 @@ export function useCreateTask(): (body: TaskCreateInput) => Task {
     rollback: (tasks, { tempId }) => tasks.filter((task) => task.id !== tempId),
     errorMessage: ({ body }) => `Couldn't add “${body.title}”.`,
     onSuccess: (task, { tempId }) =>
-      client.setQueryData<Task[]>(queryKeys.tasks, (tasks) =>
-        tasks?.map((t) => (t.id === tempId ? task : t)),
-      ),
+      client.setQueryData<Task[]>(queryKeys.tasks, (tasks) => swapInCreated(tasks, tempId, task)),
   });
   return useCallback(
     (body: TaskCreateInput) => {
