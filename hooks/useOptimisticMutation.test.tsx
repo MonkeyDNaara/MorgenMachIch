@@ -103,4 +103,39 @@ describe("useOptimisticMutation (#549)", () => {
     await waitFor(() => expect(mutationFn).toHaveBeenCalledTimes(2));
     expect(cached()).toEqual([{ id: "a", done: false }]);
   });
+
+  it("refetches once, after the last of two overlapping changes (#550)", async () => {
+    const spy = vi.spyOn(client, "invalidateQueries");
+    let finishFirst!: () => void;
+    const mutationFn = vi
+      .fn<(id: string) => Promise<unknown>>()
+      .mockImplementationOnce(() => new Promise((resolve) => (finishFirst = () => resolve(1))))
+      .mockImplementationOnce(async () => 2);
+    const { result } = renderHook(() => useToggle(mutationFn), { wrapper });
+    act(() => result.current.mutate("a"));
+    await waitFor(() => expect(mutationFn).toHaveBeenCalledTimes(1));
+    act(() => result.current.mutate("a"));
+    await waitFor(() => expect(mutationFn).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(client.isMutating({ mutationKey: KEY })).toBe(1));
+    expect(spy).not.toHaveBeenCalled();
+    act(() => finishFirst());
+    await waitFor(() => expect(client.isMutating({ mutationKey: KEY })).toBe(0));
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes the toast text from the variables", async () => {
+    const { result } = renderHook(
+      () =>
+        useOptimisticMutation<string>({
+          mutationFn: async () => {
+            throw new ApiRequestError(500, "internal", "Server broke");
+          },
+          queryKey: KEY,
+          errorMessage: (id) => `Couldn't change ${id}.`,
+        }),
+      { wrapper },
+    );
+    act(() => result.current.mutate("a"));
+    expect(await screen.findByText("Couldn't change a.")).toBeTruthy();
+  });
 });

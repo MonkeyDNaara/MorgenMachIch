@@ -2,16 +2,18 @@
 
 import { useEffect, useId, useState } from "react";
 import Link from "next/link";
-import { useLiveQuery } from "dexie-react-hooks";
+import { onlineManager, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { X } from "lucide-react";
-import { createTask, deleteTask, getTask, updateTask } from "@/lib/db/tasks";
-import { createTaskSeriesWithOccurrences } from "@/lib/db/taskSeries";
-import { getLabels } from "@/lib/db/labels";
+import { ApiRequestError, offlineError } from "@/lib/api/client";
+import { listTasks, queryKeys } from "@/lib/api/queries";
+import { createTask, patchTask } from "@/lib/api/tasks";
+import { createSeries } from "@/lib/api/series";
+import { useLabels } from "@/hooks/useServerData";
 import { buildDueDateIso, splitDueDateIso } from "@/features/tasks/lib/dueDate";
 import { computeMonthlyDefaults } from "@/lib/domain/recurrence";
 import { FIELD_FOCUS } from "@/lib/styles/fieldFocus";
 import { FIELD_LABEL } from "@/lib/styles/fieldLabel";
-import type { Label, Priority, RecurrenceRule, Subtask } from "@/lib/types";
+import type { Label, Priority, RecurrenceRule, Subtask, Task } from "@/lib/types";
 import type { QuickAddResult } from "@/features/quick-add/lib/parseQuickAdd";
 import LabelChip from "@/features/labels/components/LabelChip";
 import SubtaskEditor from "@/features/tasks/components/drawer/SubtaskEditor";
@@ -28,9 +30,18 @@ type TaskDrawerPanelProps = {
   /** null = create mode. Otherwise the id of the task being edited. */
   taskId: string | null;
   onClose: () => void;
+  /** Deletes the task with an Undo toast (#550) — owned by the drawer, which outlives this form. */
+  onDelete: (task: Task) => void;
 };
 
-type LoadState = "loading" | "ready" | "not-found";
+type LoadState = "loading" | "ready" | "not-found" | "failed";
+
+const SAVE_FAILED = "Couldn't save this task — check the fields and try again.";
+
+/** The message for a failed save: offline / no connection as such, anything else generic. */
+function saveErrorOf(error: unknown): string {
+  return error instanceof ApiRequestError && error.code === "network" ? error.message : SAVE_FAILED;
+}
 
 /**
  * The actual form, split out from TaskDrawer so it only exists while the
@@ -38,8 +49,13 @@ type LoadState = "loading" | "ready" | "not-found";
  * close. That gives every open a clean slate for free, with no effect
  * needed to reset fields between opens (only to load an existing task in
  * edit mode, which is a legitimate use of an effect).
+ *
+ * On the API since #550: the task comes from the loaded task list (fetched
+ * if it isn't there yet); saving waits for the server, with "Saving…" and
+ * the error kept in the drawer; Delete closes the drawer at once and the
+ * toast offers Undo.
  */
-export default function TaskDrawerPanel({ taskId, onClose }: TaskDrawerPanelProps) {
+export default function TaskDrawerPanel({ taskId, onClose, onDelete }: TaskDrawerPanelProps) {
   const isEditing = taskId !== null;
 
   const [title, setTitle] = useState("");
@@ -59,52 +75,66 @@ export default function TaskDrawerPanel({ taskId, onClose }: TaskDrawerPanelProp
     daysOfWeek: [],
   });
   const [saving, setSaving] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loadState, setLoadState] = useState<LoadState>(isEditing ? "loading" : "ready");
+  const [loaded, setLoaded] = useState<Task | null>(null);
   const titleId = useId();
+  const client = useQueryClient();
 
-  // Auto-revert the "really delete?" confirm state after a few seconds,
-  // so coming back to a task later never finds it primed to delete on
-  // the very next click.
-  useEffect(() => {
-    if (!confirmingDelete) return;
-    const timer = setTimeout(() => setConfirmingDelete(false), 3000);
-    return () => clearTimeout(timer);
-  }, [confirmingDelete]);
-
-  // Load the existing task once, in edit mode only. Create mode has
-  // nothing to fetch, so it starts (and stays) "ready".
+  // Load the existing task once, in edit mode only — from the cached task
+  // list, fetched first if it isn't there yet. Create mode has nothing to
+  // fetch, so it starts (and stays) "ready".
   useEffect(() => {
     if (!isEditing) return;
 
     let cancelled = false;
-    getTask(taskId).then((task) => {
-      if (cancelled) return;
-      if (!task) {
-        setLoadState("not-found");
-        return;
-      }
-      setTitle(task.title);
-      setPriority(task.priority);
-      setNotes(task.notes ?? "");
-      setLabelIds(task.labelIds);
-      setSubtasks(task.subtasks);
-      setSeriesId(task.seriesId);
-      const { date, time } = splitDueDateIso(task.dueDate);
-      setDueDate(date);
-      setDueTime(time);
-      setAllDay(task.allDay);
-      setLoadState("ready");
-    });
+    const find = (tasks: Task[]) => tasks.find((candidate) => candidate.id === taskId);
+    // Not in the cached list (made on another device since)? Ask the server once.
+    const lookUp = client
+      .ensureQueryData({ queryKey: queryKeys.tasks, queryFn: () => listTasks() })
+      .then((tasks) =>
+        find(tasks)
+          ? tasks
+          : client.fetchQuery({
+              queryKey: queryKeys.tasks,
+              staleTime: 0,
+              queryFn: () => listTasks(),
+            }),
+      );
+    lookUp.then(
+      (tasks) => {
+        if (cancelled) return;
+        const task = find(tasks);
+        if (!task) {
+          setLoadState("not-found");
+          return;
+        }
+        setLoaded(task);
+        setTitle(task.title);
+        setPriority(task.priority);
+        setNotes(task.notes ?? "");
+        setLabelIds(task.labelIds);
+        setSubtasks(task.subtasks);
+        setSeriesId(task.seriesId);
+        const { date, time } = splitDueDateIso(task.dueDate);
+        setDueDate(date);
+        setDueTime(time);
+        setAllDay(task.allDay);
+        setLoadState("ready");
+      },
+      (loadError: unknown) => {
+        if (cancelled) return;
+        setError(loadError instanceof Error ? loadError.message : SAVE_FAILED);
+        setLoadState("failed");
+      },
+    );
 
     return () => {
       cancelled = true;
     };
-  }, [isEditing, taskId]);
+  }, [client, isEditing, taskId]);
 
-  const labels = useLiveQuery(() => getLabels(), []);
+  const labels = useLabels().data;
   const { notify } = useToast();
 
   // Apply on the create-mode title field (#206): copy what quick-add
@@ -134,6 +164,7 @@ export default function TaskDrawerPanel({ taskId, onClose }: TaskDrawerPanelProp
     if (result.newLabels.length > 0) {
       withNewLabels(result).then(
         ({ result: resolved, created }) => {
+          void client.invalidateQueries({ queryKey: queryKeys.labels });
           setLabelIds((prev) => [...prev, ...resolved.labelIds.filter((id) => !prev.includes(id))]);
           if (created.length > 0) {
             const names = created.map((label) => `“${label.name}”`).join(", ");
@@ -175,7 +206,7 @@ export default function TaskDrawerPanel({ taskId, onClose }: TaskDrawerPanelProp
     setRecurrence(rule);
   }
 
-  const busy = saving || deleting;
+  const busy = saving;
   // Mirrors RecurrenceRuleSchema's own refine() checks so an invalid
   // weekly rule (no day selected) disables Save instead of failing with
   // the generic error message below.
@@ -188,72 +219,91 @@ export default function TaskDrawerPanel({ taskId, onClose }: TaskDrawerPanelProp
     (!repeatEnabled || dueDate.trim().length > 0) &&
     recurrenceValid;
 
+  /**
+   * Puts the saved task into the cached list at once, then refetches the lists it touches.
+   * No list loaded yet → only the refetch: a list of just this task would look complete.
+   */
+  function showSaved(task: Task | null, extra: QueryKey[] = []) {
+    if (task) {
+      client.setQueryData<Task[]>(queryKeys.tasks, (tasks) =>
+        tasks === undefined
+          ? undefined
+          : tasks.some((t) => t.id === task.id)
+            ? tasks.map((t) => (t.id === task.id ? task : t))
+            : [...tasks, task],
+      );
+    }
+    for (const queryKey of [queryKeys.tasks, ...extra]) {
+      void client.invalidateQueries({ queryKey });
+    }
+  }
+
+  // Waits for the server (#550, decision 5 of #314): "Saving…" while the
+  // request runs, and a refused save keeps the drawer open with the reason.
   async function handleSave() {
     if (!canSave) return;
+    if (!onlineManager.isOnline()) {
+      setError(offlineError().message);
+      return;
+    }
     setSaving(true);
     setError(null);
+    const dueDateIso = buildDueDateIso(dueDate, dueTime, allDay);
     try {
       if (isEditing) {
-        // Only status is deliberately left out of the patch so editing
-        // never clobbers it with a drawer default. updateTask merges
-        // with the existing record, so it stays untouched.
-        await updateTask(taskId, {
-          title: title.trim(),
-          priority,
-          notes: notes.trim() || undefined,
-          labelIds,
-          subtasks,
-          dueDate: buildDueDateIso(dueDate, dueTime, allDay),
-          allDay,
-        });
+        // Status is deliberately left out of the patch so editing never
+        // clobbers it with a drawer default. Empty notes clear them.
+        showSaved(
+          await patchTask(taskId, {
+            title: title.trim(),
+            priority,
+            notes: notes.trim(),
+            labelIds,
+            subtasks: subtasks.map(({ id, title, done }) => ({ id, title, done })),
+            dueDate: dueDateIso,
+            allDay,
+          }),
+        );
       } else if (repeatEnabled) {
-        // Recurring: create the TaskSeries template and its occurrences.
-        await createTaskSeriesWithOccurrences({
+        // Recurring: the server creates the series and its occurrences.
+        await createSeries({
           title: title.trim(),
           ...(notes.trim() ? { notes: notes.trim() } : {}),
           priority,
           labelIds,
           subtaskTemplate: subtasks.map((subtask) => ({ title: subtask.title })),
           recurrence,
-          startDate: buildDueDateIso(dueDate, dueTime, allDay) ?? new Date().toISOString(),
+          startDate: dueDateIso ?? new Date().toISOString(),
           allDay,
           active: true,
         });
+        showSaved(null, [queryKeys.series]);
       } else {
-        await createTask({
-          title: title.trim(),
-          ...(notes.trim() ? { notes: notes.trim() } : {}),
-          priority,
-          dueDate: buildDueDateIso(dueDate, dueTime, allDay),
-          allDay,
-          labelIds,
-          subtasks,
-          seriesId: null,
-        });
+        showSaved(
+          await createTask({
+            title: title.trim(),
+            ...(notes.trim() ? { notes: notes.trim() } : {}),
+            priority,
+            dueDate: dueDateIso,
+            allDay,
+            labelIds,
+            subtasks: subtasks.map(({ title, done }) => ({ title, done })),
+          }),
+        );
       }
       onClose();
-    } catch {
+    } catch (saveError) {
       setSaving(false);
-      setError("Couldn't save this task — check the fields and try again.");
+      setError(saveErrorOf(saveError));
     }
   }
 
-  async function handleDeleteClick() {
-    if (!isEditing || busy) return;
-    if (!confirmingDelete) {
-      setConfirmingDelete(true);
-      return;
-    }
-    setDeleting(true);
-    setError(null);
-    try {
-      await deleteTask(taskId);
-      onClose();
-    } catch {
-      setDeleting(false);
-      setConfirmingDelete(false);
-      setError("Couldn't delete this task — try again.");
-    }
+  // One click (#550): the drawer closes, the task disappears and the toast
+  // offers Undo — instead of the old "Really delete?" step.
+  function handleDeleteClick() {
+    if (!loaded || busy) return;
+    onDelete(loaded);
+    onClose();
   }
 
   return (
@@ -274,6 +324,12 @@ export default function TaskDrawerPanel({ taskId, onClose }: TaskDrawerPanelProp
       </div>
 
       {loadState === "loading" && <p className="flex-1 text-sm text-faint">Loading task…</p>}
+
+      {loadState === "failed" && (
+        <p role="alert" className="flex-1 text-sm text-faint">
+          This task couldn&apos;t be loaded — {error}
+        </p>
+      )}
 
       {loadState === "not-found" && (
         <p className="flex-1 text-sm text-faint">
@@ -442,9 +498,9 @@ export default function TaskDrawerPanel({ taskId, onClose }: TaskDrawerPanelProp
                 type="button"
                 onClick={handleDeleteClick}
                 disabled={busy}
-                className={`btn btn-sm ${confirmingDelete ? "btn-error" : "btn-ghost text-error"}`}
+                className="btn btn-ghost btn-sm text-error"
               >
-                {deleting ? "Deleting…" : confirmingDelete ? "Really delete?" : "Delete"}
+                Delete
               </button>
             )}
           </div>
@@ -455,9 +511,9 @@ export default function TaskDrawerPanel({ taskId, onClose }: TaskDrawerPanelProp
               disabled={busy}
               className="btn btn-ghost btn-sm"
             >
-              {loadState === "not-found" ? "Close" : "Cancel"}
+              {loadState === "not-found" || loadState === "failed" ? "Close" : "Cancel"}
             </button>
-            {loadState !== "not-found" && (
+            {loadState !== "not-found" && loadState !== "failed" && (
               <button
                 type="button"
                 onClick={handleSave}
@@ -469,7 +525,11 @@ export default function TaskDrawerPanel({ taskId, onClose }: TaskDrawerPanelProp
             )}
           </div>
         </div>
-        {error && <p className="text-right text-xs text-error">{error}</p>}
+        {error && loadState !== "failed" && (
+          <p role="alert" className="text-right text-xs text-error">
+            {error}
+          </p>
+        )}
       </div>
     </>
   );
