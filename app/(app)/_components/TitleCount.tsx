@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { useLiveQuery } from "dexie-react-hooks";
-import { getTasks } from "@/lib/db/tasks";
+import { useTasks } from "@/hooks/useServerData";
 import { countOpenToday } from "@/features/tasks/lib/isDueToday";
 import { documentTitle } from "@/app/(app)/_components/documentTitle";
 
@@ -22,9 +21,13 @@ type BadgingNavigator = Navigator & {
  *
  * The app badge uses the Badging API (installed Chromium apps); where it
  * is missing or refused, nothing happens.
+ *
+ * The count comes from the cached task list (#551), so it follows every
+ * instant change at once; until the list has loaded nothing is written.
  */
 export default function TitleCount() {
-  const count = useLiveQuery(async () => countOpenToday(await getTasks()), []);
+  const tasks = useTasks().data;
+  const count = tasks ? countOpenToday(tasks) : undefined;
 
   useEffect(() => {
     if (count === undefined) return;

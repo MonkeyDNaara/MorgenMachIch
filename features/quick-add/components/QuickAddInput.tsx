@@ -1,10 +1,9 @@
 "use client";
 
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import { useLiveQuery } from "dexie-react-hooks";
 import { Plus } from "lucide-react";
 import type { Label } from "@/lib/types";
-import { getLabels } from "@/lib/db/labels";
+import { useLabels } from "@/hooks/useServerData";
 import { FIELD_FOCUS } from "@/lib/styles/fieldFocus";
 import type { QuickAddResult } from "@/features/quick-add/lib/parseQuickAdd";
 import { formatQuickAddDue } from "@/features/quick-add/lib/formatQuickAddDue";
@@ -67,7 +66,7 @@ export default function QuickAddInput({
   recurrence = false,
   newLabels = false,
 }: QuickAddInputProps) {
-  const labels = useLiveQuery(() => getLabels(), []) ?? NO_LABELS;
+  const labels = useLabels().data ?? NO_LABELS;
   const { text, setText, result, toggleIgnore, reset } = useQuickAdd(labels, {
     recurrence,
     newLabels,

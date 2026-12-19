@@ -2,9 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useLiveQuery } from "dexie-react-hooks";
 import { Search } from "lucide-react";
-import { getTasks } from "@/lib/db/tasks";
+import { useTasks } from "@/hooks/useServerData";
 import { countOpenToday } from "@/features/tasks/lib/isDueToday";
 import { useModKey } from "@/hooks/useModKey";
 import { useCommandPalette } from "@/features/command-palette/components/CommandPaletteProvider";
@@ -51,7 +50,9 @@ export default function AppNav({ isOwner = false }: { isOwner?: boolean }) {
   const pathname = usePathname();
   const { openPalette } = useCommandPalette();
   const modKey = useModKey();
-  const todayCount = useLiveQuery(async () => countOpenToday(await getTasks()), []);
+  // From the cached task list (#551): no number until it has loaded, none after a failed load.
+  const tasks = useTasks().data;
+  const todayCount = tasks ? countOpenToday(tasks) : undefined;
 
   return (
     <nav
