@@ -1,0 +1,119 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createTask, deleteTask, patchTask, reorderTask, restoreTask } from "@/lib/api/tasks";
+import { ensureLabels } from "@/lib/api/labels";
+import { createSeries } from "@/lib/api/series";
+import { LABEL_COLOR_HEXES } from "@/lib/constants/labelColors";
+import type { Task, TaskSeries } from "@/lib/types";
+
+const task: Task = {
+  id: "11111111-1111-4111-8111-111111111111",
+  title: "Task",
+  status: "open",
+  priority: "none",
+  dueDate: null,
+  allDay: false,
+  labelIds: [],
+  subtasks: [],
+  seriesId: null,
+  completedAt: null,
+  sortOrder: null,
+  createdAt: "2026-12-01T08:00:00.000Z",
+  updatedAt: "2026-12-01T08:00:00.000Z",
+};
+
+function stubFetch(status: number, body?: unknown) {
+  const fetchMock = vi.fn(
+    async () =>
+      new Response(body === undefined ? null : JSON.stringify(body), {
+        status,
+        headers: { "Content-Type": "application/json" },
+      }),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  return () => {
+    const [path, init] = fetchMock.mock.calls.at(-1) as unknown as [string, RequestInit];
+    return {
+      path,
+      method: init.method,
+      body: init.body ? JSON.parse(String(init.body)) : undefined,
+    };
+  };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("task writes (#550)", () => {
+  it("creates, patches, deletes, restores and reorders on the right paths", async () => {
+    let last = stubFetch(201, { data: task });
+    await expect(createTask({ title: "Task" })).resolves.toEqual(task);
+    expect(last()).toEqual({ path: "/api/v1/tasks", method: "POST", body: { title: "Task" } });
+
+    last = stubFetch(200, { data: { ...task, status: "done" } });
+    await patchTask(task.id, { status: "done" });
+    expect(last()).toEqual({
+      path: `/api/v1/tasks/${task.id}`,
+      method: "PATCH",
+      body: { status: "done" },
+    });
+
+    last = stubFetch(204);
+    await expect(deleteTask(task.id)).resolves.toBeUndefined();
+    expect(last()).toMatchObject({ path: `/api/v1/tasks/${task.id}`, method: "DELETE" });
+
+    last = stubFetch(200, { data: task });
+    await expect(restoreTask(task.id)).resolves.toEqual(task);
+    expect(last()).toMatchObject({ path: `/api/v1/tasks/${task.id}/restore`, method: "POST" });
+
+    last = stubFetch(204);
+    await reorderTask(task.id, null, "b");
+    expect(last()).toEqual({
+      path: `/api/v1/tasks/${task.id}/reorder`,
+      method: "POST",
+      body: { prevId: null, nextId: "b" },
+    });
+  });
+
+  it("escapes the id in the path", async () => {
+    const last = stubFetch(204);
+    await deleteTask("a/b");
+    expect(last().path).toBe("/api/v1/tasks/a%2Fb");
+  });
+});
+
+describe("label and series writes (#550)", () => {
+  it("ensures labels by name", async () => {
+    const label = {
+      id: "l1",
+      name: "home",
+      color: LABEL_COLOR_HEXES[0],
+      createdAt: task.createdAt,
+    };
+    const last = stubFetch(200, { data: { labels: [label], created: [label] } });
+    await expect(ensureLabels(["home"])).resolves.toEqual({ labels: [label], created: [label] });
+    expect(last()).toEqual({
+      path: "/api/v1/labels/ensure",
+      method: "POST",
+      body: { names: ["home"] },
+    });
+  });
+
+  it("creates a series", async () => {
+    const series: TaskSeries = {
+      id: "s1",
+      title: "Gym",
+      priority: "none",
+      labelIds: [],
+      subtaskTemplate: [],
+      recurrence: { frequency: "weekly", interval: 1, daysOfWeek: [1] },
+      startDate: "2026-12-07T07:00:00.000Z",
+      allDay: false,
+      active: true,
+      createdAt: task.createdAt,
+      updatedAt: task.createdAt,
+    };
+    const last = stubFetch(201, { data: series });
+    const { recurrence, startDate, title } = series;
+    await expect(createSeries({ title, recurrence, startDate })).resolves.toEqual(series);
+    expect(last()).toMatchObject({ path: "/api/v1/series", method: "POST" });
+  });
+});
