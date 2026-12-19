@@ -224,14 +224,22 @@ export function taskServices(ctx: ServiceContext) {
 
   /**
    * Undoes a soft delete (#550, the Undo of the delete toast): the same row comes back with its
-   * status, subtasks, labels and order. 404 for a task that isn't deleted or isn't the user's.
+   * status, subtasks, labels and order. 404 for a task that isn't deleted or isn't the user's,
+   * and for a series occurrence — those come back through their series, never one by one.
    */
   async function restoreTask(id: string): Promise<Task> {
     if (!isUuid(id)) throw new NotFoundError("task", id);
     const restored = await db
       .update(tasks)
       .set({ deletedAt: null, updatedAt: new Date() })
-      .where(and(eq(tasks.userId, userId), eq(tasks.id, id), isNotNull(tasks.deletedAt)))
+      .where(
+        and(
+          eq(tasks.userId, userId),
+          eq(tasks.id, id),
+          isNotNull(tasks.deletedAt),
+          isNull(tasks.seriesId),
+        ),
+      )
       .returning({ id: tasks.id });
     if (restored.length === 0) throw new NotFoundError("task", id);
     return (await loadTask(db, id)) as Task;

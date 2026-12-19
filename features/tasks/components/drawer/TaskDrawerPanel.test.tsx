@@ -91,4 +91,30 @@ describe("TaskDrawerPanel on the API (#550)", () => {
     setup("gone");
     expect(await screen.findByText(/couldn't be found/)).toBeTruthy();
   });
+
+  it("creating a task before the list is loaded leaves no one-task list behind (#550 review)", async () => {
+    const wrapper = apiWrapper(api);
+    client = wrapper.client;
+    client.removeQueries({ queryKey: queryKeys.tasks });
+    const gate = api.hold();
+    render(<TaskDrawerPanel taskId={null} onClose={onClose} onDelete={onDelete} />, {
+      wrapper: wrapper.Wrapper,
+    });
+    await userEvent.type(screen.getByLabelText("Title"), "New one");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    gate.release();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    const list = client.getQueryData<Task[]>(queryKeys.tasks);
+    expect(list === undefined || list.length === 2).toBe(true);
+  });
+
+  it("looks the task up on the server once before saying it isn't there (#550 review)", async () => {
+    const wrapper = apiWrapper(api); // the cached list doesn't have it yet
+    client = wrapper.client;
+    api.tasks = [...api.tasks, makeTask({ id: "fresh", title: "Made elsewhere" })];
+    render(<TaskDrawerPanel taskId="fresh" onClose={onClose} onDelete={onDelete} />, {
+      wrapper: wrapper.Wrapper,
+    });
+    expect(await screen.findByDisplayValue("Made elsewhere")).toBeTruthy();
+  });
 });

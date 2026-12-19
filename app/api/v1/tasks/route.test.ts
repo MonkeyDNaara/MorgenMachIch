@@ -359,6 +359,23 @@ describe("POST /api/v1/tasks/{id}/restore (#550)", () => {
     expect((await undelete(task.id)).status).toBe(404);
   });
 
+  it("answers 404 for a deleted series occurrence — those come back through their series", async () => {
+    await api().updateSettings({ timeZone: "Europe/Berlin" });
+    const series = await api().createTaskSeries({
+      title: "Stretch",
+      priority: "none",
+      labelIds: [],
+      subtaskTemplate: [],
+      recurrence: { frequency: "daily", interval: 1 },
+      startDate: new Date().toISOString(),
+      allDay: false,
+      active: true,
+    });
+    const occurrence = (await api().getTasks()).find((t) => t.seriesId === series.id)!;
+    expect((await remove(occurrence.id)).status).toBe(204);
+    expect((await undelete(occurrence.id)).status).toBe(404);
+  });
+
   it("refuses a query parameter", async () => {
     const task = await createTask();
     await remove(task.id);

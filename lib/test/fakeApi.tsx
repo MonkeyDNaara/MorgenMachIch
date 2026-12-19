@@ -90,6 +90,27 @@ function answer(
   if (method === "GET" && path === "/api/v1/tasks") return json(200, { data: api.tasks });
   if (method === "GET" && path === "/api/v1/labels") return json(200, { data: api.labels });
   if (method === "GET" && path === "/api/v1/series") return json(200, { data: api.series });
+  if (method === "POST" && path === "/api/v1/tasks") {
+    const input = body as Partial<Task> & { title: string };
+    const now = new Date().toISOString();
+    const created: Task = {
+      id: crypto.randomUUID(),
+      status: "open",
+      priority: "none",
+      dueDate: null,
+      allDay: false,
+      labelIds: [],
+      seriesId: null,
+      completedAt: null,
+      sortOrder: null,
+      createdAt: now,
+      updatedAt: now,
+      ...input,
+      subtasks: (input.subtasks ?? []).map((sub) => ({ ...sub, id: crypto.randomUUID() })),
+    };
+    api.tasks = [...api.tasks, created];
+    return json(201, { data: created });
+  }
 
   const match = path.match(/^\/api\/v1\/tasks\/([^/]+)(\/restore|\/reorder)?$/);
   if (!match) return json(404, { error: { code: "not_found", message: `No route ${path}` } });

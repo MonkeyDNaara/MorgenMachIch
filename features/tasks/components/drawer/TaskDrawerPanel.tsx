@@ -88,10 +88,23 @@ export default function TaskDrawerPanel({ taskId, onClose, onDelete }: TaskDrawe
     if (!isEditing) return;
 
     let cancelled = false;
-    client.ensureQueryData({ queryKey: queryKeys.tasks, queryFn: () => listTasks() }).then(
+    const find = (tasks: Task[]) => tasks.find((candidate) => candidate.id === taskId);
+    // Not in the cached list (made on another device since)? Ask the server once.
+    const lookUp = client
+      .ensureQueryData({ queryKey: queryKeys.tasks, queryFn: () => listTasks() })
+      .then((tasks) =>
+        find(tasks)
+          ? tasks
+          : client.fetchQuery({
+              queryKey: queryKeys.tasks,
+              staleTime: 0,
+              queryFn: () => listTasks(),
+            }),
+      );
+    lookUp.then(
       (tasks) => {
         if (cancelled) return;
-        const task = tasks.find((candidate) => candidate.id === taskId);
+        const task = find(tasks);
         if (!task) {
           setLoadState("not-found");
           return;
@@ -206,13 +219,18 @@ export default function TaskDrawerPanel({ taskId, onClose, onDelete }: TaskDrawe
     (!repeatEnabled || dueDate.trim().length > 0) &&
     recurrenceValid;
 
-  /** Puts the saved task into the cached list at once, then refetches the lists it touches. */
+  /**
+   * Puts the saved task into the cached list at once, then refetches the lists it touches.
+   * No list loaded yet → only the refetch: a list of just this task would look complete.
+   */
   function showSaved(task: Task | null, extra: QueryKey[] = []) {
     if (task) {
       client.setQueryData<Task[]>(queryKeys.tasks, (tasks) =>
-        tasks?.some((t) => t.id === task.id)
-          ? tasks.map((t) => (t.id === task.id ? task : t))
-          : [...(tasks ?? []), task],
+        tasks === undefined
+          ? undefined
+          : tasks.some((t) => t.id === task.id)
+            ? tasks.map((t) => (t.id === task.id ? task : t))
+            : [...tasks, task],
       );
     }
     for (const queryKey of [queryKeys.tasks, ...extra]) {
