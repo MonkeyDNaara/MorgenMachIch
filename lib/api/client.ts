@@ -10,12 +10,16 @@ import { z } from "zod";
 const NETWORK_MESSAGE = "No connection. Check the network and try again.";
 const UNKNOWN_MESSAGE = "The request failed. Try again shortly.";
 
-/** Every failed call; `status` 0 means the request never got an answer. */
+/**
+ * Every failed call; `status` 0 means the request never got an answer. `details` holds the
+ * issue messages of a 422 (e.g. one line per problem of a refused backup, #553).
+ */
 export class ApiRequestError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
     message: string,
+    readonly details: string[] = [],
   ) {
     super(message);
     this.name = "ApiRequestError";
@@ -32,13 +36,36 @@ export function offlineError(): ApiRequestError {
   return new ApiRequestError(0, "network", "You're offline. Changes can't be saved right now.");
 }
 
-function errorOf(json: unknown): { code: string; message: string } | null {
+const IssuesSchema = z.object({ issues: z.array(z.object({ message: z.string() })) });
+
+function errorOf(json: unknown): { code: string; message: string; details: string[] } | null {
   if (typeof json !== "object" || json === null || !("error" in json)) return null;
   const { error } = json;
   if (typeof error !== "object" || error === null) return null;
   const code = "code" in error ? error.code : undefined;
   const message = "message" in error ? error.message : undefined;
-  return typeof code === "string" && typeof message === "string" ? { code, message } : null;
+  if (typeof code !== "string" || typeof message !== "string") return null;
+  const issues = IssuesSchema.safeParse("details" in error ? error.details : undefined);
+  return { code, message, details: issues.success ? issues.data.issues.map((i) => i.message) : [] };
+}
+
+/** The `ApiRequestError` of a non-2xx answer, from its error body if it has one. */
+async function failureOf(response: Response): Promise<ApiRequestError> {
+  const error = errorOf(await response.json().catch(() => undefined));
+  return new ApiRequestError(
+    response.status,
+    error?.code ?? "unknown",
+    error?.message ?? UNKNOWN_MESSAGE,
+    error?.details,
+  );
+}
+
+async function send(path: string, init: RequestInit, fetchImpl: typeof fetch): Promise<Response> {
+  try {
+    return await fetchImpl(path, { ...init, cache: "no-store" });
+  } catch {
+    throw new ApiRequestError(0, "network", NETWORK_MESSAGE);
+  }
 }
 
 export type ApiRequestInit = {
@@ -57,17 +84,15 @@ export async function apiRequest<T>(
   path: string,
   { method = "GET", body, fetchImpl = fetch }: ApiRequestInit = {},
 ): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetchImpl(path, {
+  const response = await send(
+    path,
+    {
       method,
       headers: method === "GET" ? undefined : { "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
-      cache: "no-store",
-    });
-  } catch {
-    throw new ApiRequestError(0, "network", NETWORK_MESSAGE);
-  }
+    },
+    fetchImpl,
+  );
 
   if (response.status === 204) {
     const parsed = schema.safeParse(undefined);
@@ -75,16 +100,24 @@ export async function apiRequest<T>(
     throw new ApiRequestError(204, "unknown", UNKNOWN_MESSAGE);
   }
 
+  if (!response.ok) throw await failureOf(response);
   const json: unknown = await response.json().catch(() => undefined);
-  if (!response.ok) {
-    const error = errorOf(json);
-    throw new ApiRequestError(
-      response.status,
-      error?.code ?? "unknown",
-      error?.message ?? UNKNOWN_MESSAGE,
-    );
-  }
   const parsed = z.object({ data: schema }).safeParse(json);
   if (!parsed.success) throw new ApiRequestError(response.status, "unknown", UNKNOWN_MESSAGE);
   return parsed.data.data;
+}
+
+/**
+ * A `GET` whose answer is a file, not `{ data }` (the backup export, #553): its text and the
+ * file name from `Content-Disposition`. Errors as in `apiRequest`.
+ */
+export async function apiDownload(
+  path: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ text: string; fileName: string | null }> {
+  const response = await send(path, { method: "GET" }, fetchImpl);
+  if (!response.ok) throw await failureOf(response);
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const fileName = /filename="([^"]+)"/.exec(disposition)?.[1] ?? null;
+  return { text: await response.text(), fileName };
 }

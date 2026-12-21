@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { ApiRequestError, apiRequest } from "@/lib/api/client";
+import { ApiRequestError, apiDownload, apiRequest } from "@/lib/api/client";
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -76,5 +76,64 @@ describe("apiRequest (#549)", () => {
     expect(new ApiRequestError(503, "unknown", "x").retryable).toBe(true);
     expect(new ApiRequestError(401, "unauthorized", "x").retryable).toBe(false);
     expect(new ApiRequestError(422, "validation", "x").retryable).toBe(false);
+  });
+});
+
+describe("ApiRequestError details (#553)", () => {
+  it("keeps the issue messages of a 422", async () => {
+    const fetchImpl = vi.fn(async () =>
+      json(422, {
+        error: {
+          code: "validation",
+          message: "Invalid backup",
+          details: { issues: [{ path: "", message: "Task 1 has no title." }] },
+        },
+      }),
+    );
+    const error = await apiRequest(Item, "/api/v1/backup", { method: "PUT", fetchImpl }).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(ApiRequestError);
+    expect((error as ApiRequestError).details).toEqual(["Task 1 has no title."]);
+  });
+
+  it("has no details when the error body has none", async () => {
+    const fetchImpl = vi.fn(async () =>
+      json(429, { error: { code: "rate_limited", message: "Slow" } }),
+    );
+    const error = (await apiRequest(Item, "/x", { fetchImpl }).catch(
+      (e: unknown) => e,
+    )) as ApiRequestError;
+    expect(error.details).toEqual([]);
+    expect(error.message).toBe("Slow");
+  });
+});
+
+describe("apiDownload (#553)", () => {
+  it("returns the text and the file name of Content-Disposition", async () => {
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response('{"app":"morgenmachich"}', {
+          headers: { "Content-Disposition": 'attachment; filename="b.json"' },
+        }),
+    );
+    await expect(apiDownload("/api/v1/backup", fetchImpl)).resolves.toEqual({
+      text: '{"app":"morgenmachich"}',
+      fileName: "b.json",
+    });
+  });
+
+  it("throws the API's error for a failed answer and a network error for none", async () => {
+    const failing = vi.fn(async () =>
+      json(401, { error: { code: "unauthorized", message: "Sign in." } }),
+    );
+    await expect(apiDownload("/api/v1/backup", failing)).rejects.toMatchObject({
+      status: 401,
+      message: "Sign in.",
+    });
+    const offline = vi.fn(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    await expect(apiDownload("/api/v1/backup", offline)).rejects.toMatchObject({ status: 0 });
   });
 });

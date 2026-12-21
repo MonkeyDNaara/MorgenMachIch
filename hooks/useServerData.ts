@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { getSettings, listLabels, listSeries, listTasks, queryKeys } from "@/lib/api/queries";
+import { getDataCounts } from "@/lib/api/data";
 
 /**
  * The server data every screen reads (#549). `data` stays on screen while offline or during a
@@ -17,3 +18,7 @@ export const useSeries = () =>
 
 export const useSettings = () =>
   useQuery({ queryKey: queryKeys.settings, queryFn: () => getSettings() });
+
+/** How many tasks, series and labels the account holds (Settings → Data, #553). */
+export const useDataCounts = () =>
+  useQuery({ queryKey: queryKeys.dataCounts, queryFn: () => getDataCounts() });
