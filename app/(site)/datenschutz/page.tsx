@@ -9,15 +9,16 @@ export const metadata: Metadata = {
 };
 
 /**
- * `/datenschutz` (#378): short privacy notice for the app as it is today —
- * local data only, hosting logs at Render, no cookies, no tracking. The
- * full policy for login and sync follows with #330.
+ * `/datenschutz` (#378, #563): privacy notice for the app with accounts —
+ * data in the user's account on Neon (Frankfurt), sign-in via Neon Auth with
+ * session cookies, hosting logs at Render, a few display settings in the
+ * browser, no tracking. Self-service account deletion follows with #330.
  */
 export default function DatenschutzPage() {
   return (
     <LegalPage
       title="Datenschutzerklärung"
-      intro="Privacy notice: your tasks stay in your browser; the host keeps standard server logs. No cookies, no tracking."
+      intro="Privacy notice: your tasks, labels and settings are stored in your account on servers in Frankfurt. Sign-in uses a session cookie. No tracking."
     >
       <h2>Verantwortlicher</h2>
       <p>
@@ -26,17 +27,40 @@ export default function DatenschutzPage() {
         <Link href="/impressum">Impressum</Link>).
       </p>
 
-      <h2>Deine Daten bleiben in deinem Browser</h2>
+      <h2>Dein Konto</h2>
       <p>
-        Aufgaben, Labels, Wiederholungen und Einstellungen speichert die App ausschließlich lokal in
-        deinem Browser (IndexedDB und localStorage). Sie werden nicht an mich oder Dritte
-        übertragen. Es gibt kein Konto und keine Anmeldung. Du kannst die Daten jederzeit in den
-        Einstellungen exportieren oder löschen, oder über die Website-Daten deines Browsers
-        entfernen.
+        Für die Nutzung brauchst du ein Konto. Die Registrierung ist nur mit einem Einladungscode
+        möglich. Gespeichert werden deine E-Mail-Adresse und dein Passwort, nur als Hash und nie im
+        Klartext. Die Anmeldung läuft über Neon Auth, einen Dienst der Neon, Inc. (USA). Wenn du
+        dein Passwort zurücksetzt, schickt Neon Auth dir einen Code per E-Mail. Zum Schutz vor
+        Missbrauch merkt sich der Server bei Anmeldeversuchen kurzzeitig IP-Adresse und
+        E-Mail-Adresse (höchstens 15 Minuten, nur im Arbeitsspeicher).
       </p>
+
+      <h2>Deine Daten</h2>
       <p>
-        Damit die App offline funktioniert, legt ein Service Worker die Programmdateien der App im
-        Browser-Cache ab. Dabei werden keine personenbezogenen Daten gespeichert.
+        Aufgaben, Labels, Wiederholungen und Einstellungen speichert die App in deinem Konto in
+        einer Datenbank von Neon, Inc. Die Server stehen in Frankfurt am Main (AWS Europe Central
+        1). Nur du kannst über dein Konto auf diese Daten zugreifen. API-Schlüssel, die du für
+        eigene Automatisierungen anlegst, werden nur als Hash gespeichert und lassen sich jederzeit
+        widerrufen.
+      </p>
+
+      <h2>Im Browser</h2>
+      <p>
+        Nur Darstellungseinstellungen (z. B. das Farbschema) und der Zeitpunkt deines letzten
+        Exports bleiben in deinem Browser (localStorage). Ein Service Worker legt Programmdateien
+        und Seiten im Browser-Cache ab, damit die App schneller lädt; deine Aufgaben werden dort
+        nicht gespeichert.
+      </p>
+
+      <h2>Cookies</h2>
+      <p>
+        Für die Anmeldung setzt die App Session-Cookies. Sie sind technisch notwendig, damit du
+        angemeldet bleibst (§ 25 Abs. 2 Nr. 2 TDDDG), und werden beim Abmelden gelöscht. Andere
+        Cookies, Analyse- oder Tracking-Dienste gibt es nicht. Schriftarten werden von dieser
+        Website selbst ausgeliefert, nicht von Google. Links zu GitHub und LinkedIn sind einfache
+        Links: Erst wenn du sie anklickst, gelten die Datenschutzregeln dieser Anbieter.
       </p>
 
       <h2>Hosting und Server-Logs</h2>
@@ -50,12 +74,19 @@ export default function DatenschutzPage() {
         Privacy Framework zertifiziert.
       </p>
 
-      <h2>Keine Cookies, kein Tracking</h2>
+      <h2>Rechtsgrundlage</h2>
       <p>
-        Die Website setzt keine Cookies und nutzt keine Analyse- oder Tracking-Dienste. Schriftarten
-        werden von dieser Website selbst ausgeliefert, nicht von Google. Links zu GitHub und
-        LinkedIn sind einfache Links: Erst wenn du sie anklickst, gelten die Datenschutzregeln
-        dieser Anbieter.
+        Konto und gespeicherte Daten: Art. 6 Abs. 1 lit. b DSGVO (Bereitstellung der App, die du
+        nutzt). Server-Logs und Missbrauchsschutz: Art. 6 Abs. 1 lit. f DSGVO (sicherer Betrieb).
+      </p>
+
+      <h2>Export und Löschen</h2>
+      <p>
+        Unter Einstellungen → „Export backup“ lädst du alle deine Daten als Datei herunter. „Delete
+        all data“ löscht alle Aufgaben, Labels und Wiederholungen sofort und endgültig. Einzeln
+        gelöschte Einträge bleiben als gelöscht markiert, bis eine automatische Bereinigung sie
+        entfernt (geplant: nach 30 Tagen). Um dein Konto selbst zu löschen, schreib eine E-Mail an
+        die oben genannte Adresse; ich lösche es dann mit allen Daten.
       </p>
 
       <h2>Deine Rechte</h2>
