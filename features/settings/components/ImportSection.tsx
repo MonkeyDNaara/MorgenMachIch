@@ -1,23 +1,25 @@
 "use client";
 
 import { useState } from "react";
-import { useLiveQuery } from "dexie-react-hooks";
+import { useQueryClient } from "@tanstack/react-query";
 import { Upload } from "lucide-react";
-import { exportAll, getDataCounts, importAll, type DataCounts } from "@/lib/db/backup";
-import {
-  backupFileName,
-  buildBackup,
-  parseBackup,
-  serializeBackup,
-  type BackupFile,
-} from "@/lib/domain/backup";
+import { downloadBackup, importBackup, type DataCounts } from "@/lib/api/data";
+import { backupFileName, parseBackup, type BackupFile } from "@/lib/domain/backup";
+import { useDataCounts } from "@/hooks/useServerData";
 import { downloadTextFile } from "@/features/settings/lib/downloadFile";
+import {
+  describeAccountWriteError,
+  formatMegabytes,
+  type AccountWriteError,
+} from "@/features/settings/lib/accountWriteError";
 import { APP_LOCALE } from "@/lib/constants/locale";
+import { MAX_IMPORT_BYTES } from "@/lib/constants/limits";
 
 type Stage =
   | { kind: "idle" }
   | { kind: "rejected"; fileName: string; errors: string[] }
-  | { kind: "preview"; fileName: string; backup: BackupFile }
+  // `raw` is the file's JSON as written: the server parses it itself (#553).
+  | { kind: "preview"; fileName: string; backup: BackupFile; raw: unknown }
   | { kind: "done"; counts: DataCounts; savedSafetyBackup: boolean };
 
 function describe(counts: DataCounts): string {
@@ -34,26 +36,39 @@ function isEmpty(counts: DataCounts): boolean {
 }
 
 /**
- * "Restore from backup" on /settings (#162). Flow: pick a file -> it is
- * parsed and validated as a whole (rejected with a list of problems if
- * anything is wrong) -> a preview compares the file with what's in the app
- * now -> on confirm, the current data is downloaded as a safety backup and
- * then everything is replaced in one transaction.
+ * "Restore from backup" on /settings (#162). Flow: pick a file -> a file over the server's
+ * limit is refused at once, otherwise it is parsed and validated as a whole (rejected with a
+ * list of problems if anything is wrong) -> a preview compares the file with the account
+ * now -> on confirm, the account is downloaded as a safety backup and then replaced on the
+ * server in one transaction (`PUT /api/v1/backup`, #553). Afterwards the whole query cache
+ * is reset, so every screen loads the imported data.
  */
 export default function ImportSection() {
-  const currentCounts = useLiveQuery(() => getDataCounts(), []);
+  const queryClient = useQueryClient();
+  const { data: currentCounts } = useDataCounts();
 
   const [stage, setStage] = useState<Stage>({ kind: "idle" });
   // Bumped to remount the file input, so choosing the same file again
   // after a rejection or cancel still fires a change event.
   const [inputKey, setInputKey] = useState(0);
   const [importing, setImporting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<AccountWriteError | null>(null);
 
   async function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     if (!file) return;
     setError(null);
+
+    if (file.size > MAX_IMPORT_BYTES) {
+      const limit = formatMegabytes(MAX_IMPORT_BYTES);
+      setStage({
+        kind: "rejected",
+        fileName: file.name,
+        errors: [`The file is ${formatMegabytes(file.size)} — backups can be at most ${limit}.`],
+      });
+      setInputKey((key) => key + 1);
+      return;
+    }
 
     let text: string;
     try {
@@ -67,7 +82,7 @@ export default function ImportSection() {
     const result = parseBackup(text);
     setStage(
       result.ok
-        ? { kind: "preview", fileName: file.name, backup: result.backup }
+        ? { kind: "preview", fileName: file.name, backup: result.backup, raw: JSON.parse(text) }
         : { kind: "rejected", fileName: file.name, errors: result.errors },
     );
     setInputKey((key) => key + 1);
@@ -85,29 +100,24 @@ export default function ImportSection() {
     setError(null);
     try {
       // Safety net first: if this download can't be produced, nothing has
-      // been replaced yet. An empty app has nothing worth saving.
-      const current = await exportAll();
-      const hasData = current.tasks.length + current.taskSeries.length + current.labels.length > 0;
+      // been replaced yet. An empty account has nothing worth saving; unknown
+      // counts are treated as "has data".
+      const hasData = currentCounts === undefined || !isEmpty(currentCounts);
       if (hasData) {
-        const now = new Date();
-        downloadTextFile(
-          backupFileName(now, "before-import"),
-          serializeBackup(buildBackup(current, now)),
-        );
+        const { text } = await downloadBackup();
+        downloadTextFile(backupFileName(new Date(), "before-import"), text);
       }
 
-      await importAll(stage.backup.data);
-      setStage({
-        kind: "done",
-        savedSafetyBackup: hasData,
-        counts: {
-          tasks: stage.backup.data.tasks.length,
-          taskSeries: stage.backup.data.taskSeries.length,
-          labels: stage.backup.data.labels.length,
-        },
-      });
-    } catch {
-      setError("Import failed — your existing data was not changed. Try again.");
+      const counts = await importBackup(stage.raw);
+      setStage({ kind: "done", savedSafetyBackup: hasData, counts });
+      void queryClient.resetQueries();
+    } catch (err) {
+      setError(
+        describeAccountWriteError(
+          err,
+          "Import failed — your existing data was not changed. Try again.",
+        ),
+      );
     } finally {
       setImporting(false);
     }
@@ -118,7 +128,7 @@ export default function ImportSection() {
       <div className="flex flex-col gap-1">
         <h2 className="font-mono text-eyebrow text-muted uppercase">Restore from backup</h2>
         <p className="text-xs text-subtle">
-          Import a backup file exported from this app. It replaces everything currently stored here.
+          Import a backup file exported from this app. It replaces all data in your account.
         </p>
       </div>
 
@@ -187,15 +197,15 @@ export default function ImportSection() {
                   })}
                 </p>
                 <p>
-                  <span className="text-subtle">In the app now: </span>
+                  <span className="text-subtle">In your account now: </span>
                   {currentCounts === undefined ? "…" : describe(currentCounts)}
                 </p>
               </div>
 
               <p className="text-xs text-muted">
                 {currentCounts !== undefined && isEmpty(currentCounts)
-                  ? "The app is empty, so nothing will be overwritten."
-                  : "Replacing deletes everything currently in the app. It is downloaded first as a safety backup."}
+                  ? "Your account is empty, so nothing will be overwritten."
+                  : "Replacing deletes all tasks, recurring series and labels in your account on the server. They are downloaded first as a safety backup."}
               </p>
 
               <div className="flex items-center gap-2">
@@ -221,7 +231,18 @@ export default function ImportSection() {
         </>
       )}
 
-      {error && <p className="text-xs text-error">{error}</p>}
+      {error && (
+        <div role="alert" className="flex flex-col gap-1 text-xs text-error">
+          <p>{error.message}</p>
+          {error.details.length > 0 && (
+            <ul className="flex list-disc flex-col gap-1 pl-4 text-base-content/70">
+              {error.details.map((message, index) => (
+                <li key={index}>{message}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </section>
   );
 }

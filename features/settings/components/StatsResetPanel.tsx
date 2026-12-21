@@ -1,9 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { useLiveQuery } from "dexie-react-hooks";
+import { useQueryClient } from "@tanstack/react-query";
 import { RotateCcw } from "lucide-react";
-import { getSettings, updateSettings } from "@/lib/db/settings";
+import { patchSettings } from "@/lib/api/data";
+import { queryKeys } from "@/lib/api/queries";
+import { useSettings } from "@/hooks/useServerData";
 import { APP_LOCALE } from "@/lib/constants/locale";
 import { startOfLocalDay } from "@/features/stats/lib/stats";
 
@@ -15,20 +17,26 @@ const formatDay = (iso: string) =>
  * /stats and the streak badge only count completions from today on. No
  * task is changed, so it is fully reversible with "Count all history
  * again" — which is why that side needs no confirm, while the reset asks
- * once.
+ * once. Since #553 the date lives only on the server (`PATCH /api/v1/settings`).
  */
 export default function StatsResetPanel() {
-  const settings = useLiveQuery(() => getSettings(), []);
+  const queryClient = useQueryClient();
+  const { data: settings } = useSettings();
   const [confirming, setConfirming] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function save(statsSince: string | null) {
+    if (saving) return;
+    setSaving(true);
     setError(null);
     try {
-      await updateSettings({ statsSince });
+      queryClient.setQueryData(queryKeys.settings, await patchSettings({ statsSince }));
       setConfirming(false);
     } catch {
       setError("Couldn't save — try again.");
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -48,7 +56,12 @@ export default function StatsResetPanel() {
 
       {settings.statsSince ? (
         <div>
-          <button type="button" onClick={() => save(null)} className="btn btn-ghost btn-sm">
+          <button
+            type="button"
+            onClick={() => save(null)}
+            disabled={saving}
+            className="btn btn-ghost btn-sm"
+          >
             Count all history again
           </button>
         </div>
@@ -59,7 +72,12 @@ export default function StatsResetPanel() {
             Your tasks are not changed, and you can count all history again at any time.
           </p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => save(today)} className="btn btn-primary btn-sm">
+            <button
+              type="button"
+              onClick={() => save(today)}
+              disabled={saving}
+              className="btn btn-primary btn-sm"
+            >
               Reset stats
             </button>
             <button

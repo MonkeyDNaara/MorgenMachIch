@@ -1,0 +1,78 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { QueryClient } from "@tanstack/react-query";
+import DangerZoneSection from "@/features/settings/components/DangerZoneSection";
+import { queryKeys } from "@/lib/api/queries";
+import { makeLabel, makeSeries, makeTask } from "@/lib/test/factories";
+import { apiWrapper, createFakeApi, type FakeApi } from "@/lib/test/fakeApi";
+
+let api: FakeApi;
+let client: QueryClient;
+
+beforeEach(() => {
+  api = createFakeApi({
+    tasks: [makeTask(), makeTask()],
+    series: [makeSeries()],
+    labels: [makeLabel({ id: "l1", name: "Work" })],
+  });
+  vi.stubGlobal("fetch", api.fetch);
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function setup() {
+  const wrapper = apiWrapper(api);
+  client = wrapper.client;
+  render(<DangerZoneSection />, { wrapper: wrapper.Wrapper });
+}
+
+async function openConfirm() {
+  const button = screen.getByRole("button", { name: /Delete all data/ });
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  await userEvent.click(button);
+}
+
+describe("DangerZoneSection on the API (#553)", () => {
+  it("names the server counts and says the account's data is deleted", async () => {
+    setup();
+    await openConfirm();
+    expect(screen.getByText("2 tasks, 1 recurring series and 1 label")).toBeTruthy();
+    expect(screen.getByText(/from your account on the server/)).toBeTruthy();
+    expect(api.writes()).toEqual([]);
+  });
+
+  it("deletes over DELETE /data and resets the query cache", async () => {
+    setup();
+    await openConfirm();
+    await userEvent.click(screen.getByRole("button", { name: "Yes, delete everything" }));
+    expect(await screen.findByText("All data deleted.")).toBeTruthy();
+    expect(api.writes()).toEqual(["DELETE /api/v1/data?confirm=delete-all-data"]);
+    expect(api.tasks).toEqual([]);
+    await waitFor(() => expect(client.getQueryData(queryKeys.tasks)).toBeUndefined());
+  });
+
+  it("sends nothing on Cancel", async () => {
+    setup();
+    await openConfirm();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(api.writes()).toEqual([]);
+  });
+
+  it("shows the rate limit (429) and keeps the data", async () => {
+    api.failNext("DELETE", {
+      status: 429,
+      code: "rate_limited",
+      message: "Too many imports or deletes. Try again in a few minutes.",
+    });
+    setup();
+    await openConfirm();
+    await userEvent.click(screen.getByRole("button", { name: "Yes, delete everything" }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.getByText(/Too many imports or deletes/)).toBeTruthy();
+    expect(api.tasks).toHaveLength(2);
+  });
+});

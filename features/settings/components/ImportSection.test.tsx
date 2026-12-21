@@ -1,0 +1,161 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { QueryClient } from "@tanstack/react-query";
+import ImportSection from "@/features/settings/components/ImportSection";
+import { downloadTextFile } from "@/features/settings/lib/downloadFile";
+import { queryKeys } from "@/lib/api/queries";
+import { buildBackup, serializeBackup } from "@/lib/domain/backup";
+import { DEFAULT_APP_SETTINGS } from "@/lib/types";
+import { makeTask } from "@/lib/test/factories";
+import { apiWrapper, createFakeApi, type FakeApi } from "@/lib/test/fakeApi";
+
+vi.mock("@/features/settings/lib/downloadFile", () => ({ downloadTextFile: vi.fn() }));
+
+let api: FakeApi;
+let client: QueryClient;
+
+const backupText = (titles: string[]) =>
+  serializeBackup(
+    buildBackup({
+      tasks: titles.map((title) => makeTask({ title })),
+      taskSeries: [],
+      labels: [],
+      settings: DEFAULT_APP_SETTINGS,
+    }),
+  );
+
+beforeEach(() => {
+  api = createFakeApi({ tasks: [makeTask({ title: "Old" })] });
+  vi.stubGlobal("fetch", api.fetch);
+  vi.mocked(downloadTextFile).mockClear();
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function setup() {
+  const wrapper = apiWrapper(api);
+  client = wrapper.client;
+  const { container } = render(<ImportSection />, { wrapper: wrapper.Wrapper });
+  return container.querySelector<HTMLInputElement>('input[type="file"]')!;
+}
+
+async function choose(input: HTMLInputElement, text: string, size?: number) {
+  const file = new File([text], "backup.json", { type: "application/json" });
+  if (size !== undefined) Object.defineProperty(file, "size", { value: size });
+  await userEvent.upload(input, file);
+}
+
+describe("ImportSection on the API (#553)", () => {
+  it("refuses a file above 5 MB before sending anything", async () => {
+    const input = setup();
+    await choose(input, backupText(["New"]), 6 * 1024 * 1024);
+    expect(await screen.findByText(/backups can be at most 5 MB/)).toBeTruthy();
+    expect(screen.getByText(/The file is 6 MB/)).toBeTruthy();
+    expect(api.writes()).toEqual([]);
+  });
+
+  it("sends nothing when the preview is cancelled", async () => {
+    const input = setup();
+    await choose(input, backupText(["New"]));
+    await screen.findByText(/In your account now:/);
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(api.writes()).toEqual([]);
+    expect(api.tasks.map((t) => t.title)).toEqual(["Old"]);
+  });
+
+  it("says the account's server data is replaced, downloads a safety backup, then imports", async () => {
+    const input = setup();
+    await choose(input, backupText(["New A", "New B"]));
+    expect(
+      await screen.findByText(
+        /deletes all tasks, recurring series and labels in your account on the server/,
+      ),
+    ).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Replace everything with this file" }),
+    );
+
+    expect(await screen.findByText(/Import complete — 2 tasks/)).toBeTruthy();
+    const order = api.calls.map((c) => `${c.method} ${c.path}`);
+    expect(order.indexOf("GET /api/v1/backup")).toBeLessThan(order.indexOf("PUT /api/v1/backup"));
+    expect(vi.mocked(downloadTextFile).mock.calls[0][0]).toMatch(/before-import/);
+    expect(api.tasks.map((t) => t.title)).toEqual(["New A", "New B"]);
+  });
+
+  it("resets the whole query cache after the import", async () => {
+    const input = setup();
+    expect(client.getQueryData(queryKeys.tasks)).toHaveLength(1);
+    await choose(input, backupText(["New"]));
+    await screen.findByText(/In your account now:/);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Replace everything with this file" }),
+    );
+    await screen.findByText(/Import complete/);
+    await waitFor(() => expect(client.getQueryData(queryKeys.tasks)).toBeUndefined());
+  });
+
+  it("skips the safety backup when the account is empty", async () => {
+    api.tasks = [];
+    const input = setup();
+    await choose(input, backupText(["New"]));
+    expect(await screen.findByText(/Your account is empty/)).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Replace everything with this file" }),
+    );
+    await screen.findByText(/Import complete — 1 task /);
+    expect(api.calls.some((c) => c.path === "/api/v1/backup" && c.method === "GET")).toBe(false);
+    expect(downloadTextFile).not.toHaveBeenCalled();
+  });
+
+  it("shows the rate limit (429) and keeps the data", async () => {
+    api.failNext("PUT", {
+      status: 429,
+      code: "rate_limited",
+      message: "Too many imports or deletes. Try again in a few minutes.",
+    });
+    const input = setup();
+    await choose(input, backupText(["New"]));
+    await screen.findByText(/In your account now:/);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Replace everything with this file" }),
+    );
+    expect(await screen.findByText(/Too many imports or deletes/)).toBeTruthy();
+    expect(api.tasks.map((t) => t.title)).toEqual(["Old"]);
+  });
+
+  it("lists the problems of a file the server refused (422)", async () => {
+    api.failNext("PUT", {
+      status: 422,
+      code: "validation",
+      message: "Invalid backup",
+      details: ["The file has more than 5,000 tasks."],
+    });
+    const input = setup();
+    await choose(input, backupText(["New"]));
+    await screen.findByText(/In your account now:/);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Replace everything with this file" }),
+    );
+    expect(await screen.findByText("The server refused this file:")).toBeTruthy();
+    expect(screen.getByText("The file has more than 5,000 tasks.")).toBeTruthy();
+  });
+
+  it("shows the size limit message of a 413", async () => {
+    api.failNext("PUT", {
+      status: 413,
+      code: "payload_too_large",
+      message: "The request body is larger than 5 MB.",
+    });
+    const input = setup();
+    await choose(input, backupText(["New"]));
+    await screen.findByText(/In your account now:/);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Replace everything with this file" }),
+    );
+    expect(await screen.findByText("The request body is larger than 5 MB.")).toBeTruthy();
+  });
+});

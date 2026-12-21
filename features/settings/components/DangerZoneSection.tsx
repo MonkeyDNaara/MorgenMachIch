@@ -1,9 +1,14 @@
 "use client";
 
 import { useState, useSyncExternalStore } from "react";
-import { useLiveQuery } from "dexie-react-hooks";
+import { useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
-import { deleteAllData, getDataCounts } from "@/lib/db/backup";
+import { deleteAllData } from "@/lib/api/data";
+import { useDataCounts } from "@/hooks/useServerData";
+import {
+  describeAccountWriteError,
+  type AccountWriteError,
+} from "@/features/settings/lib/accountWriteError";
 import { getBackupNudge } from "@/features/settings/lib/backupNudge";
 import { readLastExportedAt, subscribeLastExportedAt } from "@/features/settings/lib/lastExported";
 
@@ -11,10 +16,12 @@ import { readLastExportedAt, subscribeLastExportedAt } from "@/features/settings
  * "Danger zone" on /settings (#163): wipe every task, series and label.
  * The confirm step shows exactly what will be removed and, if there's no
  * recent backup, nudges towards exporting first (reusing the timestamp
- * from #161). The delete itself is a single transaction (deleteAllData).
+ * from #161). Since #553 it deletes on the server (`DELETE /api/v1/data`, one transaction)
+ * and then resets the whole query cache, so every screen loads the empty account.
  */
 export default function DangerZoneSection() {
-  const counts = useLiveQuery(() => getDataCounts(), []);
+  const queryClient = useQueryClient();
+  const { data: counts } = useDataCounts();
   const lastExportedAt = useSyncExternalStore(
     subscribeLastExportedAt,
     readLastExportedAt,
@@ -24,7 +31,7 @@ export default function DangerZoneSection() {
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleted, setDeleted] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<AccountWriteError | null>(null);
 
   const isEmpty =
     counts !== undefined && counts.tasks === 0 && counts.taskSeries === 0 && counts.labels === 0;
@@ -38,8 +45,14 @@ export default function DangerZoneSection() {
       await deleteAllData();
       setConfirming(false);
       setDeleted(true);
-    } catch {
-      setError("Couldn't delete your data — nothing was changed. Try again.");
+      void queryClient.resetQueries();
+    } catch (err) {
+      setError(
+        describeAccountWriteError(
+          err,
+          "Couldn't delete your data — nothing was changed. Try again.",
+        ),
+      );
     } finally {
       setDeleting(false);
     }
@@ -56,7 +69,7 @@ export default function DangerZoneSection() {
       <div className="flex flex-col gap-1">
         <h2 className="font-mono text-eyebrow text-error uppercase">Danger zone</h2>
         <p className="text-xs text-subtle">
-          Permanently delete all tasks, recurring series and labels from this browser.
+          Permanently delete all tasks, recurring series and labels from your account.
         </p>
       </div>
 
@@ -73,8 +86,8 @@ export default function DangerZoneSection() {
             <span className="font-mono text-base-content">
               {counts.tasks} {counts.tasks === 1 ? "task" : "tasks"}, {counts.taskSeries} recurring
               series and {counts.labels} {counts.labels === 1 ? "label" : "labels"}
-            </span>
-            . It can&apos;t be undone.
+            </span>{" "}
+            from your account on the server. It can&apos;t be undone.
           </p>
 
           {nudge !== null && (
@@ -119,7 +132,11 @@ export default function DangerZoneSection() {
         </div>
       )}
 
-      {error && <p className="text-xs text-error">{error}</p>}
+      {error && (
+        <p role="alert" className="text-xs text-error">
+          {error.message}
+        </p>
+      )}
     </section>
   );
 }
