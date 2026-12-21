@@ -1,10 +1,12 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useLiveQuery } from "dexie-react-hooks";
-import { getTasks } from "@/lib/db/tasks";
-import { getLabels } from "@/lib/db/labels";
-import { getSettings, updateSettings } from "@/lib/db/settings";
+import { useQueryClient } from "@tanstack/react-query";
+import { patchSettings } from "@/lib/api/data";
+import { queryKeys } from "@/lib/api/queries";
+import { useLabels, useSettings, useTasks } from "@/hooks/useServerData";
+import { useToast } from "@/components/ui/ToastProvider";
+import LoadError from "@/components/ui/LoadError";
 import { APP_LOCALE } from "@/lib/constants/locale";
 import {
   applyStatsStart,
@@ -34,13 +36,18 @@ const PERIOD_CAPTIONS = { "7d": "last 7 days", "30d": "last 30 days", all: "all 
  * /stats (#215): streak hero + best streak / this week / this month, then
  * the year heatmap (#216), the completions bar chart with its period
  * switch (#217) and, next to it, the label breakdown and on-time rate
- * (#218), which follow the same period. Reads tasks through a live query, so
- * completing a task anywhere updates the numbers right away.
+ * (#218), which follow the same period. Reads the server's tasks, labels and
+ * settings (#553); a task completed anywhere updates the shared cache, so the
+ * numbers follow right away.
  */
 export default function StatsView() {
-  const tasks = useLiveQuery(() => getTasks(), []);
-  const labels = useLiveQuery(() => getLabels(), []);
-  const settings = useLiveQuery(() => getSettings(), []);
+  const queryClient = useQueryClient();
+  const { notify } = useToast();
+  const tasksQuery = useTasks();
+  const settingsQuery = useSettings();
+  const { data: labels } = useLabels();
+  const tasks = tasksQuery.data;
+  const settings = settingsQuery.data;
   const statsSince = settings?.statsSince ?? null;
   // The stats start date (#226) is applied once here; everything below
   // works on the already-filtered list.
@@ -50,7 +57,20 @@ export default function StatsView() {
   const [period, setPeriod] = useState<StatsPeriod>("7d");
 
   if (tasks === undefined || settings === undefined) {
-    return <p className="p-8 text-center text-faint">Loading…</p>;
+    const failed = tasksQuery.isError ? tasksQuery : settingsQuery.isError ? settingsQuery : null;
+    return failed ? (
+      <LoadError message={failed.error.message} onRetry={() => failed.refetch()} />
+    ) : (
+      <p className="p-8 text-center text-faint">Loading…</p>
+    );
+  }
+
+  async function countAllHistory() {
+    try {
+      queryClient.setQueryData(queryKeys.settings, await patchSettings({ statsSince: null }));
+    } catch {
+      notify("Couldn't save — try again.");
+    }
   }
 
   const now = new Date();
@@ -85,7 +105,7 @@ export default function StatsView() {
                 ·{" "}
                 <button
                   type="button"
-                  onClick={() => void updateSettings({ statsSince: null })}
+                  onClick={() => void countAllHistory()}
                   className="cursor-pointer text-accent hover:underline"
                 >
                   Count all history

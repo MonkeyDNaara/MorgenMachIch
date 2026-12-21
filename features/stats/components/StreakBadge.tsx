@@ -1,23 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { useLiveQuery } from "dexie-react-hooks";
 import { TrendingUp } from "lucide-react";
-import { getTasks } from "@/lib/db/tasks";
-import { getSettings } from "@/lib/db/settings";
+import { useSettings, useTasks } from "@/hooks/useServerData";
 import { applyStatsStart, completionsByDay, streakSummary } from "@/features/stats/lib/stats";
 
 /**
  * Small streak pill in the /today header (#219), linking to /stats.
  * Three states from streakSummary: an active streak (something done
  * today), a streak at risk (alive only thanks to yesterday — dashed, with
- * a nudge), and no streak. A live query keeps it current when a task is
- * ticked off on the same page. Renders nothing while loading so the
- * header doesn't flash a wrong state.
+ * a nudge), and no streak. The shared task cache (#553) keeps it current when
+ * a task is ticked off on the same page. Renders nothing while loading (or
+ * when the data can't be loaded) so the header doesn't flash a wrong state.
  */
 export default function StreakBadge() {
-  const tasks = useLiveQuery(() => getTasks(), []);
-  const settings = useLiveQuery(() => getSettings(), []);
+  const { data: tasks } = useTasks();
+  const { data: settings } = useSettings();
   if (tasks === undefined || settings === undefined) return null;
 
   // Same stats start date as /stats (#226).

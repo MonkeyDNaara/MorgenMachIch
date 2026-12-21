@@ -3,8 +3,6 @@ import { ApiError } from "@/server/api/errors";
 
 /** Default body limit for `/api/v1` (#455). */
 export const MAX_JSON_BYTES = 1024 * 1024;
-/** The backup import (#460) carries a whole data set — 5 MB since #544 (was 20 MB). */
-export const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
 
 const NO_STORE = { "Cache-Control": "no-store" };
 

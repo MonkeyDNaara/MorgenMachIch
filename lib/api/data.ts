@@ -1,0 +1,33 @@
+import { z } from "zod";
+import { apiDownload, apiRequest } from "@/lib/api/client";
+import { AppSettingsSchema, type AppSettings } from "@/lib/types";
+import type { SettingsPatchBody } from "@/lib/types/api";
+
+/**
+ * The account-wide calls of `/api/v1` (#553): counts, backup export / import, delete all and
+ * the settings write. Import and delete-all replace or erase the whole account, so callers
+ * reset the query cache afterwards.
+ */
+
+export const DataCountsSchema = z.object({
+  tasks: z.number().int(),
+  taskSeries: z.number().int(),
+  labels: z.number().int(),
+});
+export type DataCounts = z.infer<typeof DataCountsSchema>;
+
+export const getDataCounts = (fetchImpl?: typeof fetch): Promise<DataCounts> =>
+  apiRequest(DataCountsSchema, "/api/v1/data", { fetchImpl });
+
+/** The account as a backup file (text + the server's file name). */
+export const downloadBackup = () => apiDownload("/api/v1/backup");
+
+/** Replaces all tasks, series and labels with `backup` (the file's JSON); answers the counts. */
+export const importBackup = (backup: unknown): Promise<DataCounts> =>
+  apiRequest(DataCountsSchema, "/api/v1/backup", { method: "PUT", body: backup });
+
+export const deleteAllData = (): Promise<void> =>
+  apiRequest(z.undefined(), "/api/v1/data?confirm=delete-all-data", { method: "DELETE" });
+
+export const patchSettings = (body: SettingsPatchBody): Promise<AppSettings> =>
+  apiRequest(AppSettingsSchema, "/api/v1/settings", { method: "PATCH", body });

@@ -21,6 +21,7 @@ export const queryKeys = {
   labels: ["labels"],
   series: ["series"],
   settings: ["settings"],
+  dataCounts: ["dataCounts"],
 } as const;
 
 export const listTasks = (fetchImpl?: typeof fetch): Promise<Task[]> =>

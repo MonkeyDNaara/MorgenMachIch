@@ -1,7 +1,8 @@
 import { backupFileName, buildBackup, parseBackup, serializeBackup } from "@/lib/domain/backup";
 import { limitAccountWrite } from "@/server/api/accountLimit";
 import { handle } from "@/server/api/handle";
-import { MAX_IMPORT_BYTES, ok, readText } from "@/server/api/json";
+import { ok, readText } from "@/server/api/json";
+import { MAX_IMPORT_BYTES } from "@/lib/constants/limits";
 import { readQuery } from "@/server/api/query";
 import { ValidationError } from "@/server/services/errors";
 

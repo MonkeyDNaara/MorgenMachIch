@@ -4,6 +4,7 @@ import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { createQueryClient, queryKeys } from "@/lib/api/queries";
 import { ToastProvider } from "@/components/ui/ToastProvider";
 import { applyTaskPatch } from "@/lib/domain/applyTaskPatch";
+import { buildBackup, parseBackup, serializeBackup } from "@/lib/domain/backup";
 import { LABEL_COLOR_HEXES } from "@/lib/constants/labelColors";
 import {
   DEFAULT_APP_SETTINGS,
@@ -19,12 +20,13 @@ import {
  * Test-only stand-in for `/api/v1` (#550) — replaces the fake IndexedDB of the Dexie era for
  * component tests. Keeps tasks in memory, answers the task routes like the server (contract
  * `{ data }` / `{ error }`; since #551 also label ensure, series create / delete and the
- * settings read; since #552 series patch / counts and label create / patch / delete / usage),
+ * settings read; since #552 series patch / counts and label create / patch / delete / usage;
+ * since #553 data counts, delete all, backup export / import and the settings write),
  * records every call and can refuse the next write.
  */
 
 type Call = { method: string; path: string; body: unknown };
-type Failure = { status: number; code: string; message: string };
+type Failure = { status: number; code: string; message: string; details?: string[] };
 
 export type FakeApi = {
   tasks: Task[];
@@ -85,7 +87,9 @@ export function createFakeApi(
       );
       if (index >= 0) {
         const [{ failure }] = failures.splice(index, 1);
-        return json(failure.status, { error: { code: failure.code, message: failure.message } });
+        const { details, ...error } = failure;
+        const issues = details?.map((message) => ({ path: "", message }));
+        return json(failure.status, { error: issues ? { ...error, details: { issues } } : error });
       }
       return answer(api, deleted, method, path, body);
     }) as unknown as typeof fetch,
@@ -104,6 +108,46 @@ function answer(
   if (method === "GET" && path === "/api/v1/labels") return json(200, { data: api.labels });
   if (method === "GET" && path === "/api/v1/series") return json(200, { data: api.series });
   if (method === "GET" && path === "/api/v1/settings") return json(200, { data: api.settings });
+  if (method === "PATCH" && path === "/api/v1/settings") {
+    api.settings = { ...api.settings, ...(body as Partial<AppSettings>) };
+    return json(200, { data: api.settings });
+  }
+  const counts = () => ({
+    tasks: api.tasks.length,
+    taskSeries: api.series.length,
+    labels: api.labels.length,
+  });
+  if (method === "GET" && path === "/api/v1/data") return json(200, { data: counts() });
+  if (method === "DELETE" && path === "/api/v1/data?confirm=delete-all-data") {
+    api.tasks = [];
+    api.series = [];
+    api.labels = [];
+    api.settings = { ...api.settings, statsSince: null };
+    return new Response(null, { status: 204 });
+  }
+  if (method === "GET" && path === "/api/v1/backup") {
+    const data = { tasks: api.tasks, taskSeries: api.series, labels: api.labels };
+    const text = serializeBackup(buildBackup({ ...data, settings: api.settings }));
+    return new Response(text, {
+      status: 200,
+      headers: { "Content-Disposition": 'attachment; filename="morgenmachich-backup-test.json"' },
+    });
+  }
+  if (method === "PUT" && path === "/api/v1/backup") {
+    const parsed = parseBackup(JSON.stringify(body));
+    if (!parsed.ok) {
+      const issues = parsed.errors.map((message) => ({ path: "", message }));
+      return json(422, {
+        error: { code: "validation", message: "Invalid backup", details: { issues } },
+      });
+    }
+    const { tasks, taskSeries, labels, settings } = parsed.backup.data;
+    api.tasks = tasks;
+    api.series = taskSeries;
+    api.labels = labels;
+    api.settings = { ...api.settings, statsSince: settings.statsSince };
+    return json(200, { data: counts() });
+  }
   if (method === "POST" && path === "/api/v1/labels/ensure") {
     const { names } = body as { names: string[] };
     const created: Label[] = [];
