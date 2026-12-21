@@ -2,8 +2,8 @@ import type { Label } from "@/lib/types";
 
 /**
  * Fixed data for the landing page's quick-add demo (#86): the parser gets
- * these labels instead of the database, so the demo never touches
- * IndexedDB and works the same for every visitor.
+ * these labels instead of the account's, so the demo needs no sign-in
+ * and works the same for every visitor.
  */
 export const DEMO_LABELS: Label[] = [
   { id: "demo-family", name: "Family", color: "#a5a0ff", createdAt: "2026-01-01T00:00:00.000Z" },

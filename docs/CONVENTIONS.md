@@ -156,8 +156,8 @@ label names, backup format) come from `lib/domain`; occurrences are generated on
 
 ### Services (#308)
 
-The server-side twin of `lib/db`, in `server/services/`. A route builds one object per request:
-`services({ db: getDb(), userId, source })` — same function names and arguments as `lib/db`.
+The service layer in `server/services/`. A route builds one object per request:
+`services({ db: getDb(), userId, source })` — one function per operation, scoped to the user.
 
 - **User scope:** every query filters by `ctx.userId`; ids from the request (labels on a task, a
   series id) are checked to belong to the same user (`ForbiddenError`). Another user's record looks

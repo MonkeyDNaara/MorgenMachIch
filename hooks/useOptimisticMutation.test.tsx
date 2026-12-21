@@ -149,6 +149,45 @@ describe("useOptimisticMutation (#549)", () => {
     await waitFor(() => expect(client.isMutating()).toBe(0));
   });
 
+  it("with `serial`, a refused first change keeps the waiting second change visible (#554)", async () => {
+    client.setQueryData<Item[]>(KEY, [
+      { id: "a", done: false },
+      { id: "b", done: false },
+    ]);
+    const answers: { resolve: () => void; reject: (e: Error) => void }[] = [];
+    const mutationFn = vi.fn(
+      () => new Promise<void>((resolve, reject) => answers.push({ resolve, reject })),
+    );
+    const { result } = renderHook(
+      () =>
+        useOptimisticMutation<string, unknown, Item[]>({
+          mutationFn,
+          queryKey: KEY,
+          serial: true,
+          apply: (items, id) =>
+            items.map((item) => (item.id === id ? { ...item, done: !item.done } : item)),
+          rollback: (items, id, previous) =>
+            items.map((item) =>
+              item.id === id ? (previous?.find((p) => p.id === id) ?? item) : item,
+            ),
+        }),
+      { wrapper },
+    );
+    act(() => result.current.mutate("a"));
+    await waitFor(() => expect(mutationFn).toHaveBeenCalledTimes(1));
+    act(() => result.current.mutate("b"));
+    await waitFor(() => expect(cached()?.find((i) => i.id === "b")?.done).toBe(true));
+    act(() => answers[0].reject(new ApiRequestError(403, "forbidden", "Not yours.")));
+    await waitFor(() => expect(mutationFn).toHaveBeenCalledTimes(2));
+    // "a" is back, the waiting "b" still shows its change.
+    expect(cached()).toEqual([
+      { id: "a", done: false },
+      { id: "b", done: true },
+    ]);
+    act(() => answers[1].resolve());
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+  });
+
   it("takes the toast text from the variables", async () => {
     const { result } = renderHook(
       () =>

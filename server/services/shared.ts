@@ -16,7 +16,7 @@ export function isUuid(id: string): boolean {
 
 /**
  * Serialises one user's writes of one kind (`scope`, e.g. "labels") inside a transaction:
- * Postgres runs transactions in parallel, Dexie never did. Released at commit/rollback.
+ * Postgres runs transactions in parallel. Released at commit/rollback.
  */
 export async function lockUserScope(tx: Database, scope: string, userId: string): Promise<void> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`${scope}:${userId}`}, 0))`);

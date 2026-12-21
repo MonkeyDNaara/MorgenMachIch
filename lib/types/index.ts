@@ -7,9 +7,9 @@ import { isValidTimeZone } from "@/lib/date/timeZone";
  * Shared domain schemas + types (Task, TaskSeries, Subtask, Label).
  *
  * Zod schemas are the single source of truth: TypeScript types are derived
- * from them via `z.infer`, and the same schemas are used by `lib/db` to
- * validate data at the storage boundary (before writing to Dexie, and when
- * reading rows back out). Everything else imports the types from here
+ * from them via `z.infer`, and the same schemas validate data at the
+ * boundaries: the server's services on every write and read, `lib/api` on
+ * every answer. Everything else imports the types from here
  * rather than redeclaring shapes locally.
  */
 

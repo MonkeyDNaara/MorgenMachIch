@@ -38,6 +38,7 @@ export class ApiRequestError extends Error {
  */
 export function messageOf(error: unknown, fallback: string): string {
   if (!(error instanceof ApiRequestError)) return fallback;
+  // "unknown" = an answer without the error contract (UNKNOWN_MESSAGE), so nothing to show.
   return error.status < 500 && error.code !== "unknown" ? error.message : fallback;
 }
 

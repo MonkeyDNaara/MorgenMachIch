@@ -50,7 +50,7 @@ export const HERO = {
   lead: "Tasks, a calendar, routines that repeat on their own and a quick-add that understands “Call mom fri 3pm”. Fast, installable, and your tasks follow you to every device.",
   signUpCta: "Create an account",
   appCta: "Open the app",
-  note: "Sign-up needs an invite code · your tasks live in your account",
+  note: "Sign up with your email · your tasks live in your account",
 };
 
 export const QUICK_ADD_DEMO = {

@@ -14,7 +14,7 @@ import {
   type TaskPatchInput,
 } from "@/lib/api/tasks";
 import { isBacklogTask, planBacklogReorder } from "@/lib/domain/backlog";
-import { applyTaskPatch } from "@/lib/domain/applyTaskPatch";
+import { applyTaskPatch, revertTaskPatch } from "@/lib/domain/applyTaskPatch";
 import { useOptimisticMutation } from "@/hooks/useOptimisticMutation";
 import { useToast } from "@/components/ui/ToastProvider";
 
@@ -125,6 +125,12 @@ export function usePatchTask() {
     serial: true,
     apply: (tasks, { id, patch }) =>
       tasks.map((task) => (task.id === id ? applyTaskPatch(task, patch) : task)),
+    // Only this patch's fields go back, so a waiting later click stays visible (#554).
+    rollback: (tasks, { id, patch }, previous) => {
+      const before = previous.find((task) => task.id === id);
+      if (!before) return tasks;
+      return tasks.map((task) => (task.id === id ? revertTaskPatch(task, before, patch) : task));
+    },
     refuse: ({ id }) => refuseTemp(id),
     errorMessage: (variables) => variables.errorMessage,
   });

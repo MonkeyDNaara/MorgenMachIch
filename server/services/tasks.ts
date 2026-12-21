@@ -17,10 +17,10 @@ import {
 import { occurrenceServices } from "@/server/services/occurrences";
 import { checkLabelIds, isUuid, lockUserScope } from "@/server/services/shared";
 
-/** Fields callers may change after creation (same as `lib/db`). */
+/** Fields callers may change after creation. */
 export type TaskPatch = Partial<Omit<Task, "id" | "createdAt" | "updatedAt">>;
 
-/** Task services (#406) — the server twin of `lib/db/tasks.ts`. */
+/** Task services (#406). */
 export function taskServices(ctx: ServiceContext) {
   const { db, userId, source } = ctx;
   const live = and(eq(tasks.userId, userId), isNull(tasks.deletedAt));
@@ -152,7 +152,7 @@ export function taskServices(ctx: ServiceContext) {
   }
 
   /**
-   * Like `lib/db`, plus the rules the schema leaves to code: `completedAt` belongs to the
+   * Plus the rules the schema leaves to code: `completedAt` belongs to the
    * server (set when a task becomes done, kept while it stays done, cleared otherwise),
    * and `seriesId` can't change here — detaching is a series operation (#407).
    */

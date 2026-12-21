@@ -21,3 +21,17 @@ export function applyTaskPatch(task: Task, patch: TaskPatchInput, now: Date = ne
       status !== "done" ? null : task.status === "done" ? task.completedAt : now.toISOString(),
   };
 }
+
+/**
+ * Undoes one refused patch on `current` (#554): the patched fields (and `completedAt` with a
+ * status) go back to `before`, every other field keeps its current value — so a later change
+ * that is still waiting for the server stays visible.
+ */
+export function revertTaskPatch(current: Task, before: Task, patch: TaskPatchInput): Task {
+  const reverted: Task = { ...current };
+  for (const key of Object.keys(patch) as (keyof TaskPatchInput & keyof Task)[]) {
+    Object.assign(reverted, { [key]: before[key] });
+  }
+  if ("status" in patch) reverted.completedAt = before.completedAt;
+  return reverted;
+}

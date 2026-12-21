@@ -128,6 +128,12 @@ describe("messageOf (#554)", () => {
     ).toBe("Fallback");
     expect(messageOf(new Error("boom"), "Fallback")).toBe("Fallback");
   });
+
+  it("uses the fallback for a 4xx without the error contract (e.g. a proxy page)", async () => {
+    const fetchImpl = vi.fn(async () => new Response("<html>Not found</html>", { status: 404 }));
+    const error = await apiRequest(Item, "/api/v1/x", { fetchImpl }).catch((e: unknown) => e);
+    expect(messageOf(error, "Fallback")).toBe("Fallback");
+  });
 });
 
 describe("apiDownload (#553)", () => {

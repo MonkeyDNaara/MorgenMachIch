@@ -25,13 +25,13 @@ import { parseRows, rowToSeries, seriesToRow } from "@/server/services/mappers";
 import { occurrenceServices } from "@/server/services/occurrences";
 import { checkLabelIds, isUuid, lockUserScope } from "@/server/services/shared";
 
-/** Fields callers may change after creation (same as `lib/db`). */
+/** Fields callers may change after creation. */
 export type TaskSeriesPatch = Partial<Omit<TaskSeries, "id" | "createdAt" | "updatedAt">>;
 
 const sameList = (a: readonly unknown[], b: readonly unknown[]) =>
   JSON.stringify(a) === JSON.stringify(b);
 
-/** Series services (#407) — the server twin of `lib/db/taskSeries.ts`. */
+/** Series services (#407). */
 export function seriesServices(ctx: ServiceContext) {
   const { db, userId, source } = ctx;
   const { topUpSeries } = occurrenceServices(ctx);
