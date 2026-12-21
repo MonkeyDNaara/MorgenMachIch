@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import StatsView from "@/features/stats/components/StatsView";
 import StreakBadge from "@/features/stats/components/StreakBadge";
 import { queryKeys } from "@/lib/api/queries";
 import { DEFAULT_APP_SETTINGS } from "@/lib/types";
-import { makeTask } from "@/lib/test/factories";
+import { localDate, makeTask } from "@/lib/test/factories";
 import { apiWrapper, createFakeApi, type FakeApi } from "@/lib/test/fakeApi";
 
 let api: FakeApi;
@@ -18,13 +18,25 @@ class NoopResizeObserver {
   disconnect() {}
 }
 
+const NOW = localDate(2026, 12, 21, 12);
+
+// Only `Date` is faked, so timers, promises and userEvent run as usual.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+});
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 const doneToday = () =>
-  makeTask({ status: "done", completedAt: new Date().toISOString(), title: "Done" });
+  makeTask({
+    status: "done",
+    completedAt: localDate(2026, 12, 21, 9).toISOString(),
+    title: "Done",
+  });
 
 function setup(ui: React.ReactElement, statsSince: string | null = null, failTasks = false) {
   api = createFakeApi({
@@ -70,7 +82,7 @@ describe("StreakBadge on the API (#553)", () => {
   });
 
   it("follows the server's stats start date", async () => {
-    setup(<StreakBadge />, new Date(Date.now() + 86_400_000).toISOString());
+    setup(<StreakBadge />, localDate(2026, 12, 22).toISOString());
     expect(await screen.findByText("Start a streak")).toBeTruthy();
   });
 });

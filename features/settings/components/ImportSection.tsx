@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Upload } from "lucide-react";
-import { downloadBackup, importBackup, type DataCounts } from "@/lib/api/data";
+import { downloadBackup, getDataCounts, importBackup, type DataCounts } from "@/lib/api/data";
+import { queryKeys } from "@/lib/api/queries";
 import { backupFileName, parseBackup, type BackupFile } from "@/lib/domain/backup";
 import { useDataCounts } from "@/hooks/useServerData";
 import { downloadTextFile } from "@/features/settings/lib/downloadFile";
@@ -100,9 +101,17 @@ export default function ImportSection() {
     setError(null);
     try {
       // Safety net first: if this download can't be produced, nothing has
-      // been replaced yet. An empty account has nothing worth saving; unknown
-      // counts are treated as "has data".
-      const hasData = currentCounts === undefined || !isEmpty(currentCounts);
+      // been replaced yet. An empty account has nothing worth saving. The
+      // counts are read fresh here (the cached ones may be older than the
+      // last change); unknown counts are treated as "has data".
+      const fresh = await queryClient
+        .fetchQuery({
+          queryKey: queryKeys.dataCounts,
+          queryFn: () => getDataCounts(),
+          staleTime: 0,
+        })
+        .catch(() => undefined);
+      const hasData = fresh === undefined || !isEmpty(fresh);
       if (hasData) {
         const { text } = await downloadBackup();
         downloadTextFile(backupFileName(new Date(), "before-import"), text);

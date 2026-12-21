@@ -55,6 +55,15 @@ describe("DangerZoneSection on the API (#553)", () => {
     await waitFor(() => expect(client.getQueryData(queryKeys.tasks)).toBeUndefined());
   });
 
+  it("reads the counts fresh on mount, not from an older cache", async () => {
+    const wrapper = apiWrapper(api);
+    client = wrapper.client;
+    client.setQueryData(queryKeys.dataCounts, { tasks: 0, taskSeries: 0, labels: 0 });
+    render(<DangerZoneSection />, { wrapper: wrapper.Wrapper });
+    await openConfirm();
+    expect(screen.getByText("2 tasks, 1 recurring series and 1 label")).toBeTruthy();
+  });
+
   it("sends nothing on Cancel", async () => {
     setup();
     await openConfirm();

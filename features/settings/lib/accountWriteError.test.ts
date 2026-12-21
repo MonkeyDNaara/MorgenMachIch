@@ -30,6 +30,8 @@ describe("describeAccountWriteError (#553)", () => {
     [413, "payload_too_large", "The request body is larger than 5 MB."],
     [429, "rate_limited", "Too many imports or deletes. Try again in a few minutes."],
     [0, "network", "No connection. Check the network and try again."],
+    [401, "unauthorized", "Sign in again."],
+    [403, "forbidden", "This needs a signed-in session."],
   ])("keeps the API's message for %i", (status, code, message) => {
     expect(describeAccountWriteError(new ApiRequestError(status, code, message), FALLBACK)).toEqual(
       { message, details: [] },

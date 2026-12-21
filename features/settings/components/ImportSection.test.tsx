@@ -111,6 +111,39 @@ describe("ImportSection on the API (#553)", () => {
     expect(downloadTextFile).not.toHaveBeenCalled();
   });
 
+  it("downloads the safety backup when data arrived after the screen loaded its counts", async () => {
+    api.tasks = [];
+    const input = setup();
+    await choose(input, backupText(["New"]));
+    expect(await screen.findByText(/Your account is empty/)).toBeTruthy();
+    // Another tab adds a task: the counts on screen are now older than the server.
+    api.tasks = [makeTask({ title: "Added elsewhere" })];
+    await userEvent.click(
+      screen.getByRole("button", { name: "Replace everything with this file" }),
+    );
+    await screen.findByText(/Import complete/);
+    const order = api.calls.map((c) => `${c.method} ${c.path}`);
+    expect(order.indexOf("GET /api/v1/backup")).toBeGreaterThan(-1);
+    expect(order.indexOf("GET /api/v1/backup")).toBeLessThan(order.indexOf("PUT /api/v1/backup"));
+    expect(downloadTextFile).toHaveBeenCalledTimes(1);
+  });
+
+  it("imports nothing when the safety backup can't be downloaded", async () => {
+    api.failNext("GET", { status: 500 }, "/backup");
+    const input = setup();
+    await choose(input, backupText(["New"]));
+    await screen.findByText(/In your account now:/);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Replace everything with this file" }),
+    );
+    expect(
+      await screen.findByText(/Import failed — your existing data was not changed/),
+    ).toBeTruthy();
+    expect(api.writes()).toEqual([]);
+    expect(downloadTextFile).not.toHaveBeenCalled();
+    expect(api.tasks.map((t) => t.title)).toEqual(["Old"]);
+  });
+
   it("shows the rate limit (429) and keeps the data", async () => {
     api.failNext("PUT", {
       status: 429,

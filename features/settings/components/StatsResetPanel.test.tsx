@@ -5,13 +5,21 @@ import userEvent from "@testing-library/user-event";
 import StatsResetPanel from "@/features/settings/components/StatsResetPanel";
 import { startOfLocalDay } from "@/features/stats/lib/stats";
 import { DEFAULT_APP_SETTINGS } from "@/lib/types";
+import { localDate } from "@/lib/test/factories";
 import { apiWrapper, createFakeApi, type FakeApi } from "@/lib/test/fakeApi";
 
 let api: FakeApi;
+const NOW = localDate(2026, 12, 21, 12);
 
+// Only `Date` is faked, so timers, promises and userEvent run as usual.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+});
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 function setup(statsSince: string | null) {
@@ -22,8 +30,6 @@ function setup(statsSince: string | null) {
 }
 
 describe("StatsResetPanel on the API (#553)", () => {
-  beforeEach(() => vi.unstubAllGlobals());
-
   it("saves today's start as statsSince on the server after one confirm", async () => {
     setup(null);
     await userEvent.click(screen.getByRole("button", { name: /Reset stats…/ }));
@@ -34,7 +40,7 @@ describe("StatsResetPanel on the API (#553)", () => {
     expect(patch).toEqual({
       method: "PATCH",
       path: "/api/v1/settings",
-      body: { statsSince: startOfLocalDay(new Date()).toISOString() },
+      body: { statsSince: startOfLocalDay(NOW).toISOString() },
     });
   });
 
