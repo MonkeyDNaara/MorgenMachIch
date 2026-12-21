@@ -31,6 +31,16 @@ export class ApiRequestError extends Error {
   }
 }
 
+/**
+ * The text to show for a failed call (#554): no answer or a 4xx keeps the API's own message
+ * (e.g. 403 "not your label", 422 "invalid task"); a server error and anything that isn't an
+ * `ApiRequestError` get `fallback`, since a 500 says nothing useful.
+ */
+export function messageOf(error: unknown, fallback: string): string {
+  if (!(error instanceof ApiRequestError)) return fallback;
+  return error.status < 500 && error.code !== "unknown" ? error.message : fallback;
+}
+
 /** Thrown when a change is attempted while the browser is offline. */
 export function offlineError(): ApiRequestError {
   return new ApiRequestError(0, "network", "You're offline. Changes can't be saved right now.");

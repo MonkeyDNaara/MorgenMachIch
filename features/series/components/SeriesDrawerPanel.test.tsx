@@ -66,7 +66,8 @@ describe("SeriesDrawerPanel load (#552)", () => {
     api.failNext("GET", { status: 401, code: "unauthorized", message: "Sign in" }, "/series");
     setup("s1", { cached: false });
     expect(await screen.findByText(/couldn't be loaded/)).toBeTruthy();
-    expect(screen.getByText("Couldn't load this series — try again.")).toBeTruthy();
+    // Since #554 a 4xx keeps the API's own message.
+    expect(screen.getByText("Sign in")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   });
 });

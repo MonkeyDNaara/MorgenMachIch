@@ -19,7 +19,7 @@ export default function SettingsView({ isOwner = false }: { isOwner?: boolean })
       <PageHeader
         className="pt-2 pb-2"
         title="Settings"
-        meta="Your data stays in this browser unless you export it."
+        meta="Your data lives in your account. Export a backup any time."
       />
       <AccountSection />
       <AppearanceSection />

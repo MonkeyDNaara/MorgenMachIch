@@ -11,21 +11,20 @@ import UpdateToast from "@/features/pwa/components/UpdateToast";
 import MarkAppVisited from "@/features/site/components/MarkAppVisited";
 import TaskDrawer from "@/features/tasks/components/drawer/TaskDrawer";
 import SeriesDrawer from "@/features/series/components/SeriesDrawer";
-import OccurrenceSync from "@/features/series/components/OccurrenceSync";
 import { TaskDrawerProvider } from "@/features/tasks/components/drawer/TaskDrawerProvider";
 import { SeriesDrawerProvider } from "@/features/series/components/SeriesDrawerProvider";
 import { CommandPaletteProvider } from "@/features/command-palette/components/CommandPaletteProvider";
 import { isOwner } from "@/server/auth/isOwner";
 import CommandPalette from "@/features/command-palette/components/CommandPalette";
 
-// The app pages show nothing without local data — keep them out of search
+// The app pages show nothing without an account — keep them out of search
 // results (#377). They stay crawlable, so the noindex is seen.
 export const metadata: Metadata = { robots: { index: false } };
 
 /**
  * The app shell (#83, moved from the root layout): navigation, FAB,
  * drawers, command palette, toasts, the server-data cache (#549) and the
- * offline banner — and, until #554, everything that reads IndexedDB.
+ * offline banner. Every page reads the signed-in account's data (#314).
  * The route group `(app)` doesn't change any URL; it only keeps all of
  * this off the landing page.
  */
@@ -36,7 +35,6 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   return (
     <>
       <MarkAppVisited />
-      <OccurrenceSync />
       <QueryProvider>
         {/* Reads the cached task list (#551), so it lives inside the provider. */}
         <TitleCount />

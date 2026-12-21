@@ -123,6 +123,32 @@ describe("useOptimisticMutation (#549)", () => {
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
+  it("with `serial`, shows both clicks at once but sends the second after the first (#554)", async () => {
+    const answers: (() => void)[] = [];
+    const mutationFn = vi.fn(() => new Promise<void>((resolve) => answers.push(resolve)));
+    const { result } = renderHook(
+      () =>
+        useOptimisticMutation<string, unknown, Item[]>({
+          mutationFn,
+          queryKey: KEY,
+          serial: true,
+          apply: (items, id) =>
+            items.map((item) => (item.id === id ? { ...item, done: !item.done } : item)),
+        }),
+      { wrapper },
+    );
+    act(() => result.current.mutate("a"));
+    await waitFor(() => expect(mutationFn).toHaveBeenCalledTimes(1));
+    act(() => result.current.mutate("a"));
+    // The second click shows at once, but its request waits for the first answer.
+    await waitFor(() => expect(cached()).toEqual([{ id: "a", done: false }]));
+    expect(mutationFn).toHaveBeenCalledTimes(1);
+    act(() => answers[0]());
+    await waitFor(() => expect(mutationFn).toHaveBeenCalledTimes(2));
+    act(() => answers[1]());
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+  });
+
   it("takes the toast text from the variables", async () => {
     const { result } = renderHook(
       () =>

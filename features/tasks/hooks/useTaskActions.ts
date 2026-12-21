@@ -114,11 +114,15 @@ export type TaskPatchVariables = {
   errorMessage?: string;
 };
 
-/** A patch of one task, shown at once. */
+/**
+ * A patch of one task, shown at once. Patches go out one after another (`serial`, #554), so
+ * two quick clicks on the same task reach the server in order and the refetch shows the last.
+ */
 export function usePatchTask() {
   return useOptimisticMutation<TaskPatchVariables, Task, Task[]>({
     mutationFn: ({ id, patch }) => patchTask(id, patch),
     queryKey: queryKeys.tasks,
+    serial: true,
     apply: (tasks, { id, patch }) =>
       tasks.map((task) => (task.id === id ? applyTaskPatch(task, patch) : task)),
     refuse: ({ id }) => refuseTemp(id),

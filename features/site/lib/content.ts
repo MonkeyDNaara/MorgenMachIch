@@ -21,7 +21,7 @@ import {
  */
 export const SITE_LINKS = {
   app: "/dashboard",
-  sampleData: "/dashboard?sample=1",
+  signUp: "/sign-up",
   repo: "https://github.com/MonkeyDNaara/MorgenMachIch",
   github: "https://github.com/MonkeyDNaara",
   linkedin: "https://www.linkedin.com/in/niko-klam/",
@@ -32,7 +32,7 @@ export const SEO = {
   siteName: "MorgenMachIch",
   title: "MorgenMachIch — a to-do app for today and Morgen",
   description:
-    "A to-do app with a calendar, repeating routines and a quick-add that understands “Call mom fri 3pm”. Installable, works offline, your data stays in your browser.",
+    "A to-do app with a calendar, repeating routines and a quick-add that understands “Call mom fri 3pm”. Installable, with your tasks in your account on every device.",
 };
 
 /** Anchor links in the site header. */
@@ -47,10 +47,10 @@ export const HERO = {
   titleStart: "Today, sorted.",
   titleEnd: "The rest can wait for",
   titleBrand: "Morgen.",
-  lead: "Tasks, a calendar, routines that repeat on their own and a quick-add that understands “Call mom fri 3pm”. Fast, installable, and your data stays in your browser.",
-  sampleCta: "Try it with sample data",
+  lead: "Tasks, a calendar, routines that repeat on their own and a quick-add that understands “Call mom fri 3pm”. Fast, installable, and your tasks follow you to every device.",
+  signUpCta: "Create an account",
   appCta: "Open the app",
-  note: "No sign-up · sample data only fills an empty app · works offline",
+  note: "Sign-up needs an invite code · your tasks live in your account",
 };
 
 export const QUICK_ADD_DEMO = {
@@ -95,7 +95,7 @@ export const FEATURES: Feature[] = [
   {
     icon: Download,
     title: "Install it",
-    text: "Opens like a native app, works offline and shows today's count on its icon.",
+    text: "Opens like a native app and shows today's count on its icon.",
   },
   {
     icon: SunMoon,
@@ -105,7 +105,7 @@ export const FEATURES: Feature[] = [
   {
     icon: HardDriveDownload,
     title: "Your data, your file",
-    text: "Everything stays in your browser. Export a backup any time, import it anywhere.",
+    text: "Your tasks live in your account. Export a backup any time, import it anywhere.",
   },
 ];
 
@@ -166,8 +166,12 @@ export const STACK: { name: string; why: string }[] = [
     why: "One schema per entity: types at compile time, validation at the storage boundary.",
   },
   {
-    name: "Dexie (IndexedDB)",
-    why: "Local-first. Only lib/db talks to storage, so a hosted API can replace it.",
+    name: "Postgres (Neon) + Drizzle",
+    why: "Data per account behind a versioned /api/v1; every service is scoped to the signed-in user.",
+  },
+  {
+    name: "TanStack Query",
+    why: "One cache for the server data: instant updates that roll back when the server says no.",
   },
   {
     name: "Tailwind + DaisyUI",
@@ -191,7 +195,7 @@ export const DECISIONS: { tag: string; title: string; text: string }[] = [
   {
     tag: "Ordering",
     title: "Fractional indexing",
-    text: "Moving a task writes one short key between its neighbours instead of renumbering the list — ready for a database later.",
+    text: "Moving a task writes one short key between its neighbours instead of renumbering the list — the same keys now sort tasks in Postgres.",
   },
   {
     tag: "Testing",

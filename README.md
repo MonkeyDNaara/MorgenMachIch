@@ -16,13 +16,13 @@ if it's been idle)_
 
 - [Next.js](https://nextjs.org) (App Router) + React + TypeScript
 - [Tailwind CSS](https://tailwindcss.com) + [DaisyUI](https://daisyui.com)
-- [Dexie.js](https://dexie.org) (IndexedDB) for the app's data today —
-  the repository layer in `lib/db` is the only place that talks to storage,
-  so the move to the hosted database stays contained there
+- [TanStack Query](https://tanstack.com/query) as the client cache for the
+  account's data: instant (optimistic) changes with rollback, `lib/api` is
+  the only place that talks to `/api/v1`
 - [Neon](https://neon.tech) (Postgres, Frankfurt) +
   [Drizzle ORM](https://orm.drizzle.team) over postgres.js for the
   server-side service layer in `server/` (tested with
-  [PGlite](https://pglite.dev)); Neon Auth for the upcoming login
+  [PGlite](https://pglite.dev)); Neon Auth for the accounts
 - [Zod](https://zod.dev) — schemas in `lib/types` are the source of truth
   for both compile-time types and runtime validation at the storage
   boundary
@@ -53,11 +53,11 @@ Dependency install scripts are blocked by npm 11; the reviewed ones are listed i
 Open [http://localhost:3000](http://localhost:3000) for the landing page; once a browser has
 opened the app, `/` goes straight to `/dashboard` (`/?landing` shows the landing page anyway).
 
-### Database (in progress)
+### Database
 
-The hosted database (Neon Postgres in Frankfurt + Drizzle ORM, epic #298) is being built; the app
-itself still keeps tasks in the browser. To work on the server side, copy `.env.example` to
-`.env.local`, fill in the connection strings of the Neon `dev` branch, then:
+All data lives in Neon Postgres in Frankfurt (Drizzle ORM, epic #298); every app page needs an
+account. For local work, copy `.env.example` to `.env.local`, fill in the connection strings of
+the Neon `dev` branch, then:
 
 ```bash
 npm run db:check     # one query against the database, prints the timing
@@ -85,7 +85,8 @@ The app is a PWA: it can be installed (Chrome/Edge install icon, iPhone
 service worker (`features/pwa/sw/`, built into `public/sw.js` by `npm run sw`, which runs
 before every build) caches the app shell: build files cache-first, pages
 network-first with a 3 s timeout, and an offline page for pages not cached yet.
-Your tasks themselves live in the browser (IndexedDB) and are always available.
+Your tasks live in your account on the server: offline the app shows the last loaded state
+and refuses changes with a banner instead of queueing them.
 
 The worker is only registered in production builds. To try it locally:
 
@@ -102,7 +103,10 @@ checkbox. Open a few pages, go offline and reload.
 The screenshots on the landing page (`public/site/screens/`, four views in
 light and dark) and the link-preview image (`app/opengraph-image.jpg`, from
 `scripts/og-card.html`) are made by a script from the sample data, so they
-never drift from the real app. Regenerate them after any visible design change:
+never drift from the real app. Regenerate them after any visible design change.
+
+> Since #554 the app has no anonymous sample data anymore, so the script's `?sample=1` step no
+> longer works; it needs a signed-in test account with seeded data first (follow-up).
 
 ```bash
 npx playwright install chromium   # once per machine
@@ -225,12 +229,12 @@ Built epic by epic — every decision is recorded in [PLANNING.md](./docs/PLANNI
 - **PWA:** installable, own logo, offline app shell, update toast
 - **Landing page** with a live quick-add demo, generated screenshots, Open Graph image, Impressum and privacy notice
 - **Quality:** 1400+ Vitest tests in four time zones, Prettier, ESLint layer rules, CI on every pull request
-- **Accounts:** sign-up with an emailed code, sign-in, password reset, account in the navigation — Neon Auth, rate-limited; the login gate for the app pages is ready but off until sync arrives
+- **Accounts:** sign-up with an emailed code, sign-in, password reset, account in the navigation — Neon Auth, rate-limited; every app page needs an account, and your data follows you to every device (#314)
 - **Server layer:** Neon Postgres in Frankfurt, Drizzle schema and migrations, a user-scoped service layer with server-side recurrence, tested against PGlite; `/api/v1` routes for settings, labels, tasks, recurring series, backup export / import and the training data, with changes feeds (`updatedSince`, paged) — documented in [docs/API.md](./docs/API.md)
 - **Training** (owner only for now): `/training` logs home workouts — circuit, EMOM, sets — with "Repeat last", reps per round and autosave, and an interval timer with beeps, full-page phase colours and a wake lock; completed trainings reach the owner's Second Brain through a read-only API key
 - **API keys** for n8n and Claude: hashed, scoped (`read`, `write`, `health:read`, …), never allowed to delete, rate-limited and revocable at once; created, shown once and revoked in Settings
 - **Hosting:** Render in Frankfurt on [morgenmachich.de](https://morgenmachich.de)
 
-**In progress:** Hosted Database & API (#298) — a feature test and one security review over the API routes (#310), then the app moves its tasks from browser storage (IndexedDB) to the database. Today Dashboard phase 2 (#419): entries written by agents, Apple Health and the Training widget.
+**In progress:** Hosted Database & API (#298) — the app now keeps all data in the account (#314); next the import of older browser backups (#313). Today Dashboard phase 2 (#419): entries written by agents, Apple Health and the Training widget.
 
 **Planned:** automation and a "second brain" with n8n and Claude/Obsidian (#300), feedback & admin (#323), projects with their own backlog (#435).
