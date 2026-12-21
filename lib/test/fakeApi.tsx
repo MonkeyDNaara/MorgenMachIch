@@ -7,6 +7,7 @@ import { applyTaskPatch } from "@/lib/domain/applyTaskPatch";
 import { LABEL_COLOR_HEXES } from "@/lib/constants/labelColors";
 import {
   DEFAULT_APP_SETTINGS,
+  LabelSchema,
   TaskSeriesSchema,
   type AppSettings,
   type Label,
@@ -18,7 +19,8 @@ import {
  * Test-only stand-in for `/api/v1` (#550) — replaces the fake IndexedDB of the Dexie era for
  * component tests. Keeps tasks in memory, answers the task routes like the server (contract
  * `{ data }` / `{ error }`; since #551 also label ensure, series create / delete and the
- * settings read), records every call and can refuse the next write.
+ * settings read; since #552 series patch / counts and label create / patch / delete / usage),
+ * records every call and can refuse the next write.
  */
 
 type Call = { method: string; path: string; body: unknown };
@@ -145,6 +147,60 @@ function answer(
     api.series = api.series.filter((s) => s.id !== id);
     if (seriesMatch[2] === "all") api.tasks = api.tasks.filter((t) => t.seriesId !== id);
     return new Response(null, { status: 204 });
+  }
+  const seriesPath = path.match(/^\/api\/v1\/series\/([^/?]+)(\/occurrences)?$/);
+  if (seriesPath) {
+    const id = decodeURIComponent(seriesPath[1]);
+    const series = api.series.find((s) => s.id === id);
+    if (!series) return json(404, { error: { code: "not_found", message: "Series not found" } });
+    if (seriesPath[2]) {
+      const own = api.tasks.filter((t) => t.seriesId === id);
+      const upcoming = own.filter((t) => t.status === "open").length;
+      return json(200, { data: { upcoming, total: own.length } });
+    }
+    if (method === "PATCH") {
+      const next = TaskSeriesSchema.parse({ ...series, ...(body as object) });
+      api.series = api.series.map((s) => (s.id === id ? next : s));
+      return json(200, { data: next });
+    }
+  }
+  if (method === "POST" && path === "/api/v1/labels") {
+    const input = body as { name: string; color: string };
+    if (api.labels.some((l) => l.name.toLowerCase() === input.name.toLowerCase())) {
+      return json(422, { error: { code: "validation", message: "Invalid label" } });
+    }
+    const label = LabelSchema.parse({
+      ...input,
+      id: crypto.randomUUID(),
+      createdAt: new Date().toISOString(),
+    });
+    api.labels = [...api.labels, label];
+    return json(201, { data: label });
+  }
+  const labelPath = path.match(/^\/api\/v1\/labels\/([^/?]+)(\/usage)?$/);
+  if (labelPath) {
+    const id = decodeURIComponent(labelPath[1]);
+    const label = api.labels.find((l) => l.id === id);
+    if (!label) return json(404, { error: { code: "not_found", message: "Label not found" } });
+    if (labelPath[2]) {
+      const taskCount = api.tasks.filter((t) => t.labelIds.includes(id)).length;
+      return json(200, { data: { taskCount } });
+    }
+    if (method === "PATCH") {
+      const next = LabelSchema.parse({ ...label, ...(body as object) });
+      api.labels = api.labels.map((l) => (l.id === id ? next : l));
+      return json(200, { data: next });
+    }
+    if (method === "DELETE") {
+      api.labels = api.labels.filter((l) => l.id !== id);
+      const drop = <T extends { labelIds: string[] }>(item: T) => ({
+        ...item,
+        labelIds: item.labelIds.filter((labelId) => labelId !== id),
+      });
+      api.tasks = api.tasks.map(drop);
+      api.series = api.series.map(drop);
+      return new Response(null, { status: 204 });
+    }
   }
   if (method === "POST" && path === "/api/v1/tasks") {
     const input = body as Partial<Task> & { title: string };

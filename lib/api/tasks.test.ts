@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTask, deleteTask, patchTask, reorderTask, restoreTask } from "@/lib/api/tasks";
-import { ensureLabels } from "@/lib/api/labels";
-import { createSeries, deleteSeries } from "@/lib/api/series";
+import {
+  createLabel,
+  deleteLabel,
+  ensureLabels,
+  getLabelUsage,
+  patchLabel,
+} from "@/lib/api/labels";
+import { createSeries, deleteSeries, getSeriesOccurrences, patchSeries } from "@/lib/api/series";
 import { LABEL_COLOR_HEXES } from "@/lib/constants/labelColors";
 import type { Task, TaskSeries } from "@/lib/types";
 
@@ -124,5 +130,59 @@ describe("label and series writes (#550)", () => {
       path: "/api/v1/series/s%2F1?occurrences=all",
       method: "DELETE",
     });
+  });
+});
+
+describe("series and label edits (#552)", () => {
+  const label = { id: "l1", name: "home", color: LABEL_COLOR_HEXES[0], createdAt: task.createdAt };
+
+  it("patches a series and reads its occurrence counts", async () => {
+    let last = stubFetch(200, {
+      data: {
+        id: "s1",
+        title: "Gym",
+        priority: "none",
+        labelIds: [],
+        subtaskTemplate: [],
+        recurrence: { frequency: "daily", interval: 1 },
+        startDate: "2026-12-07T07:00:00.000Z",
+        allDay: false,
+        active: false,
+        createdAt: task.createdAt,
+        updatedAt: task.createdAt,
+      },
+    });
+    await expect(patchSeries("s/1", { active: false })).resolves.toMatchObject({ active: false });
+    expect(last()).toEqual({
+      path: "/api/v1/series/s%2F1",
+      method: "PATCH",
+      body: { active: false },
+    });
+
+    last = stubFetch(200, { data: { upcoming: 3, total: 7 } });
+    await expect(getSeriesOccurrences("s1")).resolves.toEqual({ upcoming: 3, total: 7 });
+    expect(last()).toMatchObject({ path: "/api/v1/series/s1/occurrences", method: "GET" });
+  });
+
+  it("creates, renames, deletes a label and reads its usage", async () => {
+    let last = stubFetch(201, { data: label });
+    await expect(createLabel({ name: "home", color: label.color })).resolves.toEqual(label);
+    expect(last()).toEqual({
+      path: "/api/v1/labels",
+      method: "POST",
+      body: { name: "home", color: label.color },
+    });
+
+    last = stubFetch(200, { data: { ...label, name: "Home" } });
+    await patchLabel("l1", { name: "Home" });
+    expect(last()).toEqual({ path: "/api/v1/labels/l1", method: "PATCH", body: { name: "Home" } });
+
+    last = stubFetch(204);
+    await expect(deleteLabel("l/1")).resolves.toBeUndefined();
+    expect(last()).toMatchObject({ path: "/api/v1/labels/l%2F1", method: "DELETE" });
+
+    last = stubFetch(200, { data: { taskCount: 4 } });
+    await expect(getLabelUsage("l1")).resolves.toBe(4);
+    expect(last()).toMatchObject({ path: "/api/v1/labels/l1/usage", method: "GET" });
   });
 });
