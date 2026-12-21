@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { ApiRequestError, apiDownload, apiRequest } from "@/lib/api/client";
+import { ApiRequestError, apiDownload, apiRequest, messageOf } from "@/lib/api/client";
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -106,6 +106,33 @@ describe("ApiRequestError details (#553)", () => {
     )) as ApiRequestError;
     expect(error.details).toEqual([]);
     expect(error.message).toBe("Slow");
+  });
+});
+
+describe("messageOf (#554)", () => {
+  it("keeps the API's message for no answer and for a 4xx", () => {
+    expect(messageOf(new ApiRequestError(0, "network", "No connection."), "Fallback")).toBe(
+      "No connection.",
+    );
+    expect(messageOf(new ApiRequestError(403, "forbidden", "Not your label."), "Fallback")).toBe(
+      "Not your label.",
+    );
+    expect(messageOf(new ApiRequestError(422, "validation", "Invalid task"), "Fallback")).toBe(
+      "Invalid task",
+    );
+  });
+
+  it("uses the fallback for a server error and for anything that isn't an API error", () => {
+    expect(
+      messageOf(new ApiRequestError(500, "internal", "Something went wrong."), "Fallback"),
+    ).toBe("Fallback");
+    expect(messageOf(new Error("boom"), "Fallback")).toBe("Fallback");
+  });
+
+  it("uses the fallback for a 4xx without the error contract (e.g. a proxy page)", async () => {
+    const fetchImpl = vi.fn(async () => new Response("<html>Not found</html>", { status: 404 }));
+    const error = await apiRequest(Item, "/api/v1/x", { fetchImpl }).catch((e: unknown) => e);
+    expect(messageOf(error, "Fallback")).toBe("Fallback");
   });
 });
 

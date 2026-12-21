@@ -3,7 +3,7 @@ import { ApiRequestError } from "@/lib/api/client";
 export type AccountWriteError = { message: string; details: string[] };
 
 /**
- * A readable message for a failed import or delete-all (#553). No connection, a file the
+ * A readable message for a failed export, import or delete-all (#553, #554). No connection, a file the
  * server refused (413 / 422, with one line per problem), an expired session or missing right
  * (401 / 403) and the shared rate limit (429, #544) keep the API's own message; anything else gets `fallback`, since the server says no more.
  */

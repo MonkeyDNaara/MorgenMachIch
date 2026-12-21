@@ -2,12 +2,12 @@
 
 import { useState, useSyncExternalStore } from "react";
 import { Download } from "lucide-react";
-import { ApiRequestError } from "@/lib/api/client";
 import { downloadBackup } from "@/lib/api/data";
 import { backupFileName } from "@/lib/domain/backup";
 import { useDataCounts } from "@/hooks/useServerData";
 import { getBackupNudge } from "@/features/settings/lib/backupNudge";
 import { downloadTextFile } from "@/features/settings/lib/downloadFile";
+import { describeAccountWriteError } from "@/features/settings/lib/accountWriteError";
 import {
   readLastExportedAt,
   subscribeLastExportedAt,
@@ -49,11 +49,8 @@ export default function DataSection() {
       downloadTextFile(fileName ?? backupFileName(now), text);
       writeLastExportedAt(now.toISOString());
     } catch (err) {
-      setError(
-        err instanceof ApiRequestError && err.status === 0
-          ? err.message
-          : "Couldn't export your data — try again.",
-      );
+      // Same rule as import / delete-all (#554): offline, 401, 403, 429 keep the API's message.
+      setError(describeAccountWriteError(err, "Couldn't export your data — try again.").message);
     } finally {
       setExporting(false);
     }

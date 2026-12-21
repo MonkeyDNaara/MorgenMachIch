@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
-import { ApiRequestError, offlineError } from "@/lib/api/client";
+import { messageOf, offlineError } from "@/lib/api/client";
 import { listSeries, queryKeys } from "@/lib/api/queries";
 import {
   deleteSeries,
@@ -31,11 +31,6 @@ type SeriesDrawerPanelProps = {
 };
 
 type LoadState = "loading" | "ready" | "not-found" | "failed";
-
-/** The API's own message for no connection / offline, else `fallback`. */
-function errorOf(error: unknown, fallback: string): string {
-  return error instanceof ApiRequestError && error.code === "network" ? error.message : fallback;
-}
 
 /**
  * The series-edit form (#63) — mounted fresh by SeriesDrawer on every
@@ -121,7 +116,7 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
       },
       (loadError: unknown) => {
         if (cancelled) return;
-        setError(errorOf(loadError, "Couldn't load this series — try again."));
+        setError(messageOf(loadError, "Couldn't load this series — try again."));
         setLoadState("failed");
       },
     );
@@ -194,7 +189,7 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
       onClose();
     } catch (saveError) {
       setSaving(false);
-      setError(errorOf(saveError, "Couldn't save this series — check the fields and try again."));
+      setError(messageOf(saveError, "Couldn't save this series — check the fields and try again."));
     }
   }
 
@@ -204,7 +199,7 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
     try {
       setDeleteCounts(await getSeriesOccurrences(seriesId));
     } catch (countError) {
-      setError(errorOf(countError, "Couldn't load this series' tasks — try again."));
+      setError(messageOf(countError, "Couldn't load this series' tasks — try again."));
     }
   }
 
@@ -225,7 +220,7 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
       onClose();
     } catch (deleteError) {
       setDeleting(false);
-      setError(errorOf(deleteError, "Couldn't delete this series — try again."));
+      setError(messageOf(deleteError, "Couldn't delete this series — try again."));
     }
   }
 

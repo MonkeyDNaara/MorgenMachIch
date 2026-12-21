@@ -8,7 +8,7 @@ import { rowToSettings, settingsToRow } from "@/server/services/mappers";
 
 export type SettingsPatch = Partial<Omit<AppSettings, "id">>;
 
-/** Settings services (#405) — the server twin of `lib/db/settings.ts`, one row per user. */
+/** Settings services (#405), one row per user. */
 export function settingsServices(ctx: ServiceContext) {
   const { db, userId } = ctx;
 

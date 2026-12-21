@@ -62,10 +62,25 @@ describe("TaskDrawerPanel on the API (#550)", () => {
     await rename("Call dad");
     api.failNext("PATCH", { status: 422, code: "validation", message: "Invalid task" });
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("Couldn't save this task");
+    expect((await screen.findByRole("alert")).textContent).toBe("Invalid task");
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
     expect(screen.getByDisplayValue("Call dad")).toBeTruthy();
+  });
+
+  it("shows the API's reason for a 403 and the generic text for a server error (#554)", async () => {
+    setup();
+    await rename("Call dad");
+    api.failNext("PATCH", { status: 403, code: "forbidden", message: "Label l9 is not yours." });
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Label l9 is not yours.");
+
+    api.failNext("PATCH", { status: 500 });
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain("Couldn't save this task"),
+    );
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("says it is offline and sends nothing", async () => {

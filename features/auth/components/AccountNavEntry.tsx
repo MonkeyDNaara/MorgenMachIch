@@ -8,7 +8,7 @@ import { useDismiss } from "@/hooks/useDismiss";
 import { useAccount } from "@/features/auth/hooks/useAccount";
 import { initialOf } from "@/features/auth/lib/authInput";
 
-const SYNC_NOTE = "Your tasks still live in this browser — sync arrives with the next update.";
+const SYNC_NOTE = "Your tasks are saved in this account, on every device.";
 
 /**
  * Account entry in the desktop nav (#445): "Sign in" when signed out; signed

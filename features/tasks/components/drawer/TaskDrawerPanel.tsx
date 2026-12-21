@@ -4,7 +4,7 @@ import { useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { onlineManager, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { X } from "lucide-react";
-import { ApiRequestError, offlineError } from "@/lib/api/client";
+import { messageOf, offlineError } from "@/lib/api/client";
 import { listTasks, queryKeys } from "@/lib/api/queries";
 import { createTask, patchTask } from "@/lib/api/tasks";
 import { createSeries } from "@/lib/api/series";
@@ -37,11 +37,6 @@ type TaskDrawerPanelProps = {
 type LoadState = "loading" | "ready" | "not-found" | "failed";
 
 const SAVE_FAILED = "Couldn't save this task — check the fields and try again.";
-
-/** The message for a failed save: offline / no connection as such, anything else generic. */
-function saveErrorOf(error: unknown): string {
-  return error instanceof ApiRequestError && error.code === "network" ? error.message : SAVE_FAILED;
-}
 
 /**
  * The actual form, split out from TaskDrawer so it only exists while the
@@ -294,7 +289,7 @@ export default function TaskDrawerPanel({ taskId, onClose, onDelete }: TaskDrawe
       onClose();
     } catch (saveError) {
       setSaving(false);
-      setError(saveErrorOf(saveError));
+      setError(messageOf(saveError, SAVE_FAILED));
     }
   }
 

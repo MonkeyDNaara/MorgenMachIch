@@ -53,4 +53,18 @@ describe("DataSection on the API (#553)", () => {
     expect(await screen.findByText("Couldn't export your data — try again.")).toBeTruthy();
     expect(downloadTextFile).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [401, "unauthorized", "Sign in to continue."],
+    [403, "forbidden", "This key may not read."],
+  ])(
+    "shows the API's own message when the export answers %i (#554)",
+    async (status, code, message) => {
+      api.failNext("GET", { status, code, message }, "/backup");
+      setup();
+      await userEvent.click(screen.getByRole("button", { name: /Export backup/ }));
+      expect(await screen.findByText(message)).toBeTruthy();
+      expect(downloadTextFile).not.toHaveBeenCalled();
+    },
+  );
 });

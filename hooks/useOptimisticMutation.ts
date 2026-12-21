@@ -16,9 +16,10 @@ type Options<TVariables, TData, TCache> = {
   apply?: (current: TCache, variables: TVariables) => TCache;
   /**
    * Undoes `apply` for this change alone when the server refuses (e.g. removes one created
-   * task); without it the list is put back as it was before the change.
+   * task); `previous` is the list as it was right before this change. Without it the whole
+   * list is put back to `previous`, which also hides other changes still waiting.
    */
-  rollback?: (current: TCache, variables: TVariables) => TCache;
+  rollback?: (current: TCache, variables: TVariables, previous: TCache) => TCache;
   /** A reason to refuse the change before anything happens (shown as the toast), or null. */
   refuse?: (variables: TVariables) => string | null;
   /** Further lists to refetch afterwards (e.g. tasks after a series change). */
@@ -26,6 +27,12 @@ type Options<TVariables, TData, TCache> = {
   /** Toast text when the server refuses the change; the API's message is used when absent. */
   errorMessage?: string | ((variables: TVariables) => string | undefined);
   onSuccess?: (data: TData, variables: TVariables) => void;
+  /**
+   * Sends the requests of this list one after another (#554, TanStack `scope`): the instant
+   * result still shows at once, only the request waits, so the server stores quick clicks in
+   * the order they were made. A request that hangs holds back the ones behind it.
+   */
+  serial?: boolean;
 };
 
 /**
@@ -44,12 +51,15 @@ export function useOptimisticMutation<TVariables, TData = unknown, TCache = unkn
   invalidate = [],
   errorMessage,
   onSuccess,
+  serial = false,
 }: Options<TVariables, TData, TCache>) {
   const client = useQueryClient();
   const { notify } = useToast();
 
   return useMutation({
     mutationKey: queryKey,
+    // Same id for every change on this list, so they queue behind each other.
+    scope: serial ? { id: JSON.stringify(queryKey) } : undefined,
     mutationFn,
     onMutate: async (variables: TVariables) => {
       if (!onlineManager.isOnline()) throw offlineError();
@@ -65,7 +75,9 @@ export function useOptimisticMutation<TVariables, TData = unknown, TCache = unkn
       if (context?.applied) {
         if (rollback) {
           client.setQueryData<TCache>(queryKey, (current) =>
-            current === undefined ? current : rollback(current, variables),
+            current === undefined || context.previous === undefined
+              ? current
+              : rollback(current, variables, context.previous),
           );
         } else {
           client.setQueryData(queryKey, context.previous);

@@ -50,7 +50,7 @@ export function sameOrder(a: string[], b: string[]): boolean {
 
 /**
  * `items` in the order of `order` — used to keep a dropped order on screen
- * until the live query reflects it. Items missing from `order` (e.g. one
+ * until the server cache reflects it. Items missing from `order` (e.g. one
  * added meanwhile) keep their relative place at the end; ids in `order`
  * without an item are skipped.
  */

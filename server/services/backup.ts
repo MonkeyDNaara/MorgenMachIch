@@ -105,7 +105,7 @@ export function backupProblems(data: BackupData): string[] {
   return [...errors.slice(0, MAX_PROBLEMS), `…and ${errors.length - MAX_PROBLEMS} more problems.`];
 }
 
-/** Backup services (#408) — the server twin of `lib/db/backup.ts`. */
+/** Backup services (#408). */
 export function backupServices(ctx: ServiceContext) {
   const { db, userId } = ctx;
 

@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildSampleData } from "@/features/demo/lib/buildSampleData";
+import { buildSampleData } from "@/server/test/sampleData";
 import { LABEL_COLOR_HEXES } from "@/lib/constants/labelColors";
 import { BACKUP_APP_NAME, parseBackup, type BackupData } from "@/lib/domain/backup";
 import { makeLabel, makeSeries, makeTask } from "@/lib/test/factories";

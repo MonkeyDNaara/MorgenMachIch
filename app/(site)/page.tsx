@@ -24,7 +24,7 @@ export const metadata: Metadata = {
  * quick-add demo (#86), features, screenshots (#376); how it's built and built by (#375);
  * final call to action, footer. Returning users are sent to /dashboard by a
  * script in the root layout's <head>; `/?landing` shows the page anyway.
- * Server components only — no IndexedDB on this page.
+ * Server components only — no account data on this page.
  */
 export default function LandingPage() {
   return (

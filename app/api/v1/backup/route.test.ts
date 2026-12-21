@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildSampleData } from "@/features/demo/lib/buildSampleData";
+import { buildSampleData } from "@/server/test/sampleData";
 import { LABEL_COLOR_HEXES } from "@/lib/constants/labelColors";
 import { BACKUP_APP_NAME, BACKUP_VERSION, buildBackup, serializeBackup } from "@/lib/domain/backup";
 import { makeSeries } from "@/lib/test/factories";
