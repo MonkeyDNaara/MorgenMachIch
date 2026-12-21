@@ -1,0 +1,150 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { onlineManager, type QueryClient } from "@tanstack/react-query";
+import LabelsView from "@/features/labels/components/LabelsView";
+import { queryKeys } from "@/lib/api/queries";
+import type { Label } from "@/lib/types";
+import { makeLabel, makeSeries, makeTask } from "@/lib/test/factories";
+import { apiWrapper, createFakeApi, type FakeApi } from "@/lib/test/fakeApi";
+
+let api: FakeApi;
+let client: QueryClient;
+const cachedLabels = () => client.getQueryData<Label[]>(queryKeys.labels) ?? [];
+
+beforeEach(() => {
+  api = createFakeApi({
+    labels: [makeLabel({ id: "l1", name: "Work" }), makeLabel({ id: "l2", name: "Home" })],
+    tasks: [
+      makeTask({ id: "t1", labelIds: ["l1"] }),
+      makeTask({ id: "t2", labelIds: ["l1", "l2"] }),
+    ],
+    series: [makeSeries({ id: "s1", labelIds: ["l1"] })],
+  });
+  vi.stubGlobal("fetch", api.fetch);
+  onlineManager.setOnline(true);
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  onlineManager.setOnline(true);
+});
+
+function setup({ cached = true } = {}) {
+  const wrapper = apiWrapper(api);
+  client = wrapper.client;
+  if (!cached) client.removeQueries({ queryKey: queryKeys.labels });
+  render(<LabelsView />, { wrapper: wrapper.Wrapper });
+}
+
+describe("LabelsView list (#552)", () => {
+  it("lists the cached labels sorted by name with their task counts", () => {
+    setup();
+    expect(screen.getByText("2 labels")).toBeTruthy();
+    const names = screen.getAllByText(/^(Home|Work)$/).map((node) => node.textContent);
+    expect(names).toEqual(["Home", "Work"]);
+    expect(screen.getByText("2 tasks")).toBeTruthy();
+    expect(screen.getByText("1 task")).toBeTruthy();
+  });
+
+  it("shows a load error with retry when the list can't be loaded", async () => {
+    api.failNext(
+      "GET",
+      { status: 401, code: "unauthorized", message: "Sign in again." },
+      "/labels",
+    );
+    setup({ cached: false });
+    expect(await screen.findByText("Sign in again.")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Work")).toBeTruthy();
+  });
+});
+
+describe("LabelsView create and rename (#552)", () => {
+  it("creates a label over POST and shows the server's label", async () => {
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: /New label/ }));
+    await userEvent.type(screen.getByPlaceholderText("Label name"), " Garden ");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText("Garden")).toBeTruthy();
+    expect(api.calls.find((c) => c.method === "POST")).toMatchObject({
+      path: "/api/v1/labels",
+      body: { name: "Garden" },
+    });
+    expect(cachedLabels().map((label) => label.name)).toContain("Garden");
+  });
+
+  it("renames a label over PATCH", async () => {
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: "Edit Work" }));
+    const field = screen.getByPlaceholderText("Label name");
+    await userEvent.clear(field);
+    await userEvent.type(field, "Job");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText("Job")).toBeTruthy();
+    expect(api.calls.find((c) => c.method === "PATCH")).toMatchObject({
+      path: "/api/v1/labels/l1",
+      body: { name: "Job" },
+    });
+  });
+
+  it("refuses a name that matches another label without calling the server", async () => {
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: /New label/ }));
+    await userEvent.type(screen.getByPlaceholderText("Label name"), "home");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByText("A label named “Home” already exists.")).toBeTruthy();
+    expect(api.writes()).toEqual([]);
+  });
+
+  it("keeps the form open with the error when the server refuses", async () => {
+    setup();
+    api.failNext("POST");
+    await userEvent.click(screen.getByRole("button", { name: /New label/ }));
+    await userEvent.type(screen.getByPlaceholderText("Label name"), "Garden");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Couldn't save this label — try again.")).toBeTruthy();
+    expect(screen.getByPlaceholderText("Label name")).toBeTruthy();
+  });
+
+  it("refuses to save offline", async () => {
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: /New label/ }));
+    await userEvent.type(screen.getByPlaceholderText("Label name"), "Garden");
+    onlineManager.setOnline(false);
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/You're offline/)).toBeTruthy();
+    expect(api.writes()).toEqual([]);
+  });
+});
+
+describe("LabelsView delete (#552)", () => {
+  it("asks with the usage count from the server, then deletes and refetches tasks and series", async () => {
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: "Delete Work" }));
+    const confirm = await screen.findByText("Remove from 2 tasks?");
+    expect(api.calls.some((c) => c.path === "/api/v1/labels/l1/usage")).toBe(true);
+
+    await userEvent.click(confirm);
+    await waitFor(() => expect(screen.queryByText("Work")).toBeNull());
+    expect(api.writes()).toEqual(["DELETE /api/v1/labels/l1"]);
+    expect(cachedLabels().map((label) => label.id)).toEqual(["l2"]);
+    // The page shows the tasks (counts), so they are refetched at once; series only go stale.
+    await waitFor(() =>
+      expect(api.calls.some((c) => c.method === "GET" && c.path === "/api/v1/tasks")).toBe(true),
+    );
+    expect(client.getQueryState(queryKeys.series)?.isInvalidated).toBe(true);
+  });
+
+  it("keeps the label and shows the error when the delete fails", async () => {
+    setup();
+    api.failNext("DELETE");
+    await userEvent.click(screen.getByRole("button", { name: "Delete Home" }));
+    await userEvent.click(await screen.findByText("Remove from 1 task?"));
+    expect(await screen.findByText("Couldn't delete this label — try again.")).toBeTruthy();
+    expect(screen.getByText("Home")).toBeTruthy();
+  });
+});
