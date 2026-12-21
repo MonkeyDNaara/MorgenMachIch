@@ -29,12 +29,15 @@ export default function DatenschutzPage() {
 
       <h2>Dein Konto</h2>
       <p>
-        Für die Nutzung brauchst du ein Konto. Die Registrierung ist nur mit einem Einladungscode
-        möglich. Gespeichert werden deine E-Mail-Adresse und dein Passwort, nur als Hash und nie im
-        Klartext. Die Anmeldung läuft über Neon Auth, einen Dienst der Neon, Inc. (USA). Wenn du
-        dein Passwort zurücksetzt, schickt Neon Auth dir einen Code per E-Mail. Zum Schutz vor
-        Missbrauch merkt sich der Server bei Anmeldeversuchen kurzzeitig IP-Adresse und
-        E-Mail-Adresse (höchstens 15 Minuten, nur im Arbeitsspeicher).
+        Für die Nutzung brauchst du ein Konto. Bei der Registrierung bestätigst du deine
+        E-Mail-Adresse mit einem Code, den Neon Auth dir per E-Mail schickt. Gespeichert werden
+        deine E-Mail-Adresse und dein Passwort, nur als Hash und nie im Klartext. Die Anmeldung
+        läuft über Neon Auth, einen Dienst der Neon, Inc. (USA). Auch zum Zurücksetzen des Passworts
+        schickt Neon Auth dir einen Code per E-Mail. Zum Schutz vor Missbrauch zählt der Server bei
+        Anmeldung, Registrierung und Passwort-Reset die Versuche je IP-Adresse und E-Mail-Adresse,
+        nur im Arbeitsspeicher und nur für das Zeitfenster des Limits (15 Minuten bzw. eine Stunde).
+        Danach werden sie nicht mehr verwendet und spätestens beim nächsten Neustart des Servers
+        gelöscht.
       </p>
 
       <h2>Deine Daten</h2>

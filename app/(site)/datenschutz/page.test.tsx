@@ -20,6 +20,13 @@ describe("/datenschutz (#563)", () => {
     expect(text).toContain("Render");
   });
 
+  it("describes the e-mail confirmation, not an invite code, and the real limit windows", () => {
+    const text = noticeText();
+    expect(text).toContain("bestätigst du deine E-Mail-Adresse mit einem Code");
+    expect(text).not.toMatch(/Einladung/);
+    expect(text).toContain("15 Minuten bzw. eine Stunde");
+  });
+
   it("names the session cookie", () => {
     expect(noticeText()).toContain("Session-Cookies");
   });
