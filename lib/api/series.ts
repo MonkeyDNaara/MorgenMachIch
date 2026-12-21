@@ -1,18 +1,40 @@
 import { z } from "zod";
 import { apiRequest } from "@/lib/api/client";
 import { TaskSeriesSchema, type TaskSeries } from "@/lib/types";
-import type { SeriesCreateBodySchema, SeriesDeleteQuerySchema } from "@/lib/types/api";
+import type {
+  SeriesCreateBodySchema,
+  SeriesDeleteQuerySchema,
+  SeriesPatchBodySchema,
+} from "@/lib/types/api";
 
 /**
  * The series writes of `/api/v1` (#550: create from the task drawer; #551: the quick-add Undo;
- * the rest in #552).
+ * #552: edit, pause / resume, the delete counts).
  */
+
+const seriesPath = (id: string) => `/api/v1/series/${encodeURIComponent(id)}`;
 
 export type SeriesCreateInput = z.input<typeof SeriesCreateBodySchema>;
 
 /** Creates the series; the server generates its occurrences (refetch the tasks afterwards). */
 export const createSeries = (body: SeriesCreateInput): Promise<TaskSeries> =>
   apiRequest(TaskSeriesSchema, "/api/v1/series", { method: "POST", body });
+
+export type SeriesPatchInput = z.input<typeof SeriesPatchBodySchema>;
+
+/**
+ * Changes the series. Only `active` pauses or resumes; anything else edits the template and the
+ * server regenerates the upcoming open occurrences (refetch the tasks afterwards).
+ */
+export const patchSeries = (id: string, body: SeriesPatchInput): Promise<TaskSeries> =>
+  apiRequest(TaskSeriesSchema, seriesPath(id), { method: "PATCH", body });
+
+const OccurrenceCountsSchema = z.object({ upcoming: z.number(), total: z.number() });
+export type OccurrenceCounts = z.infer<typeof OccurrenceCountsSchema>;
+
+/** How many tasks each delete choice touches: the open upcoming ones and all of them. */
+export const getSeriesOccurrences = (id: string): Promise<OccurrenceCounts> =>
+  apiRequest(OccurrenceCountsSchema, `${seriesPath(id)}/occurrences`);
 
 export type SeriesOccurrences = z.input<typeof SeriesDeleteQuerySchema>["occurrences"];
 
@@ -21,8 +43,6 @@ export type SeriesOccurrences = z.input<typeof SeriesDeleteQuerySchema>["occurre
  * standalone tasks, `upcoming` deletes the open future ones, `all` deletes every one.
  */
 export const deleteSeries = (id: string, occurrences: SeriesOccurrences): Promise<void> =>
-  apiRequest(
-    z.undefined(),
-    `/api/v1/series/${encodeURIComponent(id)}?occurrences=${encodeURIComponent(occurrences)}`,
-    { method: "DELETE" },
-  );
+  apiRequest(z.undefined(), `${seriesPath(id)}?occurrences=${encodeURIComponent(occurrences)}`, {
+    method: "DELETE",
+  });

@@ -2,22 +2,23 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useLiveQuery } from "dexie-react-hooks";
+import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
+import { ApiRequestError, offlineError } from "@/lib/api/client";
+import { listSeries, queryKeys } from "@/lib/api/queries";
 import {
-  countSeriesOccurrences,
-  deleteTaskSeriesAndOccurrences,
-  deleteTaskSeriesAndUpcoming,
-  deleteTaskSeriesKeepingTasks,
-  getTaskSeries,
-  updateTaskSeriesAndRegenerate,
-} from "@/lib/db/taskSeries";
-import { getLabels } from "@/lib/db/labels";
+  deleteSeries,
+  getSeriesOccurrences,
+  patchSeries,
+  type OccurrenceCounts,
+  type SeriesOccurrences,
+} from "@/lib/api/series";
+import { useLabels } from "@/hooks/useServerData";
 import { buildDueDateIso, splitDueDateIso } from "@/features/tasks/lib/dueDate";
 import { computeMonthlyDefaults } from "@/lib/domain/recurrence";
 import { FIELD_FOCUS } from "@/lib/styles/fieldFocus";
 import { FIELD_LABEL } from "@/lib/styles/fieldLabel";
-import type { Priority, RecurrenceRule, Subtask } from "@/lib/types";
+import type { Priority, RecurrenceRule, Subtask, TaskSeries } from "@/lib/types";
 import LabelChip from "@/features/labels/components/LabelChip";
 import SubtaskEditor from "@/features/tasks/components/drawer/SubtaskEditor";
 import PrioritySelector from "@/features/tasks/components/drawer/PrioritySelector";
@@ -29,7 +30,12 @@ type SeriesDrawerPanelProps = {
   onClose: () => void;
 };
 
-type LoadState = "loading" | "ready" | "not-found";
+type LoadState = "loading" | "ready" | "not-found" | "failed";
+
+/** The API's own message for no connection / offline, else `fallback`. */
+function errorOf(error: unknown, fallback: string): string {
+  return error instanceof ApiRequestError && error.code === "network" ? error.message : fallback;
+}
 
 /**
  * The series-edit form (#63) — mounted fresh by SeriesDrawer on every
@@ -38,7 +44,12 @@ type LoadState = "loading" | "ready" | "not-found";
  * rule); the anchor date is shown read-only because it fixes which days
  * the recurrence pattern counts from and past occurrences already
  * reflect it. Saving also regenerates the series' open future
- * occurrences (see updateTaskSeriesAndRegenerate).
+ * occurrences.
+ *
+ * On the API since #552: the series comes from the cached series list
+ * (fetched if it isn't there yet); save and delete wait for the server
+ * ("Saving…" / "Deleting…", the error stays in the drawer) and then
+ * refetch the tasks too, because the server changes the occurrences.
  */
 export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPanelProps) {
   const [title, setTitle] = useState("");
@@ -59,45 +70,74 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
   const [deleting, setDeleting] = useState(false);
   // null = not choosing; otherwise the counts shown on the delete choice
   // panel (#148), loaded when the panel opens.
-  const [deleteCounts, setDeleteCounts] = useState<{ upcoming: number; total: number } | null>(
-    null,
-  );
+  const [deleteCounts, setDeleteCounts] = useState<OccurrenceCounts | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadState, setLoadState] = useState<LoadState>("loading");
+  const client = useQueryClient();
 
+  // Load the series once — from the cached series list, fetched first if it
+  // isn't there yet, and asked again once if the id isn't in it (made on
+  // another device since).
   useEffect(() => {
     let cancelled = false;
-    getTaskSeries(seriesId).then((series) => {
-      if (cancelled) return;
-      if (!series) {
-        setLoadState("not-found");
-        return;
-      }
-      setTitle(series.title);
-      setPriority(series.priority);
-      setNotes(series.notes ?? "");
-      setLabelIds(series.labelIds);
-      setSubtasks(
-        series.subtaskTemplate.map((template) => ({
-          id: crypto.randomUUID(),
-          title: template.title,
-          done: false,
-        })),
+    const find = (list: TaskSeries[]) => list.find((candidate) => candidate.id === seriesId);
+    const lookUp = client
+      .ensureQueryData({ queryKey: queryKeys.series, queryFn: () => listSeries() })
+      .then((list) =>
+        find(list)
+          ? list
+          : client.fetchQuery({
+              queryKey: queryKeys.series,
+              staleTime: 0,
+              queryFn: () => listSeries(),
+            }),
       );
-      const { date, time } = splitDueDateIso(series.startDate);
-      setAnchorDate(date);
-      setStartDateIso(series.startDate);
-      setDueTime(time);
-      setAllDay(series.allDay);
-      setRecurrence(series.recurrence);
-      setLoadState("ready");
-    });
+    lookUp.then(
+      (list) => {
+        if (cancelled) return;
+        const series = find(list);
+        if (!series) {
+          setLoadState("not-found");
+          return;
+        }
+        setTitle(series.title);
+        setPriority(series.priority);
+        setNotes(series.notes ?? "");
+        setLabelIds(series.labelIds);
+        setSubtasks(
+          series.subtaskTemplate.map((template) => ({
+            id: crypto.randomUUID(),
+            title: template.title,
+            done: false,
+          })),
+        );
+        const { date, time } = splitDueDateIso(series.startDate);
+        setAnchorDate(date);
+        setStartDateIso(series.startDate);
+        setDueTime(time);
+        setAllDay(series.allDay);
+        setRecurrence(series.recurrence);
+        setLoadState("ready");
+      },
+      (loadError: unknown) => {
+        if (cancelled) return;
+        setError(errorOf(loadError, "Couldn't load this series — try again."));
+        setLoadState("failed");
+      },
+    );
     return () => {
       cancelled = true;
     };
-  }, [seriesId]);
+  }, [client, seriesId]);
 
-  const labels = useLiveQuery(() => getLabels(), []);
+  const labels = useLabels().data;
+
+  /** After a save or delete: the series list from the server, and the tasks it generated. */
+  function refetchAfterChange() {
+    for (const queryKey of [queryKeys.series, queryKeys.tasks]) {
+      void client.invalidateQueries({ queryKey });
+    }
+  }
 
   function toggleLabel(id: string) {
     setLabelIds((prev) =>
@@ -127,12 +167,17 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
 
   async function handleSave() {
     if (!canSave) return;
+    if (!onlineManager.isOnline()) {
+      setError(offlineError().message);
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
-      await updateTaskSeriesAndRegenerate(seriesId, {
+      const saved = await patchSeries(seriesId, {
         title: title.trim(),
-        notes: notes.trim() || undefined,
+        // Empty notes clear them (same as the task drawer).
+        notes: notes.trim(),
         priority,
         labelIds,
         subtaskTemplate: subtasks.map((subtask) => ({ title: subtask.title })),
@@ -142,10 +187,14 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
         startDate: buildDueDateIso(anchorDate, dueTime, allDay) ?? startDateIso,
         allDay,
       });
+      client.setQueryData<TaskSeries[]>(queryKeys.series, (list) =>
+        list?.map((item) => (item.id === saved.id ? saved : item)),
+      );
+      refetchAfterChange();
       onClose();
-    } catch {
+    } catch (saveError) {
       setSaving(false);
-      setError("Couldn't save this series — check the fields and try again.");
+      setError(errorOf(saveError, "Couldn't save this series — check the fields and try again."));
     }
   }
 
@@ -153,28 +202,30 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
     if (busy) return;
     setError(null);
     try {
-      setDeleteCounts(await countSeriesOccurrences(seriesId));
-    } catch {
-      setError("Couldn't load this series' tasks — try again.");
+      setDeleteCounts(await getSeriesOccurrences(seriesId));
+    } catch (countError) {
+      setError(errorOf(countError, "Couldn't load this series' tasks — try again."));
     }
   }
 
-  async function handleDelete(mode: "upcoming" | "keep" | "all") {
+  async function handleDelete(mode: SeriesOccurrences) {
     if (busy) return;
+    if (!onlineManager.isOnline()) {
+      setError(offlineError().message);
+      return;
+    }
     setDeleting(true);
     setError(null);
     try {
-      if (mode === "upcoming") {
-        await deleteTaskSeriesAndUpcoming(seriesId);
-      } else if (mode === "keep") {
-        await deleteTaskSeriesKeepingTasks(seriesId);
-      } else {
-        await deleteTaskSeriesAndOccurrences(seriesId);
-      }
+      await deleteSeries(seriesId, mode);
+      client.setQueryData<TaskSeries[]>(queryKeys.series, (list) =>
+        list?.filter((item) => item.id !== seriesId),
+      );
+      refetchAfterChange();
       onClose();
-    } catch {
+    } catch (deleteError) {
       setDeleting(false);
-      setError("Couldn't delete this series — try again.");
+      setError(errorOf(deleteError, "Couldn't delete this series — try again."));
     }
   }
 
@@ -203,6 +254,10 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
       </div>
 
       {loadState === "loading" && <p className="flex-1 text-sm text-faint">Loading series…</p>}
+
+      {loadState === "failed" && (
+        <p className="flex-1 text-sm text-faint">This series couldn&apos;t be loaded.</p>
+      )}
 
       {loadState === "not-found" && (
         <p className="flex-1 text-sm text-faint">
@@ -385,9 +440,9 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
               disabled={busy}
               className="btn btn-ghost btn-sm"
             >
-              {loadState === "not-found" ? "Close" : "Cancel"}
+              {loadState === "not-found" || loadState === "failed" ? "Close" : "Cancel"}
             </button>
-            {loadState !== "not-found" && (
+            {loadState !== "not-found" && loadState !== "failed" && (
               <button
                 type="button"
                 onClick={handleSave}

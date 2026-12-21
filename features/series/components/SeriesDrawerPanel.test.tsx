@@ -1,0 +1,148 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { onlineManager, type QueryClient } from "@tanstack/react-query";
+import SeriesDrawerPanel from "@/features/series/components/SeriesDrawerPanel";
+import { queryKeys } from "@/lib/api/queries";
+import type { TaskSeries } from "@/lib/types";
+import { makeLabel, makeSeries, makeTask } from "@/lib/test/factories";
+import { apiWrapper, createFakeApi, type FakeApi } from "@/lib/test/fakeApi";
+
+let api: FakeApi;
+let client: QueryClient;
+let onClose: ReturnType<typeof vi.fn<() => void>>;
+const cachedSeries = () => client.getQueryData<TaskSeries[]>(queryKeys.series) ?? [];
+
+beforeEach(() => {
+  api = createFakeApi({
+    series: [makeSeries({ id: "s1", title: "Gym", notes: "Bring shoes" })],
+    labels: [makeLabel({ id: "l1", name: "Health" })],
+    tasks: [
+      makeTask({ id: "t1", seriesId: "s1", status: "done" }),
+      makeTask({ id: "t2", seriesId: "s1", status: "open" }),
+    ],
+  });
+  vi.stubGlobal("fetch", api.fetch);
+  onClose = vi.fn<() => void>();
+  onlineManager.setOnline(true);
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  onlineManager.setOnline(true);
+});
+
+function setup(id = "s1", { cached = true } = {}) {
+  const wrapper = apiWrapper(api);
+  client = wrapper.client;
+  if (!cached) client.removeQueries({ queryKey: queryKeys.series });
+  render(<SeriesDrawerPanel seriesId={id} onClose={onClose} />, { wrapper: wrapper.Wrapper });
+}
+
+const titleField = () => screen.findByPlaceholderText("What needs to be done?");
+
+describe("SeriesDrawerPanel load (#552)", () => {
+  it("fills the form from the cached series list", async () => {
+    setup();
+    expect(((await titleField()) as HTMLInputElement).value).toBe("Gym");
+    expect(screen.getByText("Health")).toBeTruthy();
+    expect(api.calls.filter((c) => c.path === "/api/v1/series")).toEqual([]);
+  });
+
+  it("fetches the list when it isn't cached yet", async () => {
+    setup("s1", { cached: false });
+    expect(((await titleField()) as HTMLInputElement).value).toBe("Gym");
+    expect(api.calls.some((c) => c.path === "/api/v1/series")).toBe(true);
+  });
+
+  it("says so when the series doesn't exist", async () => {
+    setup("missing");
+    expect(await screen.findByText(/couldn't be found/)).toBeTruthy();
+  });
+
+  it("shows a load error instead of a blank form", async () => {
+    // A 4xx is not retried (a 500 would be, twice, with a delay).
+    api.failNext("GET", { status: 401, code: "unauthorized", message: "Sign in" }, "/series");
+    setup("s1", { cached: false });
+    expect(await screen.findByText(/couldn't be loaded/)).toBeTruthy();
+    expect(screen.getByText("Couldn't load this series — try again.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  });
+});
+
+describe("SeriesDrawerPanel save (#552)", () => {
+  it("patches the template, updates the cache, invalidates the tasks and closes", async () => {
+    setup();
+    const field = await titleField();
+    await userEvent.clear(field);
+    await userEvent.type(field, "Gym session");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const patch = api.calls.find((c) => c.method === "PATCH");
+    expect(patch?.path).toBe("/api/v1/series/s1");
+    expect(patch?.body).toMatchObject({ title: "Gym session", notes: "Bring shoes" });
+    expect(patch?.body).not.toHaveProperty("active");
+    expect(cachedSeries()[0].title).toBe("Gym session");
+    expect(client.getQueryState(queryKeys.tasks)?.isInvalidated).toBe(true);
+  });
+
+  it("sends empty notes so clearing them sticks", async () => {
+    setup();
+    await userEvent.clear(await screen.findByPlaceholderText(/Add notes/));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(api.calls.find((c) => c.method === "PATCH")?.body).toMatchObject({ notes: "" });
+  });
+
+  it("shows “Saving…” while the server works and keeps the drawer open on an error", async () => {
+    setup();
+    await titleField();
+    const gate = api.hold();
+    api.failNext("PATCH");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Saving…")).toBeTruthy();
+    gate.release();
+    expect(await screen.findByText(/Couldn't save this series/)).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(cachedSeries()[0].title).toBe("Gym");
+  });
+
+  it("refuses to save offline without calling the server", async () => {
+    setup();
+    await titleField();
+    onlineManager.setOnline(false);
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/You're offline/)).toBeTruthy();
+    expect(api.writes()).toEqual([]);
+  });
+});
+
+describe("SeriesDrawerPanel delete (#552)", () => {
+  it("shows the counts from the server and deletes with “keep”", async () => {
+    setup();
+    await titleField();
+    await userEvent.click(screen.getByRole("button", { name: "Delete series" }));
+    expect(await screen.findByText(/keep all 2 tasks as standalone/)).toBeTruthy();
+    expect(screen.getByText("Delete series + 1 upcoming open task")).toBeTruthy();
+
+    await userEvent.click(screen.getByText(/keep all 2 tasks/));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(api.writes()).toEqual(["DELETE /api/v1/series/s1?occurrences=keep"]);
+    expect(cachedSeries()).toEqual([]);
+    expect(client.getQueryState(queryKeys.tasks)?.isInvalidated).toBe(true);
+  });
+
+  it("keeps the drawer open with the reason when the delete fails", async () => {
+    setup();
+    await titleField();
+    await userEvent.click(screen.getByRole("button", { name: "Delete series" }));
+    await screen.findByText(/keep all 2 tasks/);
+    api.failNext("DELETE");
+    await userEvent.click(screen.getByText(/including completed history/));
+    expect(await screen.findByText("Couldn't delete this series — try again.")).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(cachedSeries()).toHaveLength(1);
+  });
+});

@@ -1,8 +1,11 @@
 "use client";
 
 import { Pause, Play, Repeat } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import type { Label, TaskSeries } from "@/lib/types";
-import { updateTaskSeries } from "@/lib/db/taskSeries";
+import { queryKeys } from "@/lib/api/queries";
+import { patchSeries } from "@/lib/api/series";
+import { useOptimisticMutation } from "@/hooks/useOptimisticMutation";
 import { formatRecurrenceRule } from "@/features/series/lib/formatRecurrenceRule";
 import LabelChip from "@/features/labels/components/LabelChip";
 import { PRIORITY_DOT_COLORS } from "@/lib/constants/priorityColors";
@@ -25,6 +28,10 @@ const MAX_VISIBLE_LABELS = 2;
  * Same container-query layout as TaskCard (#537): from `@sm` up one row;
  * narrower, labels and the pause button move into a row under the title,
  * which shows up to two lines and its full text on hover.
+ *
+ * Pause / resume waits for the server (#552): the button is disabled while
+ * the request runs, a refused change shows a toast, and the tasks are
+ * refetched afterwards (resuming tops up the missing occurrences).
  */
 export default function SeriesRow({ series, labels }: SeriesRowProps) {
   const { openSeriesDrawer } = useSeriesDrawer();
@@ -35,9 +42,19 @@ export default function SeriesRow({ series, labels }: SeriesRowProps) {
   const visibleLabels = seriesLabels.slice(0, MAX_VISIBLE_LABELS);
   const overflowCount = seriesLabels.length - visibleLabels.length;
 
-  async function handleToggleActive() {
-    await updateTaskSeries(series.id, { active: paused });
-  }
+  const client = useQueryClient();
+  const toggle = useOptimisticMutation({
+    mutationFn: (active: boolean) => patchSeries(series.id, { active }),
+    queryKey: queryKeys.series,
+    invalidate: [queryKeys.tasks],
+    errorMessage: (active) =>
+      `Couldn't ${active ? "resume" : "pause"} “${series.title}” — try again.`,
+    onSuccess: (saved) =>
+      client.setQueryData<TaskSeries[]>(queryKeys.series, (list) =>
+        list?.map((item) => (item.id === saved.id ? saved : item)),
+      ),
+  });
+  const actionLabel = paused ? "Resume series" : "Pause series";
 
   return (
     <div className="@container w-full">
@@ -85,10 +102,12 @@ export default function SeriesRow({ series, labels }: SeriesRowProps) {
             )}
             <button
               type="button"
-              onClick={handleToggleActive}
-              aria-label={paused ? "Resume series" : "Pause series"}
-              title={paused ? "Resume series" : "Pause series"}
-              className="ml-auto flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-faint outline-none! transition-colors hover:bg-line-strong hover:text-base-content/70"
+              onClick={() => toggle.mutate(paused)}
+              disabled={toggle.isPending}
+              aria-busy={toggle.isPending || undefined}
+              aria-label={actionLabel}
+              title={actionLabel}
+              className="ml-auto flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-faint outline-none! transition-colors hover:bg-line-strong hover:text-base-content/70 disabled:cursor-default disabled:opacity-40"
             >
               {paused ? <Play size={14} /> : <Pause size={14} />}
             </button>
