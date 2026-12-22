@@ -88,3 +88,36 @@ describe("TaskQuickAdd on the API (#551)", () => {
     expect(input.value).toBe("Gym every mon 7am");
   });
 });
+
+describe("TaskQuickAdd errors and refetches (#564)", () => {
+  it("shows the API's own reason when a new #tag is refused, and keeps the text", async () => {
+    const input = renderBar();
+    api.failNext(
+      "POST",
+      { status: 422, code: "validation", message: "You already have 200 labels." },
+      "/labels/ensure",
+    );
+    await userEvent.type(input, "Plan trip #travel{Enter}");
+    expect((await screen.findByRole("alert")).textContent).toBe("You already have 200 labels.");
+    expect(input.value).toBe("Plan trip #travel");
+  });
+
+  it("doesn't refetch the tasks for a new series while a quick add is still being sent", async () => {
+    const input = renderBar();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    let finish!: () => void;
+    const change = client
+      .getMutationCache()
+      .build(client, {
+        mutationKey: queryKeys.tasks,
+        mutationFn: () => new Promise<void>((resolve) => (finish = resolve)),
+      })
+      .execute(undefined);
+    await userEvent.type(input, "Gym every mon 7am{Enter}");
+    await screen.findByText(/Series “Gym”/);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.series });
+    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: queryKeys.tasks });
+    finish();
+    await change;
+  });
+});

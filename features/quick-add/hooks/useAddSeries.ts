@@ -3,7 +3,7 @@
 import { useCallback } from "react";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import type { TaskSeries } from "@/lib/types";
-import { ApiRequestError, offlineError } from "@/lib/api/client";
+import { messageOf, offlineError } from "@/lib/api/client";
 import { queryKeys } from "@/lib/api/queries";
 import { createSeries, deleteSeries } from "@/lib/api/series";
 import { formatRecurrenceRule } from "@/features/series/lib/formatRecurrenceRule";
@@ -33,7 +33,12 @@ export function useAddSeries(): (result: QuickAddResult) => Promise<TaskSeries |
       if (!seriesFromQuickAdd(result)) return null;
       if (!onlineManager.isOnline()) throw offlineError();
       const refetch = (...keys: (readonly string[])[]) => {
-        for (const queryKey of keys) void client.invalidateQueries({ queryKey });
+        for (const queryKey of keys) {
+          // A change of this list is still being sent, e.g. a quick add (#564): it refetches the
+          // list when it's done, and doing it now would hide the change for a moment.
+          if (client.isMutating({ mutationKey: queryKey }) > 0) continue;
+          void client.invalidateQueries({ queryKey });
+        }
       };
       const { result: resolved, created } = await withNewLabels(result);
       if (created.length > 0) refetch(queryKeys.labels);
@@ -46,12 +51,7 @@ export function useAddSeries(): (result: QuickAddResult) => Promise<TaskSeries |
           onAction: () =>
             deleteSeries(series.id, "all").then(
               () => refetch(queryKeys.tasks, queryKeys.series),
-              (error: unknown) =>
-                notify(
-                  error instanceof ApiRequestError && error.code === "network"
-                    ? error.message
-                    : `Couldn't undo “${series.title}”.`,
-                ),
+              (error: unknown) => notify(messageOf(error, `Couldn't undo “${series.title}”.`)),
             ),
         },
       });

@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Plus, Tag, Trash2 } from "lucide-react";
-import { ApiRequestError, offlineError } from "@/lib/api/client";
+import { messageOf, offlineError } from "@/lib/api/client";
 import { queryKeys } from "@/lib/api/queries";
 import { createLabel, deleteLabel, getLabelUsage, patchLabel } from "@/lib/api/labels";
 import { useLabels, useTasks } from "@/hooks/useServerData";
@@ -18,11 +18,6 @@ import LoadError from "@/components/ui/LoadError";
 import ColorSwatchPicker from "@/features/labels/components/ColorSwatchPicker";
 
 type FormMode = { kind: "none" } | { kind: "create" } | { kind: "edit"; label: Label };
-
-/** The API's own message for no connection / offline, else `fallback`. */
-function errorOf(error: unknown, fallback: string): string {
-  return error instanceof ApiRequestError && error.code === "network" ? error.message : fallback;
-}
 
 /**
  * Labels management page: list, create, edit, delete.
@@ -56,6 +51,8 @@ export default function LabelsView() {
 
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
   const [affectedCount, setAffectedCount] = useState(0);
+  // True while a label's task count loads, so a second click doesn't ask again (#564).
+  const checkingUsage = useRef(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
@@ -128,19 +125,22 @@ export default function LabelsView() {
       closeForm();
     } catch (saveError) {
       setSaving(false);
-      setFormError(errorOf(saveError, "Couldn't save this label — try again."));
+      setFormError(messageOf(saveError, "Couldn't save this label — try again."));
     }
   }
 
   async function handleDeleteClick(label: Label) {
-    if (deletingId) return;
+    if (deletingId || checkingUsage.current) return;
     setDeleteError(null);
     if (confirmingDeleteId !== label.id) {
+      checkingUsage.current = true;
       try {
         setAffectedCount(await getLabelUsage(label.id));
         setConfirmingDeleteId(label.id);
       } catch (usageError) {
-        setDeleteError(errorOf(usageError, "Couldn't check this label's tasks — try again."));
+        setDeleteError(messageOf(usageError, "Couldn't check this label's tasks — try again."));
+      } finally {
+        checkingUsage.current = false;
       }
       return;
     }
@@ -161,7 +161,7 @@ export default function LabelsView() {
       }
       if (form.kind === "edit" && form.label.id === label.id) closeForm();
     } catch (removeError) {
-      setDeleteError(errorOf(removeError, "Couldn't delete this label — try again."));
+      setDeleteError(messageOf(removeError, "Couldn't delete this label — try again."));
     } finally {
       setDeletingId(null);
       setConfirmingDeleteId(null);

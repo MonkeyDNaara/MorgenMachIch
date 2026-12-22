@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import type { Label, Task } from "@/lib/types";
-import { ApiRequestError, offlineError } from "@/lib/api/client";
+import { messageOf, offlineError } from "@/lib/api/client";
 import { queryKeys } from "@/lib/api/queries";
 import { useCreateTask } from "@/features/tasks/hooks/useTaskActions";
 import { formatQuickAddDue } from "@/features/quick-add/lib/formatQuickAddDue";
@@ -105,8 +105,7 @@ export default function TaskQuickAdd({
 
   /** Shows why nothing was added and keeps the typed text in the field. */
   function fail(error: unknown, text: string): never {
-    const offline = error instanceof ApiRequestError && error.code === "network";
-    setMessage({ kind: "error", text: offline ? error.message : text });
+    setMessage({ kind: "error", text: messageOf(error, text) });
     throw error;
   }
 
