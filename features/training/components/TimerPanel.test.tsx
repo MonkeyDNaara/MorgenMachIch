@@ -30,9 +30,9 @@ function setup({
   const onPhase = vi.fn();
   const onTint = vi.fn();
   const onStart = vi.fn();
-  render(
+  const panel = (current: TimerSettings) => (
     <TimerPanel
-      settings={settings}
+      settings={current}
       names={["Goblet squat", "One-arm row"]}
       soundOn={soundOn}
       onSoundChange={() => {}}
@@ -41,9 +41,11 @@ function setup({
       onStart={onStart}
       beeper={beeper}
       wakeLock={wakeLock}
-    />,
+    />
   );
-  return { beeps, beeper, wakeLock, onPhase, onTint, onStart };
+  const view = render(panel(settings));
+  const changeSettings = (next: TimerSettings) => view.rerender(panel(next));
+  return { beeps, beeper, wakeLock, onPhase, onTint, onStart, changeSettings };
 }
 
 const pass = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
@@ -263,6 +265,21 @@ describe("countdown on start and resume (#569)", () => {
     expect(label().textContent).toContain("WORK");
     expect(label().textContent).toContain("0:06");
     expect(onStart).toHaveBeenCalledExactlyOnceWith(pressedAt + 5_000);
+  });
+
+  it("settings changed during the first countdown: cancelled, and the next start uses them", () => {
+    const { beeps, onStart, changeSettings } = setup();
+    press("Start");
+    pass(2_000);
+    changeSettings({ ...CIRCUIT, workS: 30 });
+    expect(screen.getByRole("button", { name: "Start" })).toBeTruthy();
+    expect(label().textContent).toContain("0:30");
+    pass(10_000);
+    expect(beeps).toHaveLength(3);
+    expect(onStart).not.toHaveBeenCalled();
+    run();
+    expect(label().textContent).toContain("WORK");
+    expect(label().textContent).toContain("0:30");
   });
 
   it("phases cannot be skipped during the countdown", () => {
