@@ -8,6 +8,7 @@ import CodeField from "@/features/auth/components/CodeField";
 import PasswordField from "@/features/auth/components/PasswordField";
 import TextField from "@/features/auth/components/TextField";
 import { useCountdown } from "@/features/auth/hooks/useCountdown";
+import { useHandedOffEmail } from "@/features/auth/hooks/useHandedOffEmail";
 import { authClient } from "@/features/auth/lib/authClient";
 import { authCall, browserTimeZone } from "@/features/auth/lib/authCall";
 import { authErrorMessage } from "@/features/auth/lib/authErrors";
@@ -15,17 +16,18 @@ import { formatCountdown } from "@/features/auth/lib/authInput";
 import { passwordProblem } from "@/features/auth/lib/password";
 
 type ResetPasswordFormProps = {
-  initialEmail: string;
   saveTimeZone: (timeZone: string) => Promise<void>;
 };
 
 /**
  * Step 2 of the password reset (#445): the code from the email and a new
- * password; afterwards it signs in with the new password.
+ * password; afterwards it signs in with the new password. The email is
+ * prefilled when step 1 ran in this tab, otherwise the field is empty (#565).
  */
-export default function ResetPasswordForm({ initialEmail, saveTimeZone }: ResetPasswordFormProps) {
+export default function ResetPasswordForm({ saveTimeZone }: ResetPasswordFormProps) {
   const router = useRouter();
-  const [email, setEmail] = useState(initialEmail);
+  const initialEmail = useHandedOffEmail("reset-password");
+  const [email, setEmail] = useState(initialEmail ?? "");
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);

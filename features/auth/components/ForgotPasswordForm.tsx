@@ -8,10 +8,12 @@ import TextField from "@/features/auth/components/TextField";
 import { authClient } from "@/features/auth/lib/authClient";
 import { authCall } from "@/features/auth/lib/authCall";
 import { authErrorMessage } from "@/features/auth/lib/authErrors";
+import { handOffEmail } from "@/features/auth/lib/emailHandoff";
 
 /**
  * Step 1 of the password reset (#445): asks Neon Auth to email a 6-digit
- * code, then continues on /reset-password. Neon answers the same whether
+ * code, then continues on /reset-password; the address is handed over in
+ * memory, not in the URL (#565). Neon answers the same whether
  * an account exists or not, so the page never reveals that either.
  */
 export default function ForgotPasswordForm() {
@@ -27,7 +29,8 @@ export default function ForgotPasswordForm() {
     try {
       const address = email.trim();
       await authCall(authClient.emailOtp.requestPasswordReset({ email: address }));
-      router.push(`/reset-password?email=${encodeURIComponent(address)}`);
+      handOffEmail("reset-password", address);
+      router.push("/reset-password");
     } catch (caught) {
       setError(authErrorMessage(caught));
       setBusy(false);

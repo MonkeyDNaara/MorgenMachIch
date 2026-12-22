@@ -9,6 +9,7 @@ import CodeField from "@/features/auth/components/CodeField";
 import PasswordField from "@/features/auth/components/PasswordField";
 import TextField from "@/features/auth/components/TextField";
 import { useCountdown } from "@/features/auth/hooks/useCountdown";
+import { useHandedOffEmail } from "@/features/auth/hooks/useHandedOffEmail";
 import { authClient } from "@/features/auth/lib/authClient";
 import { authCall, browserTimeZone, hasSession } from "@/features/auth/lib/authCall";
 import { authErrorMessage } from "@/features/auth/lib/authErrors";
@@ -18,8 +19,6 @@ import { passwordProblem } from "@/features/auth/lib/password";
 const RESEND_SECONDS = 60;
 
 type SignUpFlowProps = {
-  /** Set when sign-in sent a fresh code for an unconfirmed email: start on the code step. */
-  verifyEmail?: string;
   saveTimeZone: (timeZone: string) => Promise<void>;
 };
 
@@ -29,8 +28,10 @@ type SignUpFlowProps = {
  * confirming doesn't sign in on its own, the password from step 1 does;
  * when it's unknown (coming from sign-in), the user signs in again.
  */
-export default function SignUpFlow({ verifyEmail, saveTimeZone }: SignUpFlowProps) {
+export default function SignUpFlow({ saveTimeZone }: SignUpFlowProps) {
   const router = useRouter();
+  // Set when sign-in sent a fresh code for an unconfirmed email: start on the code step (#565).
+  const verifyEmail = useHandedOffEmail("confirm-email");
   const [step, setStep] = useState<"details" | "code">(verifyEmail ? "code" : "details");
   const [email, setEmail] = useState(verifyEmail ?? "");
   const [password, setPassword] = useState("");
