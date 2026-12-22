@@ -9,6 +9,7 @@ import TextField from "@/features/auth/components/TextField";
 import { authClient } from "@/features/auth/lib/authClient";
 import { authCall, browserTimeZone } from "@/features/auth/lib/authCall";
 import { authErrorCode, authErrorMessage } from "@/features/auth/lib/authErrors";
+import { handOffEmail } from "@/features/auth/lib/emailHandoff";
 
 type SignInFormProps = {
   /** Where to go after signing in (already checked by safeNextPath). */
@@ -23,7 +24,8 @@ type SignInFormProps = {
 
 /**
  * Sign-in (#445). An unconfirmed email (sign-up stopped before the code)
- * gets a button that sends a fresh code and continues on the code step.
+ * gets a button that sends a fresh code and continues on the code step; the
+ * address is handed over in memory, not in the URL (#565).
  */
 export default function SignInForm({ next, hasNext, notice, saveTimeZone }: SignInFormProps) {
   const nextQuery = hasNext ? `?next=${encodeURIComponent(next)}` : "";
@@ -59,13 +61,12 @@ export default function SignInForm({ next, hasNext, notice, saveTimeZone }: Sign
     setBusy(true);
     setError(null);
     try {
+      const address = email.trim();
       await authCall(
-        authClient.emailOtp.sendVerificationOtp({
-          email: email.trim(),
-          type: "email-verification",
-        }),
+        authClient.emailOtp.sendVerificationOtp({ email: address, type: "email-verification" }),
       );
-      router.push(`/sign-up?verify=${encodeURIComponent(email.trim())}`);
+      handOffEmail("confirm-email", address);
+      router.push("/sign-up");
     } catch (caught) {
       setError(authErrorMessage(caught));
       setBusy(false);
