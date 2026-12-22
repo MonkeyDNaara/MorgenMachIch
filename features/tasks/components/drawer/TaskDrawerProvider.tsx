@@ -1,6 +1,8 @@
 "use client";
 
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { useToast } from "@/components/ui/ToastProvider";
+import { isTempTaskId, STILL_SAVING } from "@/features/tasks/hooks/useTaskActions";
 
 type TaskDrawerState = { open: false } | { open: true; taskId: string | null };
 
@@ -19,17 +21,23 @@ const TaskDrawerContext = createContext<TaskDrawerContextValue | null>(null);
  * than local state on a page) because the drawer must be triggerable from
  * many places — the FAB today, task cards and the command palette later —
  * without prop-drilling through every route.
+ * A task that is still being created has no real id yet, so it can't be
+ * opened; a toast says so (#564).
  */
 export function TaskDrawerProvider({ children }: { children: ReactNode }) {
+  const { notify } = useToast();
   const [state, setState] = useState<TaskDrawerState>({ open: false });
 
   const value = useMemo<TaskDrawerContextValue>(
     () => ({
       state,
-      openTaskDrawer: (taskId) => setState({ open: true, taskId: taskId ?? null }),
+      openTaskDrawer: (taskId) => {
+        if (taskId !== undefined && isTempTaskId(taskId)) notify(STILL_SAVING);
+        else setState({ open: true, taskId: taskId ?? null });
+      },
       closeTaskDrawer: () => setState({ open: false }),
     }),
-    [state],
+    [state, notify],
   );
 
   return <TaskDrawerContext.Provider value={value}>{children}</TaskDrawerContext.Provider>;

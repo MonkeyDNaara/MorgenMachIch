@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { CalendarPlus, Circle, CircleCheck, Inbox, Repeat } from "lucide-react";
 import { COMMANDS, type CommandContext } from "@/features/command-palette/lib/commands";
-import { ApiRequestError, offlineError } from "@/lib/api/client";
+import { messageOf, offlineError } from "@/lib/api/client";
 import { queryKeys } from "@/lib/api/queries";
 import { useTasks } from "@/hooks/useServerData";
 import { useCreateTask, usePatchTask } from "@/features/tasks/hooks/useTaskActions";
@@ -102,11 +102,7 @@ export function usePaletteItems(
         chips,
         run: () => {
           addSeries(quickAdd).catch((error: unknown) =>
-            notify(
-              error instanceof ApiRequestError && error.code === "network"
-                ? error.message
-                : `Couldn't add “${title}” — try again`,
-            ),
+            notify(messageOf(error, `Couldn't add “${title}” — try again`)),
           );
         },
       });
@@ -140,8 +136,8 @@ export function usePaletteItems(
               labelIds: resolved.labelIds,
             });
             notify(`Added “${title}” ${where}${newLabelsNote(created)}`);
-          } catch {
-            notify(`Couldn't add “${title}” — try again`);
+          } catch (error) {
+            notify(messageOf(error, `Couldn't add “${title}” — try again`));
           }
         },
       });

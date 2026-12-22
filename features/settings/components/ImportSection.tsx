@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Upload } from "lucide-react";
 import { downloadBackup, getDataCounts, importBackup, type DataCounts } from "@/lib/api/data";
-import { queryKeys } from "@/lib/api/queries";
+import { queryKeys, refetchAfterTimeout } from "@/lib/api/queries";
 import { backupFileName, parseBackup, type BackupFile } from "@/lib/domain/backup";
 import { useDataCounts } from "@/hooks/useServerData";
 import { downloadTextFile } from "@/features/settings/lib/downloadFile";
@@ -121,6 +121,8 @@ export default function ImportSection() {
       setStage({ kind: "done", savedSafetyBackup: hasData, counts });
       void queryClient.resetQueries();
     } catch (err) {
+      // Everything on screen may be out of date now; an empty key matches every query.
+      refetchAfterTimeout(queryClient, err, []);
       setError(
         describeAccountWriteError(
           err,

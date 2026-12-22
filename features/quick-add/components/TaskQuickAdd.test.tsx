@@ -2,10 +2,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { onlineManager, type QueryClient } from "@tanstack/react-query";
-import { queryKeys } from "@/lib/api/queries";
+import { QueryObserver, onlineManager, type QueryClient } from "@tanstack/react-query";
+import { listTasks, queryKeys } from "@/lib/api/queries";
 import type { Task } from "@/lib/types";
-import { makeLabel } from "@/lib/test/factories";
+import { makeLabel, makeTask } from "@/lib/test/factories";
 import { apiWrapper, createFakeApi, type FakeApi } from "@/lib/test/fakeApi";
 import TaskQuickAdd from "@/features/quick-add/components/TaskQuickAdd";
 
@@ -86,5 +86,69 @@ describe("TaskQuickAdd on the API (#551)", () => {
       "Couldn't add this series — try again.",
     );
     expect(input.value).toBe("Gym every mon 7am");
+  });
+});
+
+describe("TaskQuickAdd errors and refetches (#564)", () => {
+  it("shows the API's own reason when a new #tag is refused, and keeps the text", async () => {
+    const input = renderBar();
+    api.failNext(
+      "POST",
+      { status: 422, code: "validation", message: "You already have 200 labels." },
+      "/labels/ensure",
+    );
+    await userEvent.type(input, "Plan trip #travel{Enter}");
+    expect((await screen.findByRole("alert")).textContent).toBe("You already have 200 labels.");
+    expect(input.value).toBe("Plan trip #travel");
+  });
+
+  it("doesn't refetch the tasks for a new series while a quick add is still being sent", async () => {
+    const input = renderBar();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    let finish!: () => void;
+    const change = client
+      .getMutationCache()
+      .build(client, {
+        mutationKey: queryKeys.tasks,
+        mutationFn: () => new Promise<void>((resolve) => (finish = resolve)),
+      })
+      .execute(undefined);
+    await userEvent.type(input, "Gym every mon 7am{Enter}");
+    await screen.findByText(/Series “Gym”/);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.series });
+    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: queryKeys.tasks });
+    finish();
+    await change;
+    // Put off, not dropped: the series' tasks still have to show up.
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.tasks }));
+  });
+
+  it("shows the series' tasks when the quick add before it is already refetching", async () => {
+    const input = renderBar();
+    // The list the running refetch brings was read before the series existed.
+    const answers: (() => void)[] = [];
+    const real = api.fetch;
+    let holdReads = true;
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      const response = await real(path, init);
+      if (holdReads && path === "/api/v1/tasks" && (init?.method ?? "GET") === "GET") {
+        await new Promise<void>((resolve) => answers.push(resolve));
+      }
+      return response;
+    });
+    // Something on screen shows the list, so an invalidated list is loaded again.
+    const stop = new QueryObserver<Task[]>(client, {
+      queryKey: queryKeys.tasks,
+      queryFn: () => listTasks(),
+    }).subscribe(() => {});
+    await userEvent.type(input, "Buy milk{Enter}");
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await userEvent.type(input, "Gym every mon 7am{Enter}");
+    await screen.findByText(/Series “Gym”/);
+    api.tasks = [...api.tasks, makeTask({ id: "occurrence", title: "Gym" })];
+    holdReads = false;
+    answers.forEach((answer) => answer());
+    await waitFor(() => expect(cached().map((t) => t.title)).toEqual(["Buy milk", "Gym"]));
+    stop();
   });
 });

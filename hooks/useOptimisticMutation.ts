@@ -7,6 +7,9 @@ import { useToast } from "@/components/ui/ToastProvider";
 /** Error code of a change refused before it was sent (`refuse`). */
 const REFUSED = "refused";
 
+/** Errors whose own message says more than the caller's "Couldn't …". */
+const OWN_MESSAGE: ReadonlySet<string> = new Set(["network", REFUSED]);
+
 type Options<TVariables, TData, TCache> = {
   /** The server call. */
   mutationFn: (variables: TVariables) => Promise<TData>;
@@ -27,10 +30,13 @@ type Options<TVariables, TData, TCache> = {
   /** Toast text when the server refuses the change; the API's message is used when absent. */
   errorMessage?: string | ((variables: TVariables) => string | undefined);
   onSuccess?: (data: TData, variables: TVariables) => void;
+  /** Offers "Retry" in the error toast when trying again may help (#564). */
+  retryAction?: boolean;
   /**
    * Sends the requests of this list one after another (#554, TanStack `scope`): the instant
    * result still shows at once, only the request waits, so the server stores quick clicks in
-   * the order they were made. A request that hangs holds back the ones behind it.
+   * the order they were made. A request that hangs holds back the ones behind it until its
+   * timeout (`lib/api/client.ts`).
    */
   serial?: boolean;
 };
@@ -51,12 +57,13 @@ export function useOptimisticMutation<TVariables, TData = unknown, TCache = unkn
   invalidate = [],
   errorMessage,
   onSuccess,
+  retryAction = false,
   serial = false,
 }: Options<TVariables, TData, TCache>) {
   const client = useQueryClient();
   const { notify } = useToast();
 
-  return useMutation({
+  const mutation = useMutation({
     mutationKey: queryKey,
     // Same id for every change on this list, so they queue behind each other.
     scope: serial ? { id: JSON.stringify(queryKey) } : undefined,
@@ -83,10 +90,22 @@ export function useOptimisticMutation<TVariables, TData = unknown, TCache = unkn
           client.setQueryData(queryKey, context.previous);
         }
       }
-      const own =
-        error instanceof ApiRequestError && (error.code === "network" || error.code === REFUSED);
+      const own = error instanceof ApiRequestError && OWN_MESSAGE.has(error.code);
       const custom = typeof errorMessage === "function" ? errorMessage(variables) : errorMessage;
-      notify(own || !custom ? error.message : custom);
+      if (error instanceof ApiRequestError && error.code === "timeout") {
+        // Names what was changed and stays until it's read: it may or may not be saved (#564).
+        notify(custom ? `${custom} ${error.message}` : error.message, {
+          action: { label: "OK", onAction: () => {} },
+          sticky: true,
+        });
+        return;
+      }
+      const canRetry = retryAction && error instanceof ApiRequestError && error.retryable;
+      notify(own || !custom ? error.message : custom, {
+        action: canRetry
+          ? { label: "Retry", onAction: () => mutation.mutate(variables) }
+          : undefined,
+      });
     },
     onSuccess: (data, variables) => onSuccess?.(data, variables),
     onSettled: () => {
@@ -97,4 +116,5 @@ export function useOptimisticMutation<TVariables, TData = unknown, TCache = unkn
       );
     },
   });
+  return mutation;
 }

@@ -203,4 +203,26 @@ describe("useOptimisticMutation (#549)", () => {
     act(() => result.current.mutate("a"));
     expect(await screen.findByText("Couldn't change a.")).toBeTruthy();
   });
+
+  it("after a timeout, names the change, says to check and offers no Retry (#564)", async () => {
+    const { result } = renderHook(
+      () =>
+        useOptimisticMutation<string>({
+          mutationFn: async () => {
+            throw new ApiRequestError(0, "timeout", "Check whether your change was saved.");
+          },
+          queryKey: KEY,
+          errorMessage: "Couldn't change it.",
+          retryAction: true,
+        }),
+      { wrapper },
+    );
+    act(() => result.current.mutate("a"));
+    expect(
+      await screen.findByText("Couldn't change it. Check whether your change was saved."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    act(() => screen.getByRole("button", { name: "OK" }).click());
+    expect(screen.getByRole("status").textContent).toBe("");
+  });
 });

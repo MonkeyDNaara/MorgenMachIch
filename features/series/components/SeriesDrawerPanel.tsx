@@ -5,7 +5,7 @@ import Link from "next/link";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { messageOf, offlineError } from "@/lib/api/client";
-import { listSeries, queryKeys } from "@/lib/api/queries";
+import { listSeries, loadFreshList, queryKeys, refetchAfterTimeout } from "@/lib/api/queries";
 import {
   deleteSeries,
   getSeriesOccurrences,
@@ -76,17 +76,15 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
   useEffect(() => {
     let cancelled = false;
     const find = (list: TaskSeries[]) => list.find((candidate) => candidate.id === seriesId);
-    const lookUp = client
-      .ensureQueryData({ queryKey: queryKeys.series, queryFn: () => listSeries() })
-      .then((list) =>
-        find(list)
-          ? list
-          : client.fetchQuery({
-              queryKey: queryKeys.series,
-              staleTime: 0,
-              queryFn: () => listSeries(),
-            }),
-      );
+    const lookUp = loadFreshList(client, queryKeys.series, () => listSeries()).then((list) =>
+      find(list)
+        ? list
+        : client.fetchQuery({
+            queryKey: queryKeys.series,
+            staleTime: 0,
+            queryFn: () => listSeries(),
+          }),
+    );
     lookUp.then(
       (list) => {
         if (cancelled) return;
@@ -190,6 +188,7 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
     } catch (saveError) {
       setSaving(false);
       setError(messageOf(saveError, "Couldn't save this series — check the fields and try again."));
+      refetchAfterTimeout(client, saveError, queryKeys.series, queryKeys.tasks);
     }
   }
 
@@ -221,6 +220,7 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
     } catch (deleteError) {
       setDeleting(false);
       setError(messageOf(deleteError, "Couldn't delete this series — try again."));
+      refetchAfterTimeout(client, deleteError, queryKeys.series, queryKeys.tasks);
     }
   }
 

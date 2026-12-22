@@ -24,7 +24,12 @@ function setup(query: string) {
   const api = createFakeApi({ tasks: [makeTask({ id: "a", title: "Call mom" })] });
   vi.stubGlobal("fetch", api.fetch);
   const { client, Wrapper } = apiWrapper(api);
-  const quickAdd = parseQuickAdd(query, { now: new Date(), labels: [], recurrence: true });
+  const quickAdd = parseQuickAdd(query, {
+    now: new Date(),
+    labels: [],
+    recurrence: true,
+    newLabels: true,
+  });
   const { result } = renderHook(() => usePaletteItems(query, quickAdd, []), { wrapper: Wrapper });
   const cached = () => client.getQueryData<Task[]>(queryKeys.tasks) ?? [];
   const item = (id: string) => result.current.find((i) => i.id === id)!;
@@ -54,5 +59,19 @@ describe("usePaletteItems on the API (#551)", () => {
     expect(await screen.findByText(/You're offline/)).toBeTruthy();
     expect(cached()).toHaveLength(1);
     expect(api.writes()).toEqual([]);
+  });
+});
+
+describe("usePaletteItems errors (#564)", () => {
+  it("shows the API's own reason when a new #tag is refused", async () => {
+    const { api, cached, item } = setup("Buy milk #travel");
+    api.failNext(
+      "POST",
+      { status: 422, code: "validation", message: "You already have 200 labels." },
+      "/labels/ensure",
+    );
+    await act(async () => item("add-task").run());
+    expect(await screen.findByText("You already have 200 labels.")).toBeTruthy();
+    expect(cached()).toHaveLength(1);
   });
 });

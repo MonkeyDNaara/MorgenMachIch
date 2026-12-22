@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { onlineManager, type QueryClient } from "@tanstack/react-query";
 import LabelsView from "@/features/labels/components/LabelsView";
@@ -146,5 +146,68 @@ describe("LabelsView delete (#552)", () => {
     await userEvent.click(await screen.findByText("Remove from 1 task?"));
     expect(await screen.findByText("Couldn't delete this label — try again.")).toBeTruthy();
     expect(screen.getByText("Home")).toBeTruthy();
+  });
+});
+
+describe("LabelsView errors and double clicks (#564)", () => {
+  it("shows the API's own reason when the server refuses a label", async () => {
+    setup();
+    api.failNext("POST", { status: 403, code: "forbidden", message: "Read-only key." });
+    await userEvent.click(screen.getByRole("button", { name: /New label/ }));
+    await userEvent.type(screen.getByPlaceholderText("Label name"), "Garden");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Read-only key.")).toBeTruthy();
+  });
+
+  it("asks for the task count once when Delete is clicked twice", async () => {
+    setup();
+    const button = screen.getByRole("button", { name: "Delete Work" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await screen.findByText("Remove from 2 tasks?");
+    expect(api.calls.filter((c) => c.path === "/api/v1/labels/l1/usage")).toHaveLength(1);
+    expect(api.writes()).toEqual([]);
+  });
+
+  it("doesn't block the other labels while one count is still loading", async () => {
+    setup();
+    const real = api.fetch;
+    vi.stubGlobal("fetch", (path: string, init?: RequestInit) =>
+      path === "/api/v1/labels/l1/usage" ? new Promise(() => {}) : real(path, init),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Delete Work" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete Home" }));
+    expect(await screen.findByText("Remove from 1 task?")).toBeTruthy();
+  });
+
+  it("ignores a count that arrives after another label's Delete was clicked", async () => {
+    setup();
+    const real = api.fetch;
+    let answerWork!: () => void;
+    const late = new Promise<void>((resolve) => (answerWork = resolve));
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      if (path === "/api/v1/labels/l1/usage") await late;
+      return real(path, init);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Delete Work" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete Home" }));
+    await screen.findByText("Remove from 1 task?");
+    answerWork();
+    await waitFor(() =>
+      expect(api.calls.some((c) => c.path === "/api/v1/labels/l1/usage")).toBe(true),
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(screen.getByText("Remove from 1 task?")).toBeTruthy();
+    expect(screen.queryByText("Remove from 2 tasks?")).toBeNull();
+  });
+
+  it("loads the labels again after a timed-out save", async () => {
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: /New label/ }));
+    await userEvent.type(screen.getByPlaceholderText("Label name"), "Garden");
+    api.timeOutNext("POST");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/Check whether your change was saved/)).toBeTruthy();
+    await waitFor(() => expect(cachedLabels().map((l) => l.name)).toContain("Garden"));
   });
 });

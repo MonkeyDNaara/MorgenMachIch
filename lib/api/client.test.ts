@@ -164,3 +164,58 @@ describe("apiDownload (#553)", () => {
     await expect(apiDownload("/api/v1/backup", offline)).rejects.toMatchObject({ status: 0 });
   });
 });
+
+describe("timeout (#564)", () => {
+  /** A server that never answers; like the browser, it gives up when the signal aborts. */
+  const hanging = () =>
+    vi.fn(
+      (_input: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+        }),
+    );
+
+  it("gives up on a read and says so", async () => {
+    await expect(
+      apiRequest(Item, "/x", { fetchImpl: hanging(), timeoutMs: 5 }),
+    ).rejects.toMatchObject({
+      status: 0,
+      code: "timeout",
+      message: "The server didn't answer in time. Try again.",
+    });
+  });
+
+  it("asks to check a change that may have been saved, and never repeats it by itself", async () => {
+    const error = (await apiRequest(Item, "/x", {
+      method: "POST",
+      fetchImpl: hanging(),
+      timeoutMs: 5,
+    }).catch((e: unknown) => e)) as ApiRequestError;
+    expect(error.code).toBe("timeout");
+    expect(error.message).toMatch(/Check whether your change was saved/);
+    expect(error.retryable).toBe(false);
+  });
+
+  it("also ends when the answer starts but its body never does", async () => {
+    const fetchImpl = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = new ReadableStream({
+        start: (controller) =>
+          init?.signal?.addEventListener("abort", () => controller.error(init.signal?.reason)),
+      });
+      return new Response(body, { status: 200 });
+    });
+    await expect(apiRequest(Item, "/x", { fetchImpl, timeoutMs: 5 })).rejects.toMatchObject({
+      code: "timeout",
+    });
+    await expect(apiDownload("/x", fetchImpl, 5)).rejects.toMatchObject({ code: "timeout" });
+  });
+
+  it("waits longer than a sleeping server needs, longest for the whole account", async () => {
+    const spy = vi.spyOn(AbortSignal, "timeout");
+    const fetchImpl = vi.fn(async () => json(200, { data: { id: "a" } }));
+    await apiRequest(Item, "/x", { fetchImpl });
+    await apiDownload("/x", fetchImpl);
+    expect(spy.mock.calls).toEqual([[90_000], [180_000]]);
+    spy.mockRestore();
+  });
+});

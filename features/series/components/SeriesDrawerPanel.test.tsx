@@ -147,3 +147,14 @@ describe("SeriesDrawerPanel delete (#552)", () => {
     expect(cachedSeries()).toHaveLength(1);
   });
 });
+
+describe("SeriesDrawerPanel with an old list (#564)", () => {
+  it("shows a change from another device instead of the cached series", async () => {
+    const wrapper = apiWrapper(api);
+    client = wrapper.client;
+    client.setQueryData(queryKeys.series, api.series, { updatedAt: Date.now() - 60_000 });
+    api.series = [{ ...api.series[0], title: "Swim" }];
+    render(<SeriesDrawerPanel seriesId="s1" onClose={onClose} />, { wrapper: wrapper.Wrapper });
+    expect(((await titleField()) as HTMLInputElement).value).toBe("Swim");
+  });
+});

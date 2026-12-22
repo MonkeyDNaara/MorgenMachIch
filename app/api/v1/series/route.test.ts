@@ -106,6 +106,19 @@ describe("auth (#459)", () => {
   });
 });
 
+describe("cleared notes (#564)", () => {
+  it("are stored as no notes on the series and its open tasks", async () => {
+    const series = await createSeries({ notes: "Slowly" });
+    expect((await tasksOf(series.id))[0].notes).toBe("Slowly");
+    const response = await patch(series.id, { notes: "" });
+    expect(response.status).toBe(200);
+    expect((await response.json()).data).not.toHaveProperty("notes");
+    const occurrences = await tasksOf(series.id);
+    expect(occurrences.length).toBeGreaterThan(0);
+    for (const task of occurrences) expect(task).not.toHaveProperty("notes");
+  });
+});
+
 describe("POST /api/v1/series", () => {
   it("refuses notes over 10,000 characters on create and patch (#544)", async () => {
     const issues = await issuesOf(

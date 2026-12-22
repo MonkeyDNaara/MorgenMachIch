@@ -38,6 +38,8 @@ export type FakeApi = {
   writes: () => string[];
   /** The next write matching `method` (and `pathPart`, if given) answers with this error. */
   failNext: (method: string, failure?: Partial<Failure>, pathPart?: string) => void;
+  /** The next write matching `method` is done by the server, but its answer times out (#564). */
+  timeOutNext: (method: string, pathPart?: string) => void;
   /** Holds writes back until `release()` — for "before the server answers" checks. */
   hold: () => { release: () => void };
   fetch: typeof fetch;
@@ -51,6 +53,7 @@ export function createFakeApi(
 ) {
   const failures: { method: string; pathPart?: string; failure: Failure }[] = [];
   let gate: Promise<void> | null = null;
+  let timeOut: { method: string; pathPart: string; restore: () => void } | null = null;
   const deleted = new Map<string, Task>();
 
   const api: FakeApi = {
@@ -66,6 +69,11 @@ export function createFakeApi(
         pathPart,
         failure: { status: 500, code: "internal", message: "Something went wrong.", ...failure },
       }),
+    timeOutNext: (method, pathPart = "") => {
+      // `send` in lib/api/client.ts tells a timeout by its aborted signal.
+      const spy = vi.spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort());
+      timeOut = { method, pathPart, restore: () => spy.mockRestore() };
+    },
     hold: () => {
       let release!: () => void;
       gate = new Promise((resolve) => (release = resolve));
@@ -91,7 +99,13 @@ export function createFakeApi(
         const issues = details?.map((message) => ({ path: "", message }));
         return json(failure.status, { error: issues ? { ...error, details: { issues } } : error });
       }
-      return answer(api, deleted, method, path, body);
+      const response = answer(api, deleted, method, path, body);
+      if (timeOut && timeOut.method === method && path.includes(timeOut.pathPart)) {
+        timeOut.restore();
+        timeOut = null;
+        throw new DOMException("The operation timed out.", "TimeoutError");
+      }
+      return response;
     }) as unknown as typeof fetch,
   };
   return api;

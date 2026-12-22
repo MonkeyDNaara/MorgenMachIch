@@ -85,3 +85,16 @@ describe("DangerZoneSection on the API (#553)", () => {
     expect(api.tasks).toHaveLength(2);
   });
 });
+
+describe("DangerZoneSection after a timeout (#564)", () => {
+  it("loads everything again and doesn't claim that nothing changed", async () => {
+    setup();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    await openConfirm();
+    api.timeOutNext("DELETE");
+    await userEvent.click(screen.getByRole("button", { name: "Yes, delete everything" }));
+    expect(await screen.findByText(/Check whether your change was saved/)).toBeTruthy();
+    expect(screen.queryByText(/nothing was changed/)).toBeNull();
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: [] });
+  });
+});

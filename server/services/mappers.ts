@@ -35,6 +35,8 @@ export type SettingsInsert = typeof appSettings.$inferInsert;
 const iso = (date: Date) => date.toISOString();
 const isoOrNull = (date: Date | null) => (date ? date.toISOString() : null);
 const dateOrNull = (value: string | null) => (value ? new Date(value) : null);
+/** Cleared notes arrive as `""` and are stored as no notes (#564). */
+export const notesOrNull = (notes: string | undefined) => notes || null;
 /** `notes` is optional in the API and nullable in the database. */
 const withNotes = <T extends object>(object: T, notes: string | null) =>
   notes === null ? object : { ...object, notes };
@@ -80,7 +82,7 @@ export function taskToRow(
     userId: owner.userId,
     seriesId: task.seriesId,
     title: task.title,
-    notes: task.notes ?? null,
+    notes: notesOrNull(task.notes),
     status: task.status,
     priority: task.priority,
     dueDate: dateOrNull(task.dueDate),
@@ -257,7 +259,7 @@ export function seriesToRow(
     id: series.id,
     userId: owner.userId,
     title: series.title,
-    notes: series.notes ?? null,
+    notes: notesOrNull(series.notes),
     priority: series.priority,
     recurrence: series.recurrence,
     startDate: new Date(series.startDate),

@@ -86,6 +86,87 @@ describe("useDeleteTask (#550)", () => {
   });
 });
 
+describe("order and retry (#564)", () => {
+  beforeEach(() => setup([makeTask({ id: "a", title: "Call mom" })]));
+
+  it("sends a delete only after the change before it was answered", async () => {
+    const gate = api.hold();
+    const { result } = renderHook(() => ({ patch: usePatchTask(), remove: useDeleteTask() }), {
+      wrapper: Wrapper,
+    });
+    act(() => result.current.patch.mutate({ id: "a", patch: { status: "done" } }));
+    await waitFor(() => expect(api.writes()).toHaveLength(1));
+    act(() => result.current.remove(cached()[0]));
+    await waitFor(() => expect(cached()).toEqual([]));
+    expect(api.writes()).toEqual(["PATCH /api/v1/tasks/a"]);
+    gate.release();
+    await waitFor(() =>
+      expect(api.writes()).toEqual(["PATCH /api/v1/tasks/a", "DELETE /api/v1/tasks/a"]),
+    );
+    expect(await screen.findByText("Deleted “Call mom”")).toBeTruthy();
+  });
+
+  it("brings back only the task when its delete fails, not the list from before", async () => {
+    const gate = api.hold();
+    api.failNext("DELETE");
+    const { result } = renderHook(() => ({ remove: useDeleteTask(), create: useCreateTask() }), {
+      wrapper: Wrapper,
+    });
+    act(() => result.current.remove(cached()[0]));
+    await waitFor(() => expect(cached()).toEqual([]));
+    act(() => {
+      result.current.create({ title: "Buy milk" });
+    });
+    await waitFor(() => expect(cached()).toHaveLength(1));
+    vi.spyOn(client, "invalidateQueries").mockResolvedValue(undefined); // no refetch to hide it
+    gate.release();
+    await screen.findByText("Couldn't delete “Call mom”.");
+    expect(cached().map((t) => t.title)).toEqual(["Call mom", "Buy milk"]);
+  });
+
+  it("sends Undo only after the change before it was answered", async () => {
+    api.tasks = [...api.tasks, makeTask({ id: "b", title: "Run" })];
+    client.setQueryData(queryKeys.tasks, api.tasks);
+    const { result } = renderHook(() => ({ patch: usePatchTask(), remove: useDeleteTask() }), {
+      wrapper: Wrapper,
+    });
+    act(() => result.current.remove(cached()[0]));
+    const undo = await screen.findByRole("button", { name: "Undo" });
+    const gate = api.hold();
+    act(() => result.current.patch.mutate({ id: "b", patch: { status: "done" } }));
+    await waitFor(() => expect(api.writes()).toContain("PATCH /api/v1/tasks/b"));
+    await userEvent.click(undo);
+    await waitFor(() => expect(cached()).toHaveLength(2));
+    expect(api.writes()).not.toContain("POST /api/v1/tasks/a/restore");
+    gate.release();
+    await waitFor(() => expect(api.writes()).toContain("POST /api/v1/tasks/a/restore"));
+  });
+
+  it("offers Retry for a create the server failed on, which adds the task once", async () => {
+    api.failNext("POST");
+    const { result } = renderHook(() => useCreateTask(), { wrapper: Wrapper });
+    act(() => {
+      result.current({ title: "Buy milk" });
+    });
+    await screen.findByText("Couldn't add “Buy milk”.");
+    await waitFor(() => expect(cached()).toHaveLength(1));
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(cached().map((t) => t.title)).toEqual(["Call mom", "Buy milk"]));
+    await waitFor(() => expect(isTempTaskId(cached()[1].id)).toBe(false));
+    expect(api.tasks).toHaveLength(2);
+  });
+
+  it("offers no Retry when the server refused the task", async () => {
+    api.failNext("POST", { status: 422, code: "validation", message: "Invalid task" });
+    const { result } = renderHook(() => useCreateTask(), { wrapper: Wrapper });
+    act(() => {
+      result.current({ title: "Buy milk" });
+    });
+    await screen.findByText("Couldn't add “Buy milk”.");
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+});
+
 describe("useReorderBacklogTask (#550)", () => {
   beforeEach(() =>
     setup([
