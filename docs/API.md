@@ -53,7 +53,7 @@ contract, body parsing, CSRF checks), the request schemas in `lib/types/api.ts`.
 | `GET`    | `/api/v1/workouts/{id}`                     | health:read | —                                                                                         | `200 { data: Workout }`                                              | #509  |
 | `PATCH`  | `/api/v1/workouts/{id}`                     | session     | any of the create fields (at least one); `sets` replace all sets                          | `200 { data: Workout }`                                              | #509  |
 | `DELETE` | `/api/v1/workouts/{id}`                     | delete      | —                                                                                         | `204`                                                                | #509  |
-| `POST`   | `/api/v1/workouts/{id}/complete`            | session     | —                                                                                         | `200 { data: Workout }`                                              | #509  |
+| `POST`   | `/api/v1/workouts/{id}/complete`            | session     | optional `{ date }`                                                                       | `200 { data: Workout }`                                              | #509  |
 | `POST`   | `/api/v1/workouts/{id}/reopen`              | session     | —                                                                                         | `200 { data: Workout }`                                              | #433  |
 | `GET`    | `/api/v1/workouts/{id}/template`            | health:read | —                                                                                         | `200 { data: WorkoutTemplate }`                                      | #509  |
 | `GET`    | `/api/v1/api-keys`                          | session     | —                                                                                         | `200 { data: ApiKey[] }` (not revoked, newest first)                 | #315  |
@@ -181,10 +181,13 @@ position 0-based, `weightKg` at most two decimals). Workout routes are owner-onl
 - **Patch** takes any subset; given `sets` replace all sets (the autosave sends the whole list).
   An exercise deleted since keeps working where the workout already used it. A completed
   workout stays completed, and the correction shows up in the feed again.
-- **Complete** ("Training finished") sets `status: completed` and `completedAt`. Idempotent:
-  completing again returns the workout unchanged. **Reopen** (#433) is its Undo: the
-  workout is a draft again (`completedAt: null`); a draft stays as it is. No body, but like every `POST` it needs
-  `Content-Type: application/json` (else `415`).
+- **Complete** ("Training finished") sets `status: completed` and `completedAt`. The optional body
+  `{ date }` (#559) also moves the workout to that local day — the app sends the day of completion,
+  since the server doesn't know the time zone; without it `date` stays, an invalid one is a `422`.
+  Idempotent: completing again returns the workout unchanged, whatever `date` is sent. **Reopen**
+  (#433) is its Undo: the workout is a draft again (`completedAt: null`) and keeps its `date`; a
+  draft stays as it is. Reopen takes no body. Like every `POST`, both need
+  `Content-Type: application/json` (else `415`), also without a body.
 - **Template** ("Repeat last training") is an unsaved draft from that workout: `{ title, format,
 workS, restS, rounds, sourceWorkoutId, sets }` with `reps: null` and `lastReps` as the hint.
   Nothing is stored; `POST` it when the training starts.
@@ -367,7 +370,8 @@ curl -s -X POST https://morgenmachich.de/api/v1/workouts \
 curl -s -X POST https://morgenmachich.de/api/v1/workouts/<id>/complete \
   -H "Cookie: $COOKIE" \
   -H "Origin: https://morgenmachich.de" \
-  -H "Content-Type: application/json"
+  -H "Content-Type: application/json" \
+  -d '{"date":"2026-12-10"}'
 ```
 
 Tasks — create with only a title, finish it, delete it:
