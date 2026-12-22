@@ -160,8 +160,8 @@ export default function SessionView({ id, fetchImpl }: SessionViewProps) {
     workout.durationMin ??
     sessionMinutes(timerStart === null ? workout.createdAt : new Date(timerStart).toISOString());
 
-  async function finish(notes: string | null) {
-    const done = await session.complete({ ...workout, notes, durationMin });
+  async function finish(notes: string | null, date: string) {
+    const done = await session.complete({ ...workout, notes, durationMin }, date);
     setFinishing(false);
     notify(`${workoutTitle(done)} completed`, {
       action: {

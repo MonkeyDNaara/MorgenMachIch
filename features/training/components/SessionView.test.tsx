@@ -81,6 +81,7 @@ function fakeServer() {
       if (path.endsWith("/complete")) {
         server.workout = {
           ...server.workout,
+          ...JSON.parse(String(init?.body ?? "{}")),
           status: "completed",
           completedAt: "2026-12-10T08:30:00.000Z",
         };
@@ -177,6 +178,41 @@ describe("SessionView (#433)", () => {
     await options?.action?.onAction();
     expect(server.workout.status).toBe("draft");
     expect(push).toHaveBeenLastCalledWith(`/training/${ID}`);
+  });
+
+  /** Only `Date` is faked, so `waitFor` and the autosave keep running. */
+  function finishOn(day: Date) {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(day);
+  }
+
+  it("a draft finished on a later day gets that local day (#559)", async () => {
+    // 23:30 local: a UTC day would be off by one east or west of Greenwich.
+    finishOn(new Date(2026, 11, 15, 23, 30));
+    const server = fakeServer();
+    await openSession(server);
+    fireEvent.click(screen.getByRole("button", { name: "Finish training" }));
+    const date = screen.getByRole("textbox", { name: "Training date", hidden: true });
+    expect(date).toHaveProperty("value", "Tue 15 Dec 2026");
+    expect(screen.getByText("today")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Mark as completed", hidden: true }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/training"));
+    expect(server.workout).toMatchObject({ status: "completed", date: "2026-12-15" });
+  });
+
+  it("a training logged afterwards keeps the day picked in the sheet (#559)", async () => {
+    finishOn(new Date(2026, 11, 15, 9, 0));
+    const server = fakeServer();
+    await openSession(server);
+    fireEvent.click(screen.getByRole("button", { name: "Finish training" }));
+    const date = screen.getByRole("textbox", { name: "Training date", hidden: true });
+    fireEvent.focus(date);
+    fireEvent.change(date, { target: { value: "12.12.2026" } });
+    fireEvent.blur(date);
+    expect(date).toHaveProperty("value", "Sat 12 Dec 2026");
+    fireEvent.click(screen.getByRole("button", { name: "Mark as completed", hidden: true }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/training"));
+    expect(server.workout).toMatchObject({ status: "completed", date: "2026-12-12" });
   });
 
   it("Keep training closes the sheet and changes nothing", async () => {

@@ -144,9 +144,16 @@ export function saveWorkout(
   return request(fetchImpl, WorkoutSchema, workoutPath(id), { method: "PATCH", body: patch });
 }
 
-/** "Mark as completed" (idempotent). */
-export function completeWorkout(id: string, fetchImpl: typeof fetch = fetch): Promise<Workout> {
-  return request(fetchImpl, WorkoutSchema, `${workoutPath(id)}/complete`, { method: "POST" });
+/** "Mark as completed" (idempotent); `date` is the local day the training counts for (#559). */
+export function completeWorkout(
+  id: string,
+  date: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Workout> {
+  return request(fetchImpl, WorkoutSchema, `${workoutPath(id)}/complete`, {
+    method: "POST",
+    body: { date },
+  });
 }
 
 /** The Undo of "Mark as completed": a draft again. */

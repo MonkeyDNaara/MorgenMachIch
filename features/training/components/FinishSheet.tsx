@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import DateField from "@/components/ui/date-field/DateField";
 import type { Exercise, Workout } from "@/lib/types/training";
 import { WORKOUT_NOTES_MAX } from "@/lib/types/training";
 import {
@@ -11,7 +12,7 @@ import {
   type LastValues,
 } from "@/features/training/lib/sessionModel";
 import { formatWeight } from "@/features/training/lib/numberInput";
-import { formatDay, workoutTitle } from "@/features/training/lib/trainingSummary";
+import { formatDay, localDay, workoutTitle } from "@/features/training/lib/trainingSummary";
 
 type FinishSheetProps = {
   open: boolean;
@@ -19,16 +20,16 @@ type FinishSheetProps = {
   exercises: Exercise[];
   last: LastValues;
   durationMin: number;
-  /** "Mark as completed" with the notes typed here. */
-  onComplete: (notes: string | null) => Promise<void>;
+  /** "Mark as completed" with the notes typed here and the training's local day. */
+  onComplete: (notes: string | null, date: string) => Promise<void>;
   /** "Keep training", Escape or the backdrop: closes, nothing changes. */
   onClose: () => void;
 };
 
 /**
  * "Finish training?" (#433, mockup screen 3): duration, sets and reps, a table per round with
- * the reps that beat last time in green, optional notes, then "Mark as completed" or
- * "Keep training". A native modal dialog: focus trapped, Escape closes.
+ * the reps that beat last time in green, the date (today unless changed, #559), optional notes,
+ * then "Mark as completed" or "Keep training". A native modal dialog: focus trapped, Escape closes.
  */
 export default function FinishSheet({
   open,
@@ -41,6 +42,9 @@ export default function FinishSheet({
 }: FinishSheetProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [notes, setNotes] = useState(workout.notes ?? "");
+  // null = today, read again when completing, so a sheet left open past midnight stays right.
+  const [pickedDate, setPickedDate] = useState<string | null>(null);
+  const date = pickedDate ?? localDay();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -60,7 +64,7 @@ export default function FinishSheet({
     setBusy(true);
     setError(null);
     try {
-      await onComplete(notes.trim() ? notes.trim() : null);
+      await onComplete(notes.trim() ? notes.trim() : null, pickedDate ?? localDay());
     } catch {
       setError("The training could not be completed. Check the connection and try again.");
       setBusy(false);
@@ -81,7 +85,7 @@ export default function FinishSheet({
         <div className="flex max-h-[85dvh] flex-col gap-5 overflow-y-auto p-5">
           <header className="flex flex-col gap-1">
             <p className="font-mono text-eyebrow text-subtle uppercase">
-              {formatDay(workout.date)} · {workoutTitle(workout)}
+              {formatDay(date)} · {workoutTitle(workout)}
             </p>
             <h2 id="finish-title" className="text-title">
               Finish training?
@@ -152,6 +156,11 @@ export default function FinishSheet({
           <p className="text-xs text-subtle">
             <span className="font-semibold text-success">Green</span> = better than last time
           </p>
+
+          <div className="flex flex-col gap-1.5 text-sm">
+            <span aria-hidden>Date</span>
+            <DateField label="Training date" value={date} onChange={setPickedDate} />
+          </div>
 
           <label className="flex flex-col gap-1.5 text-sm">
             Notes (optional)
