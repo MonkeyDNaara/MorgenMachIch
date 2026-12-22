@@ -11,6 +11,14 @@ const NETWORK_MESSAGE = "No connection. Check the network and try again.";
 const UNKNOWN_MESSAGE = "The request failed. Try again shortly.";
 
 /**
+ * How long a call may take before it counts as failed (#564). Long on purpose: Render's free
+ * plan needs about a minute to wake the server up, and that must not look like an error.
+ */
+const TIMEOUT_MS = 90_000;
+/** Import, export and delete-all move the whole account. */
+export const ACCOUNT_TIMEOUT_MS = 180_000;
+
+/**
  * Every failed call; `status` 0 means the request never got an answer. `details` holds the
  * issue messages of a 422 (e.g. one line per problem of a refused backup, #553).
  */
@@ -25,9 +33,12 @@ export class ApiRequestError extends Error {
     this.name = "ApiRequestError";
   }
 
-  /** No answer or a server error: trying again may help. A 4xx answer won't change. */
+  /**
+   * No answer or a server error: trying again may help. A 4xx answer won't change, and after a
+   * timeout the server may still have done the work (#564), so nothing is sent again by itself.
+   */
   get retryable(): boolean {
-    return this.status === 0 || this.status >= 500;
+    return this.code !== "timeout" && (this.status === 0 || this.status >= 500);
   }
 }
 
@@ -71,11 +82,39 @@ async function failureOf(response: Response): Promise<ApiRequestError> {
   );
 }
 
-async function send(path: string, init: RequestInit, fetchImpl: typeof fetch): Promise<Response> {
+function timeoutError(method: string): ApiRequestError {
+  return new ApiRequestError(
+    0,
+    "timeout",
+    method === "GET"
+      ? "The server didn't answer in time. Try again."
+      : "The server didn't answer in time. Check whether your change was saved before you try again.",
+  );
+}
+
+/**
+ * Sends the request and reads the answer with `read`, both within `timeoutMs`: an answer whose
+ * body never ends counts as a timeout too.
+ */
+async function send<T>(
+  path: string,
+  init: RequestInit & { method: string },
+  { fetchImpl, timeoutMs }: { fetchImpl: typeof fetch; timeoutMs: number },
+  read: (response: Response) => Promise<T>,
+): Promise<T> {
+  const signal = AbortSignal.timeout(timeoutMs);
+  let response: Response;
   try {
-    return await fetchImpl(path, { ...init, cache: "no-store" });
+    response = await fetchImpl(path, { ...init, cache: "no-store", signal });
   } catch {
-    throw new ApiRequestError(0, "network", NETWORK_MESSAGE);
+    throw signal.aborted
+      ? timeoutError(init.method)
+      : new ApiRequestError(0, "network", NETWORK_MESSAGE);
+  }
+  try {
+    return await read(response);
+  } catch (error) {
+    throw signal.aborted ? timeoutError(init.method) : error;
   }
 }
 
@@ -83,6 +122,7 @@ export type ApiRequestInit = {
   method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
   body?: unknown;
   fetchImpl?: typeof fetch;
+  timeoutMs?: number;
 };
 
 /**
@@ -93,29 +133,30 @@ export type ApiRequestInit = {
 export async function apiRequest<T>(
   schema: z.ZodType<T>,
   path: string,
-  { method = "GET", body, fetchImpl = fetch }: ApiRequestInit = {},
+  { method = "GET", body, fetchImpl = fetch, timeoutMs = TIMEOUT_MS }: ApiRequestInit = {},
 ): Promise<T> {
-  const response = await send(
+  return send(
     path,
     {
       method,
       headers: method === "GET" ? undefined : { "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
     },
-    fetchImpl,
+    { fetchImpl, timeoutMs },
+    async (response) => {
+      if (response.status === 204) {
+        const parsed = schema.safeParse(undefined);
+        if (parsed.success) return parsed.data;
+        throw new ApiRequestError(204, "unknown", UNKNOWN_MESSAGE);
+      }
+
+      if (!response.ok) throw await failureOf(response);
+      const json: unknown = await response.json().catch(() => undefined);
+      const parsed = z.object({ data: schema }).safeParse(json);
+      if (!parsed.success) throw new ApiRequestError(response.status, "unknown", UNKNOWN_MESSAGE);
+      return parsed.data.data;
+    },
   );
-
-  if (response.status === 204) {
-    const parsed = schema.safeParse(undefined);
-    if (parsed.success) return parsed.data;
-    throw new ApiRequestError(204, "unknown", UNKNOWN_MESSAGE);
-  }
-
-  if (!response.ok) throw await failureOf(response);
-  const json: unknown = await response.json().catch(() => undefined);
-  const parsed = z.object({ data: schema }).safeParse(json);
-  if (!parsed.success) throw new ApiRequestError(response.status, "unknown", UNKNOWN_MESSAGE);
-  return parsed.data.data;
 }
 
 /**
@@ -125,10 +166,12 @@ export async function apiRequest<T>(
 export async function apiDownload(
   path: string,
   fetchImpl: typeof fetch = fetch,
+  timeoutMs = ACCOUNT_TIMEOUT_MS,
 ): Promise<{ text: string; fileName: string | null }> {
-  const response = await send(path, { method: "GET" }, fetchImpl);
-  if (!response.ok) throw await failureOf(response);
-  const disposition = response.headers.get("Content-Disposition") ?? "";
-  const fileName = /filename="([^"]+)"/.exec(disposition)?.[1] ?? null;
-  return { text: await response.text(), fileName };
+  return send(path, { method: "GET" }, { fetchImpl, timeoutMs }, async (response) => {
+    if (!response.ok) throw await failureOf(response);
+    const disposition = response.headers.get("Content-Disposition") ?? "";
+    const fileName = /filename="([^"]+)"/.exec(disposition)?.[1] ?? null;
+    return { text: await response.text(), fileName };
+  });
 }

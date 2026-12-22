@@ -29,7 +29,7 @@ const TEMP_ID_PREFIX = "temp-";
 /** A quick-added task the server has not answered for yet (#551): it has no real id. */
 export const isTempTaskId = (id: string): boolean => id.startsWith(TEMP_ID_PREFIX);
 
-const STILL_SAVING = "Still saving this task — try again in a moment.";
+export const STILL_SAVING = "Still saving this task — try again in a moment.";
 
 /** Refuses a change of a task that only exists on screen so far. */
 const refuseTemp = (...ids: (string | null)[]): string | null =>
@@ -82,7 +82,8 @@ export function swapInCreated(
 
 /**
  * Quick add (#551): the task shows at once under a temporary id, which the server's task
- * replaces when it answers; a refused create removes just that task again, with a toast.
+ * replaces when it answers; a refused create removes just that task again, with a toast
+ * that offers Retry when trying again may help (#564).
  * Returns the task as shown, so the caller can tell where it went. Offline the hook's toast
  * says why nothing was added — callers that keep typed text check `onlineManager` first.
  */
@@ -94,6 +95,7 @@ export function useCreateTask(): (body: TaskCreateInput) => Task {
     apply: (tasks, { tempId, body }) => [...tasks, optimisticTask(tempId, body)],
     rollback: (tasks, { tempId }) => tasks.filter((task) => task.id !== tempId),
     errorMessage: ({ body }) => `Couldn't add “${body.title}”.`,
+    retryAction: true,
     onSuccess: (task, { tempId }) =>
       client.setQueryData<Task[]>(queryKeys.tasks, (tasks) => swapInCreated(tasks, tempId, task)),
   });
@@ -139,18 +141,21 @@ export function usePatchTask() {
 /**
  * Deletes a task at once; once the server has it, a toast offers Undo, which brings the same
  * task back (`POST /tasks/{id}/restore`). Mount it where it outlives the drawer that asks.
+ * Both wait behind patches still being sent (`serial`, #564), so a delete never overtakes one.
  */
 export function useDeleteTask(): (task: Task) => void {
   const { notify } = useToast();
   const restore = useOptimisticMutation<Task, Task, Task[]>({
     mutationFn: (task) => restoreTask(task.id),
     queryKey: queryKeys.tasks,
+    serial: true,
     apply: (tasks, task) => (tasks.some((t) => t.id === task.id) ? tasks : [...tasks, task]),
     errorMessage: (task) => `Couldn't bring back “${task.title}”.`,
   });
   const remove = useOptimisticMutation<Task, void, Task[]>({
     mutationFn: (task) => deleteTask(task.id),
     queryKey: queryKeys.tasks,
+    serial: true,
     apply: (tasks, task) => tasks.filter((t) => t.id !== task.id),
     refuse: (task) => refuseTemp(task.id),
     errorMessage: (task) => `Couldn't delete “${task.title}”.`,

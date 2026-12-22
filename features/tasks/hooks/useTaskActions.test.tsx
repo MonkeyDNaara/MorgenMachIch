@@ -86,6 +86,51 @@ describe("useDeleteTask (#550)", () => {
   });
 });
 
+describe("order and retry (#564)", () => {
+  beforeEach(() => setup([makeTask({ id: "a", title: "Call mom" })]));
+
+  it("sends a delete only after the change before it was answered", async () => {
+    const gate = api.hold();
+    const { result } = renderHook(() => ({ patch: usePatchTask(), remove: useDeleteTask() }), {
+      wrapper: Wrapper,
+    });
+    act(() => result.current.patch.mutate({ id: "a", patch: { status: "done" } }));
+    await waitFor(() => expect(api.writes()).toHaveLength(1));
+    act(() => result.current.remove(cached()[0]));
+    await waitFor(() => expect(cached()).toEqual([]));
+    expect(api.writes()).toEqual(["PATCH /api/v1/tasks/a"]);
+    gate.release();
+    await waitFor(() =>
+      expect(api.writes()).toEqual(["PATCH /api/v1/tasks/a", "DELETE /api/v1/tasks/a"]),
+    );
+    expect(await screen.findByText("Deleted “Call mom”")).toBeTruthy();
+  });
+
+  it("offers Retry for a create the server failed on, which adds the task once", async () => {
+    api.failNext("POST");
+    const { result } = renderHook(() => useCreateTask(), { wrapper: Wrapper });
+    act(() => {
+      result.current({ title: "Buy milk" });
+    });
+    await screen.findByText("Couldn't add “Buy milk”.");
+    await waitFor(() => expect(cached()).toHaveLength(1));
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(cached().map((t) => t.title)).toEqual(["Call mom", "Buy milk"]));
+    await waitFor(() => expect(isTempTaskId(cached()[1].id)).toBe(false));
+    expect(api.tasks).toHaveLength(2);
+  });
+
+  it("offers no Retry when the server refused the task", async () => {
+    api.failNext("POST", { status: 422, code: "validation", message: "Invalid task" });
+    const { result } = renderHook(() => useCreateTask(), { wrapper: Wrapper });
+    act(() => {
+      result.current({ title: "Buy milk" });
+    });
+    await screen.findByText("Couldn't add “Buy milk”.");
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+});
+
 describe("useReorderBacklogTask (#550)", () => {
   beforeEach(() =>
     setup([

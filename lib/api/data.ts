@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { apiDownload, apiRequest } from "@/lib/api/client";
+import { ACCOUNT_TIMEOUT_MS, apiDownload, apiRequest } from "@/lib/api/client";
 import { AppSettingsSchema, type AppSettings } from "@/lib/types";
 import type { SettingsPatchBody } from "@/lib/types/api";
 
@@ -24,10 +24,17 @@ export const downloadBackup = () => apiDownload("/api/v1/backup");
 
 /** Replaces all tasks, series and labels with `backup` (the file's JSON); answers the counts. */
 export const importBackup = (backup: unknown): Promise<DataCounts> =>
-  apiRequest(DataCountsSchema, "/api/v1/backup", { method: "PUT", body: backup });
+  apiRequest(DataCountsSchema, "/api/v1/backup", {
+    method: "PUT",
+    body: backup,
+    timeoutMs: ACCOUNT_TIMEOUT_MS,
+  });
 
 export const deleteAllData = (): Promise<void> =>
-  apiRequest(z.undefined(), "/api/v1/data?confirm=delete-all-data", { method: "DELETE" });
+  apiRequest(z.undefined(), "/api/v1/data?confirm=delete-all-data", {
+    method: "DELETE",
+    timeoutMs: ACCOUNT_TIMEOUT_MS,
+  });
 
 export const patchSettings = (body: SettingsPatchBody): Promise<AppSettings> =>
   apiRequest(AppSettingsSchema, "/api/v1/settings", { method: "PATCH", body });
