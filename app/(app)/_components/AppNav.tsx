@@ -136,6 +136,8 @@ function NavGroupEntry({
  * below lg. Below md the BottomTabBar takes over. The task pages sit in
  * the expandable Tasks group (#568); Today shows how many open tasks are
  * due today or overdue. The account entry (#445) sits above Settings.
+ * In a low window it scrolls inside itself (#583); the rail hides the scrollbar, which would
+ * take the room of the icons. It lies above the page content, so the account menu does too.
  * `isOwner` adds the owner-only entries Learn (#469) and Training (#510).
  */
 export default function AppNav({ isOwner = false }: { isOwner?: boolean }) {
@@ -147,7 +149,7 @@ export default function AppNav({ isOwner = false }: { isOwner?: boolean }) {
   return (
     <nav
       aria-label="Main navigation"
-      className="sticky top-0 hidden h-dvh w-16 shrink-0 flex-col items-center gap-1 bg-base-200 px-3 py-5 shadow-[inset_-1px_0_0_var(--color-line)] md:flex lg:w-56 lg:items-stretch"
+      className="sticky top-0 z-30 hidden h-dvh w-16 shrink-0 scroll-py-5 flex-col items-center gap-1 overflow-x-hidden overflow-y-auto bg-base-200 px-3 py-5 shadow-[inset_-1px_0_0_var(--color-line)] [scrollbar-width:none] *:shrink-0 md:flex lg:w-56 lg:items-stretch lg:[scrollbar-width:thin]"
     >
       <Link
         href="/dashboard"
