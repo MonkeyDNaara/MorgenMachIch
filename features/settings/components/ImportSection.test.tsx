@@ -208,3 +208,42 @@ describe("ImportSection after a timeout (#564)", () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: [] });
   });
 });
+
+describe("ImportSection result and preview (#564)", () => {
+  it("counts the tasks of the file apart from the upcoming ones the server adds", async () => {
+    const input = setup();
+    const real = api.fetch;
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      const response = await real(path, init);
+      if (init?.method !== "PUT") return response;
+      const { data } = await response.json();
+      return new Response(JSON.stringify({ data: { ...data, tasks: data.tasks + 3 } }));
+    });
+    await choose(input, backupText(["New A", "New B"]));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Replace everything with this file" }),
+    );
+    expect(
+      await screen.findByText(
+        /Import complete — 2 tasks · 0 recurring series · 0 labels restored, 3 upcoming added\./,
+      ),
+    ).toBeTruthy();
+  });
+
+  it("leaves out the added part when there is none", async () => {
+    const input = setup();
+    await choose(input, backupText(["New"]));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Replace everything with this file" }),
+    );
+    expect(await screen.findByText(/0 labels restored\./)).toBeTruthy();
+    expect(screen.queryByText(/upcoming added/)).toBeNull();
+  });
+
+  it("says so when the account's counts can't be loaded", async () => {
+    api.failNext("GET", { status: 401, code: "unauthorized", message: "Sign in." }, "/data");
+    const input = setup();
+    await choose(input, backupText(["New"]));
+    expect(await screen.findByText(/couldn't be loaded/)).toBeTruthy();
+  });
+});

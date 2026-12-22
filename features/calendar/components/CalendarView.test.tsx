@@ -36,4 +36,17 @@ describe("CalendarView on the API (#551)", () => {
     await waitFor(() => expect(screen.queryByText("Sign in first.")).toBeNull());
     expect(api.calls.filter((c) => c.path === "/api/v1/series")).toHaveLength(2);
   });
+
+  it("shows a series error while the tasks are still loading (#564)", async () => {
+    const api = createFakeApi();
+    api.failNext("GET", { status: 401, code: "unauthorized", message: "Sign in." }, "/series");
+    vi.stubGlobal("fetch", (path: string, init?: RequestInit) =>
+      path === "/api/v1/tasks" ? new Promise(() => {}) : api.fetch(path, init),
+    );
+    const { client, Wrapper } = apiWrapper(api);
+    client.removeQueries({ queryKey: queryKeys.series });
+    client.removeQueries({ queryKey: queryKeys.tasks });
+    render(<CalendarView />, { wrapper: Wrapper });
+    expect(await screen.findByText("Sign in.")).toBeTruthy();
+  });
 });

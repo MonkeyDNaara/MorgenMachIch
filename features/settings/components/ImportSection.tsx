@@ -21,7 +21,8 @@ type Stage =
   | { kind: "rejected"; fileName: string; errors: string[] }
   // `raw` is the file's JSON as written: the server parses it itself (#553).
   | { kind: "preview"; fileName: string; backup: BackupFile; raw: unknown }
-  | { kind: "done"; counts: DataCounts; savedSafetyBackup: boolean };
+  // `added`: upcoming occurrences the server created for the imported series.
+  | { kind: "done"; restored: DataCounts; added: number; savedSafetyBackup: boolean };
 
 function describe(counts: DataCounts): string {
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -46,7 +47,7 @@ function isEmpty(counts: DataCounts): boolean {
  */
 export default function ImportSection() {
   const queryClient = useQueryClient();
-  const { data: currentCounts } = useDataCounts();
+  const { data: currentCounts, isError: countsFailed } = useDataCounts();
 
   const [stage, setStage] = useState<Stage>({ kind: "idle" });
   // Bumped to remount the file input, so choosing the same file again
@@ -118,7 +119,13 @@ export default function ImportSection() {
       }
 
       const counts = await importBackup(stage.raw);
-      setStage({ kind: "done", savedSafetyBackup: hasData, counts });
+      const inFile = stage.backup.data.tasks.length;
+      setStage({
+        kind: "done",
+        savedSafetyBackup: hasData,
+        restored: { ...counts, tasks: Math.min(counts.tasks, inFile) },
+        added: Math.max(0, counts.tasks - inFile),
+      });
       void queryClient.resetQueries();
     } catch (err) {
       // Everything on screen may be out of date now; an empty key matches every query.
@@ -146,7 +153,8 @@ export default function ImportSection() {
       {stage.kind === "done" ? (
         <div className="flex flex-col gap-3">
           <p className="rounded-lg border border-accent/30 bg-accent/5 p-3 text-xs text-base-content/70">
-            Import complete — {describe(stage.counts)} restored.
+            Import complete — {describe(stage.restored)} restored
+            {stage.added > 0 && `, ${stage.added} upcoming added`}.
             {stage.savedSafetyBackup &&
               " Your previous data was downloaded first as a safety backup."}
           </p>
@@ -209,7 +217,11 @@ export default function ImportSection() {
                 </p>
                 <p>
                   <span className="text-subtle">In your account now: </span>
-                  {currentCounts === undefined ? "…" : describe(currentCounts)}
+                  {currentCounts !== undefined
+                    ? describe(currentCounts)
+                    : countsFailed
+                      ? "couldn't be loaded"
+                      : "…"}
                 </p>
               </div>
 

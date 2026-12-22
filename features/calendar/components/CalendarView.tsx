@@ -242,8 +242,9 @@ export default function CalendarView() {
 
   if (tasks === undefined || series === undefined) {
     // Server lists (#551): a failed first load says why; later failures keep the last data.
-    const failed = tasks === undefined ? tasksQuery : seriesQuery;
-    if (failed.error) {
+    // Either one is enough, also while the other still loads (#564).
+    const failed = [tasksQuery, seriesQuery].find((query) => query.isLoadingError);
+    if (failed?.error) {
       return <LoadError message={failed.error.message} onRetry={failed.refetch} />;
     }
     return <p className="p-8 text-center text-faint">Loading…</p>;

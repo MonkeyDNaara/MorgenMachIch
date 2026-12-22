@@ -6,6 +6,7 @@ import { RotateCcw } from "lucide-react";
 import { patchSettings } from "@/lib/api/data";
 import { queryKeys } from "@/lib/api/queries";
 import { useSettings } from "@/hooks/useServerData";
+import LoadError from "@/components/ui/LoadError";
 import { APP_LOCALE } from "@/lib/constants/locale";
 import { startOfLocalDay } from "@/features/stats/lib/stats";
 
@@ -21,7 +22,8 @@ const formatDay = (iso: string) =>
  */
 export default function StatsResetPanel() {
   const queryClient = useQueryClient();
-  const { data: settings } = useSettings();
+  const settingsQuery = useSettings();
+  const settings = settingsQuery.data;
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,7 +42,19 @@ export default function StatsResetPanel() {
     }
   }
 
-  if (settings === undefined) return null;
+  if (settings === undefined) {
+    if (!settingsQuery.isError) return null;
+    return (
+      <div className="flex flex-col border-t border-line pt-4">
+        <h3 className="text-xs font-semibold">Stats</h3>
+        <LoadError
+          compact
+          message={settingsQuery.error.message}
+          onRetry={() => settingsQuery.refetch()}
+        />
+      </div>
+    );
+  }
   const today = startOfLocalDay(new Date()).toISOString();
 
   return (
