@@ -173,6 +173,37 @@ describe("complete", () => {
     expect(await me.completeWorkout(created.id)).toEqual(first);
   });
 
+  it("moves the workout to the given day, in the list and in the feed (#559)", async () => {
+    const created = await me.createWorkout(newWorkout({ date: "2026-12-10" }));
+    at("2026-12-15T18:00:00Z");
+    const completed = await me.completeWorkout(created.id, { date: "2026-12-15" });
+    expect(completed).toMatchObject({ status: "completed", date: "2026-12-15" });
+    expect(await me.getWorkouts()).toEqual([completed]);
+    const feed = await me.listWorkoutChanges("2026-12-15T00:00:00Z");
+    expect(feed.items).toEqual([completed]);
+  });
+
+  it("keeps the day without a date (#559)", async () => {
+    const created = await me.createWorkout(newWorkout({ date: "2026-12-10" }));
+    at("2026-12-15T18:00:00Z");
+    expect((await me.completeWorkout(created.id)).date).toBe("2026-12-10");
+  });
+
+  it("completing again with another date changes nothing (#559)", async () => {
+    const created = await me.createWorkout(newWorkout({ date: "2026-12-10" }));
+    const first = await me.completeWorkout(created.id, { date: "2026-12-12" });
+    expect(await me.completeWorkout(created.id, { date: "2026-12-15" })).toEqual(first);
+    expect(await me.getWorkout(created.id)).toEqual(first);
+  });
+
+  it("refuses an invalid date and leaves the draft as it was (#559)", async () => {
+    const created = await me.createWorkout(newWorkout());
+    for (const date of ["2026-02-30", "15.12.2026", ""]) {
+      await expect(me.completeWorkout(created.id, { date })).rejects.toThrow(ValidationError);
+    }
+    expect(await me.getWorkout(created.id)).toEqual(created);
+  });
+
   it("a correction after completion keeps it completed and shows up in the changes again", async () => {
     const created = await me.createWorkout(newWorkout({ sets: [newSet(six[0].id)] }));
     at("2026-12-10T08:30:00Z");

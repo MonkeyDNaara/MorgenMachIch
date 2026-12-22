@@ -113,6 +113,61 @@ describe("DateField — typing (#258)", () => {
   });
 });
 
+describe("DateField — max and unreadable text (#559)", () => {
+  it("rejects a day after max, typed or picked", async () => {
+    const { user, onChange, input } = setup({ initial: "2026-10-11", max: "2026-10-11" });
+    await user.click(input);
+    await user.keyboard("tomorrow{Enter}");
+    expect(screen.getByText("Pick today or an earlier day.")).toBeTruthy();
+    await user.keyboard("{Escape}");
+
+    await user.click(screen.getByRole("button", { name: "Open calendar" }));
+    const monday = screen.getByRole("gridcell", { name: "Monday, 12 October 2026" });
+    expect(monday.getAttribute("aria-disabled")).toBe("true");
+    await user.click(monday);
+    expect(screen.getByRole("button", { name: /^Tomorrow/ })).toHaveProperty("disabled", true);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("reads a day without a year as the last one when max is set", async () => {
+    const { user, onChange, input } = setup({ initial: "2026-10-11", max: "2026-10-11" });
+    await user.click(input);
+    await user.keyboard("12.10.{Enter}");
+    expect(onChange).toHaveBeenLastCalledWith("2025-10-12");
+  });
+
+  it("keeps unreadable text and its error on blur when the parent listens", async () => {
+    const onInvalidChange = vi.fn();
+    const { user, onChange, input } = setup({ initial: "2026-10-11", onInvalidChange });
+    await user.click(input);
+    await user.keyboard("32.12.");
+    await user.click(screen.getByRole("button", { name: "Elsewhere" }));
+    expect(input).toHaveProperty("value", "32.12.");
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(onInvalidChange).toHaveBeenLastCalledWith(true);
+    expect(onChange).not.toHaveBeenCalled();
+
+    // Coming back keeps the text; a readable date clears the error.
+    await user.click(input);
+    expect(input).toHaveProperty("value", "32.12.");
+    await user.clear(input);
+    await user.keyboard("yesterday{Enter}");
+    expect(onInvalidChange).toHaveBeenLastCalledWith(false);
+    expect(onChange).toHaveBeenLastCalledWith("2026-10-10");
+  });
+
+  it("picking a day clears unreadable text", async () => {
+    const onInvalidChange = vi.fn();
+    const { user, input } = setup({ initial: "2026-10-11", onInvalidChange });
+    await user.click(input);
+    await user.keyboard("32.12.");
+    await user.click(screen.getByRole("button", { name: "Open calendar" }));
+    await user.click(screen.getByRole("button", { name: /^Today/ }));
+    expect(onInvalidChange).toHaveBeenLastCalledWith(false);
+    expect(input).toHaveProperty("value", "Sun 11 Oct 2026");
+  });
+});
+
 describe("DateField — popover", () => {
   const openCalendar = async (user: ReturnType<typeof userEvent.setup>) => {
     await user.click(screen.getByRole("button", { name: "Open calendar" }));

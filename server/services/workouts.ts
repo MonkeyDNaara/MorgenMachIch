@@ -204,24 +204,30 @@ export function workoutServices(ctx: ServiceContext) {
     });
   }
 
-  /** Marks the workout completed; completing a completed one returns it unchanged. */
-  async function completeWorkout(id: string): Promise<Workout> {
+  /**
+   * Marks the workout completed; completing a completed one returns it unchanged. `date` is the
+   * local day the training counts for (#559) — only the client knows it; without one the
+   * workout keeps its day.
+   */
+  async function completeWorkout(id: string, options: { date?: string } = {}): Promise<Workout> {
     return db.transaction(async (tx) => {
       const current = await findWorkout(tx, id);
       if (current.status === "completed") return current;
       const now = new Date();
-      const updated = await tx
-        .update(workouts)
-        .set({ status: "completed", completedAt: now, updatedAt: now })
-        .where(and(live, eq(workouts.id, id)))
-        .returning({ id: workouts.id });
-      if (updated.length === 0) throw new NotFoundError("workout", id);
-      return {
+      const next = parseWorkout({
         ...current,
+        date: options.date ?? current.date,
         status: "completed",
         completedAt: now.toISOString(),
         updatedAt: now.toISOString(),
-      };
+      });
+      const updated = await tx
+        .update(workouts)
+        .set({ date: next.date, status: "completed", completedAt: now, updatedAt: now })
+        .where(and(live, eq(workouts.id, id)))
+        .returning({ id: workouts.id });
+      if (updated.length === 0) throw new NotFoundError("workout", id);
+      return next;
     });
   }
 

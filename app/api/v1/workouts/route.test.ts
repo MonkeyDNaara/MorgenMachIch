@@ -272,6 +272,46 @@ describe("workouts for the owner (#509)", () => {
     expect((await drafts.json()).data.map((w: Workout) => w.id)).toEqual([draft.id]);
   });
 
+  it("complete takes an optional date (#559)", async () => {
+    const created = await createWorkout();
+    const response = await complete.POST(
+      send("POST", `${BASE}/${created.id}/complete`, { date: "2026-12-15" }),
+      withId(created.id),
+    );
+    expect(response.status).toBe(200);
+    expect((await response.json()).data).toMatchObject({ status: "completed", date: "2026-12-15" });
+  });
+
+  it("complete without a body, or with an empty object, keeps the date (#559)", async () => {
+    const [first, second] = [await createWorkout(), await createWorkout()];
+    expect((await completeWorkout(first.id)).date).toBe("2026-12-10");
+    const response = await complete.POST(
+      send("POST", `${BASE}/${second.id}/complete`, {}),
+      withId(second.id),
+    );
+    expect((await response.json()).data).toMatchObject({ status: "completed", date: "2026-12-10" });
+  });
+
+  it("complete refuses an invalid body and the workout stays a draft (#559)", async () => {
+    const created = await createWorkout();
+    const post = (body: unknown) =>
+      complete.POST(send("POST", `${BASE}/${created.id}/complete`, body), withId(created.id));
+    for (const body of [{ date: "2026-02-30" }, { date: null }, { day: "2026-12-15" }, null]) {
+      expect((await post(body)).status, JSON.stringify(body)).toBe(422);
+    }
+    const broken = await complete.POST(
+      new Request(`${BASE}/${created.id}/complete`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{",
+      }),
+      withId(created.id),
+    );
+    expect(broken.status).toBe(400);
+    const stored = await one.GET(new Request(`${BASE}/${created.id}`), withId(created.id));
+    expect((await stored.json()).data).toEqual(created);
+  });
+
   it("reopen (the Undo of complete) makes it a draft again (#433)", async () => {
     const created = await createWorkout();
     await completeWorkout(created.id);

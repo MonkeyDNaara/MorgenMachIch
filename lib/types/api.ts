@@ -310,5 +310,11 @@ export const WorkoutPatchBodySchema = z
   .refine((patch) => Object.keys(patch).length > 0, { message: "Send at least one field" });
 export type WorkoutPatchBody = z.infer<typeof WorkoutPatchBodySchema>;
 
+/**
+ * `POST /api/v1/workouts/{id}/complete` (#559) — the local day the training counts for. The
+ * whole body is optional; without a `date` the workout keeps its day.
+ */
+export const WorkoutCompleteBodySchema = z.object({ date: workoutField.date.optional() }).strict();
+
 /** `GET /api/v1/workouts?status=` — `draft` or `completed`; a typo is a 422 with the path. */
 export const WorkoutStatusQuerySchema = z.object({ status: WorkoutStatusSchema.optional() });

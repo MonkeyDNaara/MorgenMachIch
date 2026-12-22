@@ -44,6 +44,22 @@ async function readBytes(request: Request, maxBytes: number): Promise<Uint8Array
   return bytes;
 }
 
+/** The body as text, "" when there is none: 415, 413 and 400 for invalid UTF-8. */
+async function readBody(
+  request: Request,
+  { maxBytes = MAX_JSON_BYTES }: { maxBytes?: number },
+): Promise<string> {
+  if (!isJsonContentType(request.headers.get("content-type"))) {
+    throw new ApiError(415, "unsupported_media_type", "Send the body as application/json.");
+  }
+  const bytes = await readBytes(request, maxBytes);
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw invalidJson();
+  }
+}
+
 /**
  * Reads a JSON request body as text (#460): 415 unless `Content-Type: application/json`, 413
  * above `maxBytes`, 400 for an empty body or invalid UTF-8. For routes that parse the text
@@ -51,18 +67,9 @@ async function readBytes(request: Request, maxBytes: number): Promise<Uint8Array
  */
 export async function readText(
   request: Request,
-  { maxBytes = MAX_JSON_BYTES }: { maxBytes?: number } = {},
+  options: { maxBytes?: number } = {},
 ): Promise<string> {
-  if (!isJsonContentType(request.headers.get("content-type"))) {
-    throw new ApiError(415, "unsupported_media_type", "Send the body as application/json.");
-  }
-  const bytes = await readBytes(request, maxBytes);
-  let text: string;
-  try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
-    throw invalidJson();
-  }
+  const text = await readBody(request, options);
   if (text.trim() === "") throw invalidJson();
   return text;
 }
@@ -80,7 +87,16 @@ export async function readJson(
   request: Request,
   options: { maxBytes?: number } = {},
 ): Promise<unknown> {
-  const text = await readText(request, options);
+  return parseJson(await readText(request, options));
+}
+
+/** `readJson` for a route whose body is optional (#559): `undefined` when none was sent. */
+export async function readOptionalJson(request: Request): Promise<unknown> {
+  const text = await readBody(request, {});
+  return text.trim() === "" ? undefined : parseJson(text);
+}
+
+function parseJson(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {

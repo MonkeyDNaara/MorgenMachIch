@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "@/server/api/errors";
-import { created, isJsonContentType, noContent, ok, readJson, readText } from "@/server/api/json";
+import {
+  created,
+  isJsonContentType,
+  noContent,
+  ok,
+  readJson,
+  readOptionalJson,
+  readText,
+} from "@/server/api/json";
 
 function post(body: BodyInit | null, headers: Record<string, string> = {}) {
   return new Request("http://localhost/api/v1/x", {
@@ -92,6 +100,25 @@ describe("readJson", () => {
       status: 413,
       code: "payload_too_large",
     });
+  });
+});
+
+describe("readOptionalJson (#559)", () => {
+  it("is undefined without a body and parses one that was sent", async () => {
+    for (const body of [null, "", "  "]) {
+      expect(await readOptionalJson(post(body))).toBeUndefined();
+    }
+    expect(await readOptionalJson(post('{"date":"2026-12-15"}'))).toEqual({ date: "2026-12-15" });
+  });
+
+  it("still refuses broken JSON and another content type", async () => {
+    expect(await failure(readOptionalJson(post("{")))).toEqual({
+      status: 400,
+      code: "invalid_json",
+    });
+    expect(
+      await failure(readOptionalJson(post(null, { "Content-Type": "text/plain" }))),
+    ).toMatchObject({ status: 415 });
   });
 });
 

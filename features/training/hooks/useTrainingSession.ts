@@ -108,12 +108,12 @@ export function useTrainingSession(id: string, fetchImpl?: typeof fetch) {
     [fetchImpl],
   );
 
-  /** Saves what is pending, then marks the workout completed. */
+  /** Saves what is pending, then marks the workout completed on the local day `date`. */
   const complete = useCallback(
-    async (workout: Workout) => {
+    async (workout: Workout, date: string) => {
       autosave.current?.schedule(workout);
       await autosave.current?.flush();
-      const completed = await completeWorkout(workout.id, fetchImpl);
+      const completed = await completeWorkout(workout.id, date, fetchImpl);
       setState((previous) =>
         previous.phase === "ready" ? { ...previous, workout: completed } : previous,
       );
