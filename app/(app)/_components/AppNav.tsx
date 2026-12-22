@@ -1,26 +1,40 @@
 "use client";
 
+import { useId, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Search } from "lucide-react";
-import { useTasks } from "@/hooks/useServerData";
-import { countOpenToday } from "@/features/tasks/lib/isDueToday";
+import { ChevronDown, Search } from "lucide-react";
+import { useOpenTodayCount } from "@/features/tasks/hooks/useOpenTodayCount";
 import { useModKey } from "@/hooks/useModKey";
 import { useCommandPalette } from "@/features/command-palette/components/CommandPaletteProvider";
 import LogoMark from "@/components/ui/LogoMark";
 import ThemeToggle from "@/features/theme/components/ThemeToggle";
 import AccountNavEntry from "@/features/auth/components/AccountNavEntry";
-import { mainNav, NAV_ITEMS, isActive, type NavItem } from "@/app/(app)/_components/navItems";
+import {
+  mainNav,
+  NAV_ITEMS,
+  isActive,
+  isGroup,
+  isGroupActive,
+  type NavGroup,
+  type NavItem,
+} from "@/app/(app)/_components/navItems";
 
-function itemClasses(active: boolean): string {
-  const base =
-    "flex h-10 w-10 items-center justify-center gap-3 rounded-xl text-sm outline-none! transition-colors focus-visible:shadow-focus lg:w-full lg:justify-start lg:px-3";
+function itemClasses(active: boolean, size = "h-10 w-10"): string {
+  const base = `${size} flex items-center justify-center gap-3 rounded-xl text-sm outline-none! transition-colors focus-visible:shadow-focus lg:w-full lg:justify-start lg:px-3`;
   return active
     ? `${base} bg-base-300 text-base-content shadow-raised-sm`
     : `${base} text-muted hover:bg-line hover:text-base-content`;
 }
 
-function NavLink({ item, active, count }: { item: NavItem; active: boolean; count?: number }) {
+function OpenCount({ count }: { count?: number }) {
+  if (!count) return null;
+  return <span className="hidden font-mono text-meta text-subtle lg:inline">{count}</span>;
+}
+
+type NavLinkProps = { item: NavItem; active: boolean; count?: number; nested?: boolean };
+
+function NavLink({ item, active, count, nested = false }: NavLinkProps) {
   const Icon = item.icon;
   return (
     <Link
@@ -28,31 +42,107 @@ function NavLink({ item, active, count }: { item: NavItem; active: boolean; coun
       aria-label={item.label}
       aria-current={active ? "page" : undefined}
       title={item.label}
-      className={itemClasses(active)}
+      className={itemClasses(active, nested ? "h-9 w-9" : undefined)}
     >
-      <Icon size={18} strokeWidth={1.8} className={active ? "shrink-0 text-primary" : "shrink-0"} />
+      <Icon
+        size={nested ? 16 : 18}
+        strokeWidth={1.8}
+        className={active ? "shrink-0 text-primary" : "shrink-0"}
+      />
       <span className="hidden flex-1 lg:inline">{item.label}</span>
-      {count !== undefined && count > 0 && (
-        <span className="hidden font-mono text-meta text-subtle lg:inline">{count}</span>
-      )}
+      <OpenCount count={count} />
     </Link>
+  );
+}
+
+/**
+ * The expandable "Tasks" entry (#568): the button only opens and closes the list, it never
+ * navigates. The list opens by itself whenever one of its pages is reached and stays as it is
+ * otherwise. While it is closed, the button stands in for its pages: it is highlighted on them
+ * and carries the count of Today.
+ */
+function NavGroupEntry({
+  group,
+  pathname,
+  todayCount,
+}: {
+  group: NavGroup;
+  pathname: string;
+  todayCount?: number;
+}) {
+  const active = isGroupActive(pathname, group);
+  const [open, setOpen] = useState(active);
+  const [seenPath, setSeenPath] = useState(pathname);
+  if (seenPath !== pathname) {
+    setSeenPath(pathname);
+    if (active) setOpen(true);
+  }
+  const listId = useId();
+  const standsIn = active && !open;
+  const Icon = group.icon;
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-label={group.label}
+        aria-expanded={open}
+        aria-controls={listId}
+        aria-current={standsIn ? "true" : undefined}
+        title={group.label}
+        className={`${itemClasses(standsIn)} cursor-pointer max-lg:gap-px`}
+      >
+        <Icon
+          size={18}
+          strokeWidth={1.8}
+          className={standsIn ? "shrink-0 text-primary" : "shrink-0"}
+        />
+        <span className="hidden flex-1 text-left lg:inline">{group.label}</span>
+        {!open && <OpenCount count={todayCount} />}
+        <ChevronDown
+          aria-hidden
+          strokeWidth={1.8}
+          className={`size-2.5 shrink-0 motion-safe:transition-transform lg:size-4 ${
+            open ? "rotate-180 lg:rotate-0" : "lg:-rotate-90"
+          }`}
+        />
+      </button>
+      {open && (
+        <ul
+          id={listId}
+          aria-label={group.label}
+          className="mt-1 flex flex-col items-center gap-0.5 rounded-box surface-sunken p-0.5 lg:items-stretch lg:bg-transparent lg:p-0 lg:pl-5 lg:shadow-none"
+        >
+          {group.items.map((item) => (
+            <li key={item.href}>
+              <NavLink
+                nested
+                item={item}
+                active={isActive(pathname, item.href)}
+                count={item === NAV_ITEMS.today ? todayCount : undefined}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }
 
 /**
  * App navigation from md up (#235): a 64 px icon rail at md that grows
  * into a text sidebar at lg — the same markup, labels are just hidden
- * below lg. Below md the BottomTabBar takes over. The Today entry shows
- * how many open tasks are due today or overdue. The account entry (#445)
- * sits above Settings. `isOwner` adds the owner-only entries under Stats: Learn (#469) and Training (#510).
+ * below lg. Below md the BottomTabBar takes over. The task pages sit in
+ * the expandable Tasks group (#568); Today shows how many open tasks are
+ * due today or overdue. The account entry (#445) sits above Settings.
+ * `isOwner` adds the owner-only entries Learn (#469) and Training (#510).
  */
 export default function AppNav({ isOwner = false }: { isOwner?: boolean }) {
   const pathname = usePathname();
   const { openPalette } = useCommandPalette();
   const modKey = useModKey();
-  // From the cached task list (#551): no number until it has loaded, none after a failed load.
-  const tasks = useTasks().data;
-  const todayCount = tasks ? countOpenToday(tasks) : undefined;
+  const todayCount = useOpenTodayCount();
 
   return (
     <nav
@@ -71,13 +161,13 @@ export default function AppNav({ isOwner = false }: { isOwner?: boolean }) {
       </Link>
 
       <ul className="flex flex-col items-center gap-1 lg:items-stretch">
-        {mainNav(isOwner).map((item) => (
-          <li key={item.href}>
-            <NavLink
-              item={item}
-              active={isActive(pathname, item.href)}
-              count={item === NAV_ITEMS.today ? todayCount : undefined}
-            />
+        {mainNav(isOwner).map((entry) => (
+          <li key={entry.label}>
+            {isGroup(entry) ? (
+              <NavGroupEntry group={entry} pathname={pathname} todayCount={todayCount} />
+            ) : (
+              <NavLink item={entry} active={isActive(pathname, entry.href)} />
+            )}
           </li>
         ))}
       </ul>

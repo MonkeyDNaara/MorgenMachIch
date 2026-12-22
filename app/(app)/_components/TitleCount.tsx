@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { useTasks } from "@/hooks/useServerData";
-import { countOpenToday } from "@/features/tasks/lib/isDueToday";
+import { useOpenTodayCount } from "@/features/tasks/hooks/useOpenTodayCount";
 import { documentTitle } from "@/app/(app)/_components/documentTitle";
 
 type BadgingNavigator = Navigator & {
@@ -26,8 +25,7 @@ type BadgingNavigator = Navigator & {
  * instant change at once; until the list has loaded nothing is written.
  */
 export default function TitleCount() {
-  const tasks = useTasks().data;
-  const count = tasks ? countOpenToday(tasks) : undefined;
+  const count = useOpenTodayCount();
 
   useEffect(() => {
     if (count === undefined) return;

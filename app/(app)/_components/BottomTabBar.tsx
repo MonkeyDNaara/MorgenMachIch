@@ -1,77 +1,182 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Ellipsis, Search } from "lucide-react";
+import { Ellipsis, Search, type LucideIcon } from "lucide-react";
 import { useDismiss } from "@/hooks/useDismiss";
 import { useCommandPalette } from "@/features/command-palette/components/CommandPaletteProvider";
-import { NAV_ITEMS, OWNER_NAV, isActive, type NavItem } from "@/app/(app)/_components/navItems";
+import { useOpenTodayCount } from "@/features/tasks/hooks/useOpenTodayCount";
+import {
+  NAV_ITEMS,
+  isActive,
+  isGroup,
+  isGroupActive,
+  mobileMore,
+  mobileTabs,
+  type NavItem,
+} from "@/app/(app)/_components/navItems";
 import ThemeToggle from "@/features/theme/components/ThemeToggle";
 import AccountMoreItems from "@/features/auth/components/AccountMoreItems";
-
-const TABS: NavItem[] = [NAV_ITEMS.dashboard, NAV_ITEMS.today, NAV_ITEMS.tasks, NAV_ITEMS.calendar];
-const MORE_ITEMS: NavItem[] = [
-  NAV_ITEMS.stats,
-  NAV_ITEMS.labels,
-  NAV_ITEMS.settings,
-  NAV_ITEMS.about,
-];
-/** The owner-only entries (Learn #469, Training #510) go directly under Stats. */
-const OWNER_MORE_ITEMS: NavItem[] = [NAV_ITEMS.stats, ...OWNER_NAV, ...MORE_ITEMS.slice(1)];
 
 const tabClasses =
   "flex min-h-11 flex-1 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl text-[11px] outline-none! transition-colors focus-visible:shadow-focus";
 
 const menuItemClasses =
-  "flex w-full cursor-pointer items-center gap-3 rounded-field px-3 py-2.5 text-left text-sm outline-none! transition-colors hover:bg-line focus-visible:bg-line";
+  "flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-field px-3 py-2.5 text-left text-sm outline-none! transition-colors hover:bg-line focus-visible:bg-line";
+
+type TabMenuProps = {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+  /** One of the pages in the menu is the current one. */
+  active: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Where the menu sits above the bar. */
+  position: string;
+  children: ReactNode;
+};
 
 /**
- * Mobile navigation below md (#235): a bar fixed to the bottom with
- * Dashboard, Today, Tasks, Calendar and More. More opens a small menu above
- * the bar with Stats, Labels, Settings, About (#83), Search, the theme toggle (#266)
- * and the account (sign in / sign out, #445) —
- * plain React state with useDismiss (Escape or an outside click closes
- * it, focus returns to the More button). More counts as active on /stats, /labels, /settings and (owner only) /learn and /training.
+ * A tab that opens a small menu above the bar — plain React state with useDismiss (Escape
+ * or an outside tap closes it, focus returns to the tab).
+ */
+function TabMenu({
+  id,
+  label,
+  icon: Icon,
+  active,
+  open,
+  onOpenChange,
+  position,
+  children,
+}: TabMenuProps) {
+  const menuRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  useDismiss(open, () => onOpenChange(false), [menuRef, buttonRef], buttonRef);
+
+  return (
+    <li className="flex flex-1">
+      <button
+        ref={buttonRef}
+        type="button"
+        onClick={() => onOpenChange(!open)}
+        aria-expanded={open}
+        aria-controls={id}
+        aria-current={active ? "true" : undefined}
+        className={`${tabClasses} ${active || open ? "text-base-content" : "text-subtle"}`}
+      >
+        <Icon size={20} strokeWidth={1.8} className={active ? "text-primary" : undefined} />
+        {label}
+      </button>
+      {open && (
+        <div
+          ref={menuRef}
+          id={id}
+          className={`absolute bottom-full mb-2 w-56 rounded-box border border-line-strong bg-base-300 p-1 shadow-overlay ${position}`}
+        >
+          {children}
+        </div>
+      )}
+    </li>
+  );
+}
+
+/**
+ * Mobile navigation below md (#235, #568): a bar fixed to the bottom with
+ * Dashboard, Tasks, Training (owner only), Stats and More. Tasks opens a menu
+ * with Today and its open-task count, All Tasks, Calendar and Labels; More one with
+ * Learn (owner only), Settings, About (#83), Search, the theme toggle (#266)
+ * and the account (sign in / sign out, #445). Only one of them is open at a time.
  */
 export default function BottomTabBar({ isOwner = false }: { isOwner?: boolean }) {
   const pathname = usePathname();
   const { openPalette } = useCommandPalette();
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const moreRef = useRef<HTMLButtonElement>(null);
-  const moreItems = isOwner ? OWNER_MORE_ITEMS : MORE_ITEMS;
-  const moreActive = moreItems.some((item) => isActive(pathname, item.href));
+  const todayCount = useOpenTodayCount();
+  const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const close = () => setOpenMenu(null);
+  const moreItems = mobileMore(isOwner);
 
-  useDismiss(menuOpen, () => setMenuOpen(false), [menuRef, moreRef], moreRef);
+  const menuLink = (item: NavItem) => {
+    const active = isActive(pathname, item.href);
+    return (
+      <Link
+        key={item.href}
+        href={item.href}
+        onClick={close}
+        aria-current={active ? "page" : undefined}
+        className={`${menuItemClasses} ${active ? "bg-line" : ""}`}
+      >
+        <item.icon size={16} strokeWidth={1.8} className={active ? "text-primary" : undefined} />
+        <span className="flex-1">{item.label}</span>
+        {item === NAV_ITEMS.today && !!todayCount && (
+          <>
+            <span aria-hidden className="font-mono text-meta text-subtle">
+              {todayCount}
+            </span>
+            <span className="sr-only">{`, ${todayCount} open`}</span>
+          </>
+        )}
+      </Link>
+    );
+  };
 
   return (
     <nav
       aria-label="Main navigation"
       className="fixed inset-x-0 bottom-0 z-40 bg-base-200 px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-bar md:hidden"
     >
-      {menuOpen && (
-        <div
-          ref={menuRef}
+      <ul className="flex items-stretch gap-1">
+        {mobileTabs(isOwner).map((entry) => {
+          if (isGroup(entry)) {
+            return (
+              <TabMenu
+                key={entry.label}
+                id="tasks-menu"
+                label={entry.label}
+                icon={entry.icon}
+                active={isGroupActive(pathname, entry)}
+                open={openMenu === "tasks"}
+                onOpenChange={(open) => setOpenMenu(open ? "tasks" : null)}
+                position="left-11"
+              >
+                {entry.items.map(menuLink)}
+              </TabMenu>
+            );
+          }
+          const active = isActive(pathname, entry.href);
+          return (
+            <li key={entry.label} className="flex flex-1">
+              <Link
+                href={entry.href}
+                aria-current={active ? "page" : undefined}
+                className={`${tabClasses} ${active ? "text-base-content" : "text-subtle"}`}
+              >
+                <entry.icon
+                  size={20}
+                  strokeWidth={1.8}
+                  className={active ? "text-primary" : undefined}
+                />
+                {entry.label}
+              </Link>
+            </li>
+          );
+        })}
+        <TabMenu
           id="more-menu"
-          className="absolute right-2 bottom-full mb-2 w-56 rounded-box border border-line-strong bg-base-300 p-1 shadow-overlay"
+          label="More"
+          icon={Ellipsis}
+          active={moreItems.some((item) => isActive(pathname, item.href))}
+          open={openMenu === "more"}
+          onOpenChange={(open) => setOpenMenu(open ? "more" : null)}
+          position="right-2"
         >
-          {moreItems.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              onClick={() => setMenuOpen(false)}
-              aria-current={isActive(pathname, item.href) ? "page" : undefined}
-              className={menuItemClasses}
-            >
-              <item.icon size={16} strokeWidth={1.8} />
-              {item.label}
-            </Link>
-          ))}
+          {moreItems.map(menuLink)}
           <button
             type="button"
             onClick={() => {
-              setMenuOpen(false);
+              close();
               openPalette();
             }}
             className={menuItemClasses}
@@ -79,49 +184,10 @@ export default function BottomTabBar({ isOwner = false }: { isOwner?: boolean })
             <Search size={16} strokeWidth={1.8} />
             Search
           </button>
-          <ThemeToggle onToggle={() => setMenuOpen(false)} className={menuItemClasses} />
+          <ThemeToggle onToggle={close} className={menuItemClasses} />
           <div aria-hidden className="mx-2 my-1 h-px bg-line-strong" />
-          <AccountMoreItems itemClassName={menuItemClasses} onDone={() => setMenuOpen(false)} />
-        </div>
-      )}
-
-      <ul className="flex items-stretch gap-1">
-        {TABS.map((item) => {
-          const active = isActive(pathname, item.href);
-          return (
-            <li key={item.href} className="flex flex-1">
-              <Link
-                href={item.href}
-                aria-current={active ? "page" : undefined}
-                className={`${tabClasses} ${active ? "text-base-content" : "text-subtle"}`}
-              >
-                <item.icon
-                  size={20}
-                  strokeWidth={1.8}
-                  className={active ? "text-primary" : undefined}
-                />
-                {item.label}
-              </Link>
-            </li>
-          );
-        })}
-        <li className="flex flex-1">
-          <button
-            ref={moreRef}
-            type="button"
-            onClick={() => setMenuOpen((open) => !open)}
-            aria-expanded={menuOpen}
-            aria-controls="more-menu"
-            className={`${tabClasses} ${moreActive || menuOpen ? "text-base-content" : "text-subtle"}`}
-          >
-            <Ellipsis
-              size={20}
-              strokeWidth={1.8}
-              className={moreActive ? "text-primary" : undefined}
-            />
-            More
-          </button>
-        </li>
+          <AccountMoreItems itemClassName={menuItemClasses} onDone={close} />
+        </TabMenu>
       </ul>
     </nav>
   );
