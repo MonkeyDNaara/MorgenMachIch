@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { Pause, Play, RotateCcw, SkipForward, Volume2, VolumeX } from "lucide-react";
+import { Pause, Play, RotateCcw, SkipForward, Volume2, VolumeX, X } from "lucide-react";
 import { useIntervalTimer } from "@/features/training/hooks/useIntervalTimer";
 import type { Beeper } from "@/features/training/lib/beeper";
 import type { Phase, PhaseKind, TimerSettings } from "@/features/training/lib/timer";
@@ -30,8 +30,9 @@ const clock = (seconds: number) =>
 
 /**
  * The interval timer (#512, mockup screen 2): phase label, big clock, "Now / Next", progress,
- * Start / Pause / Resume, skip, restart and the sound toggle. Formats without phases (sets,
- * flow) get a plain stopwatch. Colour is never the only cue: the label says WORK or REST.
+ * Start / Pause / Resume, skip, restart and the sound toggle. Start and Resume show a 5 s
+ * countdown first, which the same button cancels (#569). Formats without phases (sets, flow)
+ * get a plain stopwatch. Colour is never the only cue: the label says WORK or REST.
  */
 export default function TimerPanel({
   settings,
@@ -48,6 +49,7 @@ export default function TimerPanel({
   const timer = useIntervalTimer({ settings, soundOn, onPhase, now, beeper, wakeLock });
   const { state } = timer;
   const stopwatch = timer.phases.length === 0;
+  const leadIn = state.status === "leadIn";
   const active = state.status === "running" || state.status === "paused";
   const kind = active && !stopwatch ? (state.phase?.kind ?? null) : null;
 
@@ -60,19 +62,37 @@ export default function TimerPanel({
     (settings.format === "circuit" || settings.format === "emom") && settings.exerciseCount === 0;
   const nameAt = (phase: Phase | null) => (phase ? (names[phase.exerciseIndex] ?? "") : "");
   const work = state.phase?.kind === "work";
-  const label = stopwatch ? "STOPWATCH" : state.status === "done" ? "DONE" : work ? "WORK" : "REST";
+  const label = leadIn
+    ? "GET READY"
+    : stopwatch
+      ? "STOPWATCH"
+      : state.status === "done"
+        ? "DONE"
+        : work
+          ? "WORK"
+          : "REST";
   const line = stopwatch
     ? null
-    : state.status === "done"
-      ? "Well done."
-      : work
-        ? `Now: ${nameAt(state.phase)}`
-        : state.next
-          ? `Next: ${nameAt(state.next)}`
-          : "Last rest";
+    : leadIn
+      ? `Next: ${work ? nameAt(state.phase) : "Rest"}`
+      : state.status === "done"
+        ? "Well done."
+        : work
+          ? `Now: ${nameAt(state.phase)}`
+          : state.next
+            ? `Next: ${nameAt(state.next)}`
+            : "Last rest";
   const shown = stopwatch ? state.elapsedS : state.secondsLeft;
-  const playLabel =
-    state.status === "running" ? "Pause" : state.status === "paused" ? "Resume" : "Start";
+  const shownLabel = leadIn
+    ? `Starts in ${state.leadInLeft} ${state.leadInLeft === 1 ? "second" : "seconds"}`
+    : `${shown} seconds ${stopwatch ? "elapsed" : "left"}`;
+  const main = {
+    idle: { label: "Start", Icon: Play, onClick: timer.play },
+    leadIn: { label: "Cancel", Icon: X, onClick: timer.cancel },
+    running: { label: "Pause", Icon: Pause, onClick: timer.pause },
+    paused: { label: "Resume", Icon: Play, onClick: timer.play },
+    done: { label: "Again", Icon: RotateCcw, onClick: timer.restart },
+  }[state.status];
 
   return (
     <section
@@ -96,9 +116,9 @@ export default function TimerPanel({
 
       <p
         className="font-mono text-6xl leading-none font-semibold tabular-nums"
-        aria-label={stopwatch ? `${shown} seconds elapsed` : `${shown} seconds left`}
+        aria-label={shownLabel}
       >
-        {clock(shown)}
+        {leadIn ? state.leadInLeft : clock(shown)}
       </p>
       {line && <p className="truncate text-base">{line}</p>}
 
@@ -122,28 +142,14 @@ export default function TimerPanel({
         <p className="text-sm text-muted">Add an exercise to use the timer.</p>
       ) : (
         <div className="flex items-center gap-2">
-          {state.status === "done" ? (
-            <button
-              type="button"
-              className="btn btn-primary min-h-11 flex-1 gap-1.5"
-              onClick={timer.restart}
-            >
-              <RotateCcw size={18} aria-hidden /> Again
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="btn btn-primary min-h-11 flex-1 gap-1.5"
-              onClick={state.status === "running" ? timer.pause : timer.play}
-            >
-              {state.status === "running" ? (
-                <Pause size={18} aria-hidden />
-              ) : (
-                <Play size={18} aria-hidden />
-              )}
-              {playLabel}
-            </button>
-          )}
+          <button
+            type="button"
+            className="btn btn-primary min-h-11 flex-1 gap-1.5"
+            onClick={main.onClick}
+          >
+            <main.Icon size={18} aria-hidden />
+            {main.label}
+          </button>
           {!stopwatch && (
             <button
               type="button"
@@ -165,17 +171,15 @@ export default function TimerPanel({
               <RotateCcw size={18} aria-hidden />
             </button>
           )}
-          {!stopwatch && (
-            <button
-              type="button"
-              aria-label="Sound"
-              aria-pressed={soundOn}
-              className="btn btn-ghost btn-square min-h-11 min-w-11"
-              onClick={() => onSoundChange(!soundOn)}
-            >
-              {soundOn ? <Volume2 size={18} aria-hidden /> : <VolumeX size={18} aria-hidden />}
-            </button>
-          )}
+          <button
+            type="button"
+            aria-label="Sound"
+            aria-pressed={soundOn}
+            className="btn btn-ghost btn-square min-h-11 min-w-11"
+            onClick={() => onSoundChange(!soundOn)}
+          >
+            {soundOn ? <Volume2 size={18} aria-hidden /> : <VolumeX size={18} aria-hidden />}
+          </button>
         </div>
       )}
 
