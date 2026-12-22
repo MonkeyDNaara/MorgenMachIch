@@ -1,11 +1,12 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { LogIn, LogOut, Settings } from "lucide-react";
 import { useDismiss } from "@/hooks/useDismiss";
 import { useAccount } from "@/features/auth/hooks/useAccount";
+import { accountMenuPosition } from "@/features/auth/lib/accountMenuPosition";
 import { initialOf } from "@/features/auth/lib/authInput";
 
 const SYNC_NOTE = "Your tasks are saved in this account, on every device.";
@@ -15,6 +16,8 @@ const SYNC_NOTE = "Your tasks are saved in this account, on every device.";
  * in, a circle with the email's initial (plus the email from lg) that opens
  * a small menu with Account settings and Sign out. `itemClassName` comes
  * from AppNav, so it lines up with the other entries in rail and sidebar.
+ * The menu is `fixed` and placed by script, because the nav scrolls in low
+ * windows (#583) and would cut off a menu positioned inside it.
  */
 export default function AccountNavEntry({ itemClassName }: { itemClassName: string }) {
   const { pending, email, signOut, signingOut, error } = useAccount();
@@ -24,6 +27,32 @@ export default function AccountNavEntry({ itemClassName }: { itemClassName: stri
   const menuRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
   useDismiss(open, () => setOpen(false), [menuRef, buttonRef], buttonRef);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const button = buttonRef.current;
+      const menu = menuRef.current;
+      if (!button || !menu) return;
+      const { left, top } = accountMenuPosition(
+        button.getBoundingClientRect(),
+        { height: menu.offsetHeight },
+        window.innerHeight,
+        window.matchMedia("(min-width: 64rem)").matches ? "above" : "beside",
+      );
+      menu.style.left = `${left}px`;
+      menu.style.top = `${top}px`;
+    };
+    place();
+    window.addEventListener("resize", place);
+    // Capture: the nav scrolls, not the window, and scroll events don't bubble.
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+    // The error line changes the menu's height.
+  }, [open, error]);
 
   // Same footprint while the session loads, so the nav doesn't jump.
   if (pending) return <div aria-hidden className={`${itemClassName} pointer-events-none`} />;
@@ -43,7 +72,7 @@ export default function AccountNavEntry({ itemClassName }: { itemClassName: stri
   }
 
   return (
-    <div className="relative">
+    <div>
       <button
         ref={buttonRef}
         type="button"
@@ -66,7 +95,7 @@ export default function AccountNavEntry({ itemClassName }: { itemClassName: stri
         <div
           ref={menuRef}
           id={menuId}
-          className="absolute bottom-0 left-full z-50 ml-2 w-64 rounded-box border border-line-strong bg-base-300 p-1 shadow-overlay lg:bottom-full lg:left-0 lg:mb-2 lg:ml-0"
+          className="fixed z-50 max-h-[calc(100dvh-1rem)] w-64 overflow-y-auto rounded-box border border-line-strong bg-base-300 p-1 shadow-overlay"
         >
           <div className="px-3 pt-2 pb-2.5">
             <p className="truncate text-sm">{email}</p>
