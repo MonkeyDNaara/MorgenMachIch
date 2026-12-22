@@ -22,6 +22,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  window.localStorage.clear();
 });
 
 function setup() {
@@ -67,4 +68,19 @@ describe("DataSection on the API (#553)", () => {
       expect(downloadTextFile).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("DataSection last export (#564)", () => {
+  it("says the date belongs to this browser and doesn't push for an export", async () => {
+    setup();
+    expect(await screen.findByText("Last exported: never (in this browser)")).toBeTruthy();
+    expect(screen.queryByText(/haven't exported a backup/)).toBeNull();
+  });
+
+  it("keeps quiet about an old export", async () => {
+    window.localStorage.setItem("morgenmachich:lastExportedAt", "2025-01-05T10:00:00.000Z");
+    setup();
+    expect(await screen.findByText(/^Last exported: .*2025.* \(in this browser\)$/)).toBeTruthy();
+    expect(screen.queryByText(/days old/)).toBeNull();
+  });
 });

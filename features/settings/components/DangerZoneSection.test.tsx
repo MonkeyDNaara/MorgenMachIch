@@ -42,6 +42,7 @@ describe("DangerZoneSection on the API (#553)", () => {
     await openConfirm();
     expect(screen.getByText("2 tasks, 1 recurring series and 1 label")).toBeTruthy();
     expect(screen.getByText(/from your account on the server/)).toBeTruthy();
+    expect(screen.queryByText(/export/i)).toBeNull();
     expect(api.writes()).toEqual([]);
   });
 
