@@ -184,12 +184,13 @@ export function trainingServices(ctx: ServiceContext) {
       const next = parseTraining({
         ...current,
         ...given,
-        id,
+        // The stored id: `id` may be written in upper case.
+        id: current.id,
         openWorkoutId: current.openWorkoutId,
         createdAt: current.createdAt,
         updatedAt: new Date().toISOString(),
       });
-      await assertNameFree(tx, next.name, id);
+      await assertNameFree(tx, next.name, next.id);
       const row = trainingToRow(next, { userId, source });
       await tx
         .update(trainings)
@@ -201,15 +202,15 @@ export function trainingServices(ctx: ServiceContext) {
           rounds: row.rounds,
           updatedAt: row.updatedAt,
         })
-        .where(and(live, eq(trainings.id, id)));
+        .where(and(live, eq(trainings.id, next.id)));
       if (patch.exercises !== undefined) {
         await checkExerciseIds(tx, userId, next.exercises, {
           entity: "training",
           path: "exercises",
           alreadyUsed: current.exercises,
         });
-        await tx.delete(trainingExercises).where(eq(trainingExercises.trainingId, id));
-        await insertExercises(tx, id, next.exercises);
+        await tx.delete(trainingExercises).where(eq(trainingExercises.trainingId, next.id));
+        await insertExercises(tx, next.id, next.exercises);
       }
       if (normalizeTrainingName(next.name) !== normalizeTrainingName(current.name)) {
         await assignWorkouts(tx, next);
@@ -257,9 +258,15 @@ export function trainingServices(ctx: ServiceContext) {
         const rows = await tx
           .select()
           .from(workouts)
-          .where(and(liveWorkouts, eq(workouts.id, training.openWorkoutId)));
+          .where(
+            and(
+              liveWorkouts,
+              eq(workouts.status, "draft"),
+              eq(workouts.id, training.openWorkoutId),
+            ),
+          );
         const [open] = await withSets(tx, rows);
-        // Discarded in this moment (that takes no lock): start a new one.
+        // Completed or discarded in this moment (neither takes the lock): start a new one.
         if (open) return { workout: open, created: false };
       }
       const [last] = await completedWorkouts(tx, id, 1);

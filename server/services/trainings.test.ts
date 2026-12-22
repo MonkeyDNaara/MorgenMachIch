@@ -54,6 +54,47 @@ async function refused(promise: Promise<unknown>): Promise<ValidationError> {
   return error as ValidationError;
 }
 
+/**
+ * The database, but workout `id` becomes completed between the start's lookup of the open
+ * session (which selects two columns) and its second read (which selects whole rows).
+ */
+function completingAfterLookup(id: string): Database {
+  const intercept = (tx: Database): Database =>
+    new Proxy(tx, {
+      get(target, key) {
+        if (key !== "select") return Reflect.get(target, key, target);
+        return (fields?: Record<string, unknown>) => {
+          const query = fields ? target.select(fields as never) : target.select();
+          if (!fields || !("trainingId" in fields)) return query;
+          return {
+            from: (table: never) => ({
+              where: (where: never) => ({
+                orderBy: async (...order: never[]) => {
+                  const rows = await query
+                    .from(table)
+                    .where(where)
+                    .orderBy(...order);
+                  await target
+                    .update(workouts)
+                    .set({ status: "completed", completedAt: new Date() })
+                    .where(eq(workouts.id, id));
+                  return rows;
+                },
+              }),
+            }),
+          };
+        };
+      },
+    });
+  return new Proxy(db, {
+    get(target, key) {
+      if (key !== "transaction") return Reflect.get(target, key, target);
+      return (run: (tx: Database) => Promise<unknown>) =>
+        target.transaction((tx) => run(intercept(tx)));
+    },
+  });
+}
+
 describe("create and list", () => {
   it("round-trips a training with its exercises in order", async () => {
     const created = await me.createTraining(
@@ -188,6 +229,13 @@ describe("update", () => {
     expect((await me.getTrainings())[0].exercises).toEqual([plan(squat, 16)]);
   });
 
+  it("finds the training by an id in upper case and doesn't clash with itself", async () => {
+    const training = await me.createTraining(newTraining());
+    const updated = await me.updateTraining(training.id.toUpperCase(), { rounds: 4 });
+    expect(updated).toMatchObject({ id: training.id, rounds: 4 });
+    expect(await me.getTrainings()).toEqual([updated]);
+  });
+
   it("refuses a taken name, but allows another spelling of its own", async () => {
     const training = await me.createTraining(newTraining());
     await me.createTraining(newTraining({ name: "Legs" }));
@@ -247,6 +295,19 @@ describe("start", () => {
     const second = await me.startTraining(training.id, { date: "2026-12-22" });
     expect(second).toEqual({ workout: first.workout, created: false });
     expect(await me.getWorkouts()).toHaveLength(1);
+  });
+
+  it("starts a new one when the open session is completed in the same moment", async () => {
+    const training = await me.createTraining(newTraining());
+    const first = await me.startTraining(training.id, { date: "2026-12-21" });
+    // PGlite has one connection: complete it right after the start has looked the training up.
+    const racing = services({ ...me.ctx, db: completingAfterLookup(first.workout.id) });
+    const second = await racing.startTraining(training.id, { date: "2026-12-22" });
+    expect(second.created).toBe(true);
+    expect(second.workout).toMatchObject({ status: "draft", date: "2026-12-22" });
+    expect((await me.getTrainingWorkouts(training.id)).map((w) => w.id)).toEqual([
+      first.workout.id,
+    ]);
   });
 
   it("starts a new one after the open session was discarded", async () => {
