@@ -35,6 +35,24 @@ describe("parseDateText (typed dates in the DateField, #258)", () => {
   });
 
   it.each([
+    ["fri", "2026-10-09"],
+    ["sun", "2026-10-11"],
+    ["10.10.", "2026-10-10"],
+    ["12.10.", "2025-10-12"],
+    ["20 Oct", "2025-10-20"],
+    ["yesterday", "2026-10-10"],
+    ["gestern", "2026-10-10"],
+    // A day that is named in full stays in the future, so the field can refuse it.
+    ["tomorrow", "2026-10-12"],
+    ["next fri", "2026-10-16"],
+    ["in 3 days", "2026-10-14"],
+    ["16 Oct 2026", "2026-10-16"],
+  ])("reads %j as %s when no day after today is allowed (#559)", (text, expected) => {
+    const date = parseDateText(text, SUNDAY, localDate(2026, 10, 11));
+    expect(date && dayKey(date)).toBe(expected);
+  });
+
+  it.each([
     "",
     "   ",
     "3pm",

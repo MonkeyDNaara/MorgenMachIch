@@ -19,6 +19,14 @@ type DateFieldProps = {
   clearable?: boolean;
   /** Earliest allowed date ("YYYY-MM-DD"). */
   min?: string;
+  /** Latest allowed date ("YYYY-MM-DD"); "fri" and "12.10." then mean the last one (#559). */
+  max?: string;
+  /**
+   * Called with whether the typed text is unreadable or not allowed (#559). With it, such text
+   * stays in the field with its error on blur, so the parent can refuse to submit; without it,
+   * leaving the field restores the old value.
+   */
+  onInvalidChange?: (invalid: boolean) => void;
   /** Show past dates' hint in the error color ("4 days ago") — for due dates. */
   showLateHint?: boolean;
   placeholder?: string;
@@ -54,6 +62,8 @@ export default function DateField({
   label,
   clearable = false,
   min,
+  max,
+  onInvalidChange,
   showLateHint = false,
   placeholder = "No date — type “fri” or “12.10.”",
   className = "",
@@ -71,7 +81,7 @@ export default function DateField({
 
   const now = new Date();
   const text = draft ?? display;
-  const preview = previewFor(draft, display, now, clearable, min);
+  const preview = previewFor(draft, display, now, { clearable, min, max });
 
   function commit(): boolean {
     if (preview.kind === "date") onChange(preview.key);
@@ -89,6 +99,7 @@ export default function DateField({
       event.preventDefault();
       event.stopPropagation();
       setDraft(display);
+      onInvalidChange?.(false);
       requestAnimationFrame(() => inputRef.current?.select());
     } else if (event.key === "ArrowDown" && event.altKey) {
       event.preventDefault();
@@ -99,6 +110,7 @@ export default function DateField({
   function pick(key: string) {
     onChange(key);
     setDraft(null);
+    onInvalidChange?.(false);
     setOpen(false);
     toggleRef.current?.focus();
   }
@@ -144,12 +156,17 @@ export default function DateField({
           autoComplete="off"
           spellCheck={false}
           onFocus={(event) => {
-            setDraft(display);
+            setDraft((kept) => kept ?? display);
             event.currentTarget.select();
           }}
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={(event) => {
+            const typed = event.target.value;
+            setDraft(typed);
+            const next = previewFor(typed, display, now, { clearable, min, max });
+            onInvalidChange?.(next.kind === "invalid");
+          }}
           onBlur={() => {
-            if (!commit()) setDraft(null);
+            if (!commit() && !onInvalidChange) setDraft(null);
           }}
           onKeyDown={handleKeyDown}
           className="min-w-0 flex-1 bg-transparent font-mono text-sm outline-none! placeholder:text-faint"
@@ -201,6 +218,7 @@ export default function DateField({
         <DatePopover
           value={value}
           min={min}
+          max={max}
           clearable={clearable}
           align={popoverAlign}
           now={now}
@@ -216,21 +234,21 @@ function previewFor(
   draft: string | null,
   display: string,
   now: Date,
-  clearable: boolean,
-  min: string | undefined,
+  { clearable, min, max }: Pick<DateFieldProps, "clearable" | "min" | "max">,
 ): Preview {
   if (draft === null || draft === display) return { kind: "none" };
   if (draft.trim() === "") {
     return clearable ? { kind: "clear" } : { kind: "invalid", message: "A date is needed here." };
   }
-  const date = parseDateText(draft, now);
+  const date = parseDateText(draft, now, max ? parseDateOnly(max) : undefined);
   if (!date) {
     return {
       kind: "invalid",
-      message: "Couldn’t read that as a date — try “fri”, “tomorrow” or “12.10.”",
+      message: `Couldn’t read that as a date — try “fri”, “${max ? "yesterday" : "tomorrow"}” or “12.10.”`,
     };
   }
   const key = toLocalDateKey(date);
   if (min && key < min) return { kind: "invalid", message: "Pick today or a later day." };
+  if (max && key > max) return { kind: "invalid", message: "Pick today or an earlier day." };
   return { kind: "date", key };
 }

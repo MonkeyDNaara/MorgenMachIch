@@ -109,8 +109,10 @@ export function isDated(result: chrono.ParsedResult): boolean {
  * is empty, isn't a date, names only a time ("3pm"), or has words around
  * the date ("call mom fri") — a date field shouldn't silently drop text.
  * A time inside the text ("fri 3pm") is ignored; the field is date-only.
+ * With `latest` (a field for past days, #559) a day that leaves its week or year open is the
+ * last one up to that day: "12.12." on 22 Dec is ten days ago, not next year.
  */
-export function parseDateText(text: string, now: Date): Date | null {
+export function parseDateText(text: string, now: Date, latest?: Date): Date | null {
   const trimmed = text.trim();
   if (trimmed === "") return null;
   const candidates = findDateCandidates(trimmed, now);
@@ -118,5 +120,19 @@ export function parseDateText(text: string, now: Date): Date | null {
   const [{ start, end, result }] = candidates;
   if (start !== 0 || end !== trimmed.length) return null;
   if (!isDated(result)) return null;
-  return startOfDay(resolveDate(result, now));
+  const date = startOfDay(resolveDate(result, now));
+  return latest && date > latest ? lastBefore(result, date) : date;
+}
+
+/** One week ("fri") or one year ("12.12.") earlier; a fully named day stays as it is. */
+function lastBefore(result: chrono.ParsedResult, date: Date): Date {
+  const { start, text } = result;
+  if (start.isCertain("year") || NEXT_WORD.test(text)) return date;
+  if (start.isCertain("weekday") && !start.isCertain("day")) {
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate() - 7);
+  }
+  if (start.isCertain("day") && start.isCertain("month")) {
+    return new Date(date.getFullYear() - 1, date.getMonth(), date.getDate());
+  }
+  return date;
 }

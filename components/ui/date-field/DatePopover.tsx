@@ -15,6 +15,8 @@ type DatePopoverProps = {
   value: string;
   /** Earliest allowed date ("YYYY-MM-DD"); earlier days are disabled. */
   min?: string;
+  /** Latest allowed date ("YYYY-MM-DD"); later days are disabled. */
+  max?: string;
   /** Show "Clear date". */
   clearable: boolean;
   now: Date;
@@ -37,6 +39,7 @@ type DatePopoverProps = {
 export default function DatePopover({
   value,
   min,
+  max,
   clearable,
   now,
   onPick,
@@ -60,7 +63,9 @@ export default function DatePopover({
   const days = getMonthGrid(focused.getFullYear(), focused.getMonth(), now);
   const focusedKey = toLocalDateKey(focused);
   const monthLabel = focused.toLocaleDateString(APP_LOCALE, { month: "long", year: "numeric" });
-  const isDisabled = (date: Date) => minDate !== null && date < minDate;
+  const maxDate = max ? parseDateOnly(max) : null;
+  const isDisabled = (date: Date) =>
+    (minDate !== null && date < minDate) || (maxDate !== null && date > maxDate);
 
   useEffect(() => {
     panelRef.current?.scrollIntoView({ block: "nearest" });
