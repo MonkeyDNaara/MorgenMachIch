@@ -171,6 +171,16 @@ describe("POST /api/v1/tasks", () => {
   });
 });
 
+describe("cleared notes (#564)", () => {
+  it("are stored as no notes, on create and patch", async () => {
+    expect(await createTask({ title: "Empty", notes: "" })).not.toHaveProperty("notes");
+    const task = await createTask({ title: "Essay", notes: "Draft" });
+    const response = await patch(task.id, { notes: "" });
+    expect(response.status).toBe(200);
+    expect((await response.json()).data).not.toHaveProperty("notes");
+  });
+});
+
 describe("GET /api/v1/tasks", () => {
   it("lists the user's live tasks, without meta", async () => {
     const a = await createTask({ title: "a" });

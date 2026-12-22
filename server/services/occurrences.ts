@@ -13,7 +13,7 @@ import {
 import type { Database } from "@/server/db/types";
 import type { ServiceContext } from "@/server/services/context";
 import { keysBetween } from "@/lib/domain/orderKey";
-import { parseRows, rowToSeries } from "@/server/services/mappers";
+import { notesOrNull, parseRows, rowToSeries } from "@/server/services/mappers";
 
 /**
  * Server-side occurrence generation (#312) — replaces the browser's `OccurrenceSync`, so a
@@ -59,7 +59,7 @@ export function occurrenceServices(ctx: ServiceContext) {
           userId,
           seriesId: series.id,
           title: series.title,
-          notes: series.notes ?? null,
+          notes: notesOrNull(series.notes),
           priority: series.priority,
           dueDate: new Date(dueDate),
           allDay: series.allDay,

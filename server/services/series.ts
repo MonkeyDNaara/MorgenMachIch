@@ -21,7 +21,7 @@ import type { Database } from "@/server/db/types";
 import { pagedChanges, type Changes, type FeedPageInput } from "@/server/services/changes";
 import type { ServiceContext } from "@/server/services/context";
 import { NotFoundError, ValidationError } from "@/server/services/errors";
-import { parseRows, rowToSeries, seriesToRow } from "@/server/services/mappers";
+import { notesOrNull, parseRows, rowToSeries, seriesToRow } from "@/server/services/mappers";
 import { occurrenceServices } from "@/server/services/occurrences";
 import { checkLabelIds, isUuid, lockUserScope } from "@/server/services/shared";
 
@@ -262,7 +262,7 @@ export function seriesServices(ctx: ServiceContext) {
           .update(tasks)
           .set({
             title: next.title,
-            notes: next.notes ?? null,
+            notes: notesOrNull(next.notes),
             priority: next.priority,
             allDay: next.allDay,
             dueDate: new Date(dueDate),

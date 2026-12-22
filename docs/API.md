@@ -81,7 +81,8 @@ row the defaults come back (`statsSince: null`, no `timeZone`); the first `PATCH
 `Task` is `{ id, title, notes?, status, priority, dueDate, allDay, labelIds, subtasks,
 seriesId, createdAt, updatedAt, completedAt, sortOrder }` with `status` `open | done | skipped`,
 `priority` `none | low | medium | high` and subtasks `{ id, title, done }`. `notes` (Markdown)
-has at most 10,000 characters, also on series (#544).
+has at most 10,000 characters, also on series (#544). Send `""` to clear them: empty notes
+are stored as none, and `notes` is then missing in the answer (#564).
 
 - **Create** needs only `title`. Defaults: `priority: "none"`, `dueDate: null`, `allDay: false`,
   `labelIds: []`, `subtasks: []`. Subtasks are `{ title, done? }` — the server assigns the ids.
