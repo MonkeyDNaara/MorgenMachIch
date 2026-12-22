@@ -1,9 +1,8 @@
 "use client";
 
-import { useLiveQuery } from "dexie-react-hooks";
 import { useDndContext, useDraggable, useDroppable } from "@dnd-kit/core";
 import type { Task } from "@/lib/types";
-import { getTasks } from "@/lib/db/tasks";
+import { useTasks } from "@/hooks/useServerData";
 import { upcomingWeekDays } from "@/lib/date/upcomingWeekDays";
 import { filterTasksByDay } from "@/features/tasks/lib/filterTasksByDay";
 import { formatTime } from "@/features/tasks/lib/formatDueDate";
@@ -39,7 +38,8 @@ type WeekAheadStripProps = {
  * card's own button stays the one stop per day).
  */
 export default function WeekAheadStrip({ selectedDay, onSelectDay }: WeekAheadStripProps) {
-  const tasks = useLiveQuery(() => getTasks(), []);
+  // Hidden while loading and after a failed load — the list above shows the error (#551).
+  const tasks = useTasks().data;
   const { active } = useDndContext();
   const dragged = active?.data.current as DraggedTask | undefined;
   const days = upcomingWeekDays();

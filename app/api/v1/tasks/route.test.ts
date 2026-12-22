@@ -30,6 +30,7 @@ vi.mock("@/server/api/handle", async () => {
 const list = await import("@/app/api/v1/tasks/route");
 const one = await import("@/app/api/v1/tasks/[id]/route");
 const reorder = await import("@/app/api/v1/tasks/[id]/reorder/route");
+const restore = await import("@/app/api/v1/tasks/[id]/restore/route");
 
 const BASE = "http://localhost/api/v1/tasks";
 const noParams = { params: Promise.resolve({}) };
@@ -63,6 +64,7 @@ const move = (id: string, body: unknown) =>
   reorder.POST(send("POST", `${BASE}/${id}/reorder`, body), withId(id));
 const remove = (id: string) =>
   one.DELETE(new Request(`${BASE}/${id}`, { method: "DELETE" }), withId(id));
+const undelete = (id: string) => restore.POST(send("POST", `${BASE}/${id}/restore`), withId(id));
 
 async function issuesOf(response: Response) {
   expect(response.status).toBe(422);
@@ -92,8 +94,9 @@ describe("auth (#458)", () => {
       patch(id, {}),
       remove(id),
       move(id, { prevId: null, nextId: null }),
+      undelete(id),
     ]);
-    expect(responses.map((r) => r.status)).toEqual([401, 401, 401, 401, 401, 401]);
+    expect(responses.map((r) => r.status)).toEqual([401, 401, 401, 401, 401, 401, 401]);
   });
 });
 
@@ -280,6 +283,7 @@ describe("GET / PATCH / DELETE /api/v1/tasks/{id}", () => {
       expect((await patch(id, { title: "mine" })).status, id).toBe(404);
       expect((await remove(id)).status, id).toBe(404);
       expect((await move(id, { prevId: null, nextId: null })).status, id).toBe(404);
+      expect((await undelete(id)).status, id).toBe(404);
     }
   });
 });
@@ -316,5 +320,66 @@ describe("POST /api/v1/tasks/{id}/reorder", () => {
   it("needs both neighbours in the body", async () => {
     const a = await createTask();
     expect((await issuesOf(await move(a.id, { prevId: null })))[0].path).toBe("nextId");
+  });
+});
+
+describe("POST /api/v1/tasks/{id}/restore (#550)", () => {
+  it("brings a deleted task back with the same id, status, labels, subtasks and order", async () => {
+    const label = await api().createLabel({ name: "home", color: LABEL_COLOR_HEXES[0] });
+    const a = await createTask({ title: "a" });
+    const task = await createTask({
+      title: "b",
+      labelIds: [label.id],
+      subtasks: [{ title: "step", done: true }],
+    });
+    await move(task.id, { prevId: null, nextId: a.id });
+    const before = (await api().getTask(task.id))!;
+    await remove(task.id);
+
+    const response = await undelete(task.id);
+    expect(response.status).toBe(200);
+    const { data } = await response.json();
+    expect(data).toEqual({ ...before, updatedAt: data.updatedAt });
+    expect(Date.parse(data.updatedAt)).toBeGreaterThanOrEqual(Date.parse(before.updatedAt));
+    expect((await api().getTasks()).map((t) => t.id)).toContain(task.id);
+  });
+
+  it("answers 404 for a task that isn't deleted, or a second time", async () => {
+    const task = await createTask();
+    expect((await undelete(task.id)).status).toBe(404);
+    await remove(task.id);
+    expect((await undelete(task.id)).status).toBe(200);
+    expect((await undelete(task.id)).status).toBe(404);
+  });
+
+  it("answers 404 for another user's deleted task", async () => {
+    const task = await createTask();
+    await remove(task.id);
+    state.userId = await createTestUser(state.db as Database, "Other user");
+    expect((await undelete(task.id)).status).toBe(404);
+  });
+
+  it("answers 404 for a deleted series occurrence — those come back through their series", async () => {
+    await api().updateSettings({ timeZone: "Europe/Berlin" });
+    const series = await api().createTaskSeries({
+      title: "Stretch",
+      priority: "none",
+      labelIds: [],
+      subtaskTemplate: [],
+      recurrence: { frequency: "daily", interval: 1 },
+      startDate: new Date().toISOString(),
+      allDay: false,
+      active: true,
+    });
+    const occurrence = (await api().getTasks()).find((t) => t.seriesId === series.id)!;
+    expect((await remove(occurrence.id)).status).toBe(204);
+    expect((await undelete(occurrence.id)).status).toBe(404);
+  });
+
+  it("refuses a query parameter", async () => {
+    const task = await createTask();
+    await remove(task.id);
+    const url = `${BASE}/${task.id}/restore?x=1`;
+    expect((await restore.POST(send("POST", url), withId(task.id))).status).toBe(422);
   });
 });

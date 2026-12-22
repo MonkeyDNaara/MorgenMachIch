@@ -4,7 +4,7 @@ Server-only code for the Hosted Database & API epic (#298):
 
 - `env/` — validated server environment variables (`getServerEnv()`, #304)
 - `db/` — Drizzle client `getDb()` (#304), schema and migrations (#307)
-- `services/` — service layer with the same function signatures as `lib/db` (#308)
+- `services/` — user-scoped service layer (#308), the twin of the removed browser store `lib/db`
 - `health.ts` — database check and response body for `/api/health` (#305)
 - `api/` — the HTTP layer of `/api/v1` (#455): `handle()` (CSRF checks, session, services, error
   contract), `readJson()`, `ok()` / `created()` / `noContent()` — see `docs/API.md`

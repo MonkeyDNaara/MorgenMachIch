@@ -290,7 +290,7 @@ export function settingsToRow(
 
 /**
  * Validates mapped objects with their Zod schema and skips (with a warning) the ones
- * that fail — one corrupted row must not take down a whole list (same rule as `lib/db`).
+ * that fail — one corrupted row must not take down a whole list.
  */
 export function parseRows<T>(schema: ZodType<T>, entity: string, items: unknown[]): T[] {
   const valid: T[] = [];

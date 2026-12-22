@@ -4,7 +4,7 @@ import { completionsByDay, onTimeRate, streakSummary } from "@/features/stats/li
 import { occurrencesBetween } from "@/lib/domain/recurrence";
 import { dateKey } from "@/lib/domain/groupTasksByDate";
 import { compareOrderKeys } from "@/lib/domain/orderKey";
-import { SAMPLE_DAYS_OFF, buildSampleData } from "./buildSampleData";
+import { SAMPLE_DAYS_OFF, buildSampleData } from "./sampleData";
 
 const HORIZON = 60;
 

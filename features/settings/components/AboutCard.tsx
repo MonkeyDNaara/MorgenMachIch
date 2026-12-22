@@ -20,7 +20,7 @@ export default function AboutCard() {
           <span className="font-mono text-xs text-subtle">v{packageJson.version}</span>
         </p>
         <p className="text-xs text-subtle">
-          A local-first to-do app — your data stays in this browser unless you export it.
+          A to-do app for today and Morgen — your data lives in your account.
         </p>
       </div>
       <Link href="/?landing" className="self-start text-xs text-accent hover:underline">

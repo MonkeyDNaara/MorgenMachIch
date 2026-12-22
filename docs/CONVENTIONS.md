@@ -26,14 +26,14 @@ features/                  # one folder per feature (see features/README.md)
     lib/                   # pure logic used only by this feature (+ tests next to it)
     types.ts               # optional: types shared inside the feature
   tasks/ series/ backlog/ today/ calendar/ labels/ quick-add/ command-palette/
-  stats/ settings/ dnd/ pwa/ theme/ site/ demo/ dashboard/ auth/ learning/
+  stats/ settings/ dnd/ pwa/ theme/ site/ dashboard/ auth/ learning/
 components/
   ui/                      # shared UI building blocks: date-field/, charts/, EmptyState, PageHeader,
                            # StatusPage, LogoMark, ToastProvider, Markdown
 hooks/                     # shared hooks: useDismiss, useMediaQuery, useModKey, useRadioGroupKeys
 lib/
   types/                   # Zod schemas + inferred types — the single source of truth
-  db/                      # Dexie repository layer (removed by the hosted-database epic #298)
+  api/                     # the browser's way to /api/v1: apiRequest, query keys, fetchers (#549)
   domain/                  # framework-free business rules shared by UI, data layer and server:
                            # recurrence, backlog, backup, labelNames, orderKey, groupTasksByDate
   date/                    # generic date helpers: parseDate, parseDateOnly, dateField, monthGrid, ...
@@ -42,8 +42,8 @@ lib/
   constants/               # label palette, priority colors, APP_LOCALE
   styles/                  # class/style helpers: FIELD_FOCUS, FIELD_LABEL, colorChip
   storage/                 # localStorage flags (storedFlag)
-  utils/                   # generic helpers without a better home: urlFlag, isStorageError, canonicalHost
-  test/                    # test factories
+  utils/                   # generic helpers without a better home: urlFlag, canonicalHost
+  test/                    # test factories, fakeApi
 server/                    # server-only code (database client, services) — see server/README.md
 assets/brand/              # logo sources (SVG) → `npm run icons`
 public/                    # static files; icons/ and site/screens/ are generated, sw.js is git-ignored
@@ -56,7 +56,7 @@ proxy.ts                   # Next proxy: canonical-host redirect (#396)
 
 ```
 app/  →  features/  →  components/ui, hooks/, lib/
-                         lib/domain  ←  lib/db, server/
+                         lib/domain  ←  lib/api, server/
 ```
 
 - **Shared layers never import features.** `components/`, `hooks/` and `lib/` must not
@@ -124,18 +124,15 @@ every change to the privacy notice.
 
 ## Data layer
 
-`lib/db` is the only place that talks to storage (Dexie/IndexedDB today).
-Components and pages never import Dexie directly — they call functions from
-`lib/db` (e.g. `getTasks()`, `createTask()`). This keeps the swap to a real
-backend later in the course to a change inside `lib/db` only.
-
-Every read validates rows with the matching Zod schema from `lib/types` and
-skips (with a `console.warn`) any row that fails, so one corrupted row can't
-take down a whole list. Every write validates before it hits Dexie. Deleting a
-label cascades: it is stripped from every task's and series' `labelIds` before
-the label row is removed. Rules the repository needs (recurrence, backlog
-order, label names, backup format) come from `lib/domain`, so the server-side
-services (#308) can reuse them.
+Since #314 all data lives in the signed-in account; the browser stores none of it (IndexedDB
+and Dexie are gone since #554). `lib/api` is the only place that talks to `/api/v1`:
+`apiRequest` checks every answer with a Zod schema and throws `ApiRequestError`, `queries.ts`
+holds the query keys and read fetchers, and one fetcher file per entity holds the writes.
+Components read through the hooks in `hooks/useServerData.ts` (TanStack Query cache) and write
+through `useOptimisticMutation`: the instant result is applied to the cache, rolled back with a
+toast when the server refuses, and the list is refetched after the last change. Offline,
+changes are refused (no hidden queue). Rules shared with the server (recurrence, backlog order,
+label names, backup format) come from `lib/domain`; occurrences are generated on the server.
 
 ### Server and database (#304)
 
@@ -159,8 +156,8 @@ services (#308) can reuse them.
 
 ### Services (#308)
 
-The server-side twin of `lib/db`, in `server/services/`. A route builds one object per request:
-`services({ db: getDb(), userId, source })` — same function names and arguments as `lib/db`.
+The service layer in `server/services/`. A route builds one object per request:
+`services({ db: getDb(), userId, source })` — one function per operation, scoped to the user.
 
 - **User scope:** every query filters by `ctx.userId`; ids from the request (labels on a task, a
   series id) are checked to belong to the same user (`ForbiddenError`). Another user's record looks
@@ -251,6 +248,6 @@ environment. Component/hook tests opt into jsdom per file with
 (`components/ui/date-field/DateField.test.tsx` is the reference): call
 `afterEach(cleanup)` (no globals, so no auto-cleanup), fake only `Date`
 (`vi.useFakeTimers({ toFake: ["Date"] })`) so user-event's timers still run,
-and query by role and accessible name, never by class. Storage (`lib/db`) is not unit-tested: Dexie
-is replaced by the hosted database (#298), whose service layer gets its own
-tests.
+and query by role and accessible name, never by class. Components that read or write server
+data run against `lib/test/fakeApi.tsx` (an in-memory `/api/v1` with `failNext` and `hold`);
+the server's services and routes are tested against PGlite.

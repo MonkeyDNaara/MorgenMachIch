@@ -1,9 +1,8 @@
 "use client";
 
-import { useLiveQuery } from "dexie-react-hooks";
-import { getTasks } from "@/lib/db/tasks";
-import { getSettings } from "@/lib/db/settings";
+import { useSettings, useTasks } from "@/hooks/useServerData";
 import PageHeader from "@/components/ui/PageHeader";
+import LoadError from "@/components/ui/LoadError";
 import LearnTodayRow from "@/features/dashboard/components/LearnTodayRow";
 import DashboardBand from "@/features/dashboard/components/DashboardBand";
 import ImportantCard from "@/features/dashboard/components/ImportantCard";
@@ -17,7 +16,8 @@ import { weekSummary } from "@/features/dashboard/lib/weekSummary";
  * /dashboard (#465, epic #419): the first page of the app — the briefing band
  * (Important, Yesterday, This week) and nothing else; today's tasks live on
  * /today. The Learn cards (#468, #480) are a full-width second row through the band's `wide` slot,
- * only for the learning owner.
+ * only for the learning owner. Tasks and settings come from the server (#551); the cards
+ * show their loading state until both are there, and a failed load replaces the band.
  */
 type DashboardViewProps = {
   /** Show the Learn cards (New / Review). Decided on the server (`isLearningOwner()`), never here. */
@@ -25,8 +25,14 @@ type DashboardViewProps = {
 };
 
 export default function DashboardView({ showLearn = false }: DashboardViewProps) {
-  const tasks = useLiveQuery(() => getTasks(), []);
-  const settings = useLiveQuery(() => getSettings(), []);
+  const tasksQuery = useTasks();
+  const settingsQuery = useSettings();
+  const tasks = tasksQuery.data;
+  const settings = settingsQuery.data;
+  // Only a failed first load replaces the band; later failures keep the last data.
+  const failed = [tasksQuery, settingsQuery].find(
+    (query) => query.data === undefined && query.error,
+  );
   const now = new Date();
   const important = tasks ? importantItems(tasks, now) : undefined;
   const yesterday = tasks ? yesterdayReview(tasks, now) : undefined;
@@ -36,14 +42,18 @@ export default function DashboardView({ showLearn = false }: DashboardViewProps)
   return (
     <div className="flex flex-col">
       <PageHeader className="mx-auto w-full max-w-5xl px-6 pt-8" title="Dashboard" />
-      <DashboardBand
-        important={<ImportantCard items={important} />}
-        widgets={[
-          { id: "yesterday", node: <YesterdayCard review={yesterday} /> },
-          { id: "this-week", node: <ThisWeekCard summary={week} /> },
-        ]}
-        wide={showLearn ? <LearnTodayRow /> : undefined}
-      />
+      {failed?.error ? (
+        <LoadError message={failed.error.message} onRetry={failed.refetch} />
+      ) : (
+        <DashboardBand
+          important={<ImportantCard items={important} />}
+          widgets={[
+            { id: "yesterday", node: <YesterdayCard review={yesterday} /> },
+            { id: "this-week", node: <ThisWeekCard summary={week} /> },
+          ]}
+          wide={showLearn ? <LearnTodayRow /> : undefined}
+        />
+      )}
     </div>
   );
 }

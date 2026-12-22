@@ -4,7 +4,7 @@ import { dateKey } from "@/lib/domain/groupTasksByDate";
 
 /** A not-yet-generated occurrence of a recurring series, computed on
  * the fly for display only (#168). Never persisted — when its day
- * enters the generation horizon (see lib/db/occurrences.ts) the real
+ * enters the server's generation horizon (server/services/occurrences.ts) the real
  * Task row takes its place. */
 export type GhostOccurrence = {
   seriesId: string;
@@ -25,7 +25,7 @@ function startOfDay(date: Date): Date {
  * inclusive day range [from, to], skipping anything that already has a
  * real row (#168). The calendar uses this so browsing past the
  * ~60-day generation horizon doesn't make a series look like it ended,
- * without a read-only view ever writing to IndexedDB.
+ * without a read-only view ever writing anything.
  *
  * - Only active series project (paused series are silent).
  * - Only today or later: past days show real rows only, matching the

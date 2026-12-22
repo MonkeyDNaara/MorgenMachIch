@@ -20,8 +20,8 @@ export type { TaskPatch } from "@/server/services/tasks";
 export type { WorkoutFilter } from "@/server/services/workouts";
 
 /**
- * The server-side service layer (#308): one object per request, with the same function
- * names and arguments as `lib/db`, scoped to `ctx.userId`. Usage in a route (#310):
+ * The server-side service layer (#308): one object per request, with the function names
+ * and arguments of the former browser store `lib/db`, scoped to `ctx.userId`. Usage in a route (#310):
  *
  *   const s = services({ db: getDb(), userId: session.user.id, source: "ui" });
  *   const tasks = await s.getTasks();

@@ -1,12 +1,13 @@
 "use client";
 
 import { useState, useSyncExternalStore } from "react";
-import { useLiveQuery } from "dexie-react-hooks";
 import { Download } from "lucide-react";
-import { exportAll, getDataCounts } from "@/lib/db/backup";
-import { buildBackup, backupFileName, serializeBackup } from "@/lib/domain/backup";
+import { downloadBackup } from "@/lib/api/data";
+import { backupFileName } from "@/lib/domain/backup";
+import { useDataCounts } from "@/hooks/useServerData";
 import { getBackupNudge } from "@/features/settings/lib/backupNudge";
 import { downloadTextFile } from "@/features/settings/lib/downloadFile";
+import { describeAccountWriteError } from "@/features/settings/lib/accountWriteError";
 import {
   readLastExportedAt,
   subscribeLastExportedAt,
@@ -22,10 +23,11 @@ function formatTimestamp(iso: string): string {
 /**
  * The "Data" section of /settings (#161): what's stored, when it was last
  * backed up, and the export button. Import has its own section
- * (ImportSection, #162), and delete-all is the DangerZoneSection (#163).
+ * (ImportSection, #162), and delete-all is the DangerZoneSection (#163). Since #553 the
+ * counts and the export come from the server.
  */
 export default function DataSection() {
-  const counts = useLiveQuery(() => getDataCounts(), []);
+  const { data: counts, isError } = useDataCounts();
   // undefined on the server / first client render, then the stored value —
   // useSyncExternalStore keeps that hydration-safe.
   const lastExportedAt = useSyncExternalStore(
@@ -42,12 +44,13 @@ export default function DataSection() {
     setExporting(true);
     setError(null);
     try {
-      const data = await exportAll();
+      const { text, fileName } = await downloadBackup();
       const now = new Date();
-      downloadTextFile(backupFileName(now), serializeBackup(buildBackup(data, now)));
+      downloadTextFile(fileName ?? backupFileName(now), text);
       writeLastExportedAt(now.toISOString());
-    } catch {
-      setError("Couldn't export your data — try again.");
+    } catch (err) {
+      // Same rule as import / delete-all (#554): offline, 401, 403, 429 keep the API's message.
+      setError(describeAccountWriteError(err, "Couldn't export your data — try again.").message);
     } finally {
       setExporting(false);
     }
@@ -60,21 +63,23 @@ export default function DataSection() {
       <div className="flex flex-col gap-1">
         <h2 className="font-mono text-eyebrow text-muted uppercase">Data</h2>
         <p className="text-xs text-subtle">
-          Everything lives in this browser only. Export a backup so it can be restored if the
-          browser data is ever cleared.
+          Your tasks, recurring series and labels are stored in your account. Export a backup to
+          keep your own copy.
         </p>
       </div>
 
       <p className="font-mono text-xs text-muted">
         {counts === undefined
-          ? "Loading…"
+          ? isError
+            ? "Couldn't load the counts."
+            : "Loading…"
           : `${counts.tasks} ${counts.tasks === 1 ? "task" : "tasks"} · ${counts.taskSeries} recurring series · ${counts.labels} ${counts.labels === 1 ? "label" : "labels"}`}
       </p>
 
       {nudge !== null && (
         <p className="rounded-lg border border-accent/30 bg-accent/5 p-3 text-xs text-base-content/70">
           {nudge.kind === "never"
-            ? "You haven't exported a backup yet. Clearing this browser's site data would erase everything."
+            ? "You haven't exported a backup yet — a copy of your own keeps your data safe."
             : `Your last backup is ${nudge.daysAgo} days old — consider exporting a fresh one.`}
         </p>
       )}

@@ -76,7 +76,7 @@ function matchesRule(date: Date, startDate: Date, rule: RecurrenceRule): boolean
  * `endDate`, whichever is sooner.
  *
  * Walks day by day rather than computing a closed-form "next date" —
- * the horizon is only ~60 days (see lib/db/occurrences.ts), so a plain
+ * the horizon is only ~60 days (GENERATION_HORIZON_DAYS), so a plain
  * loop is far simpler to get right across three different frequencies
  * than interval arithmetic, and just as fast at this scale.
  */

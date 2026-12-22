@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildSampleData } from "@/features/demo/lib/buildSampleData";
+import { buildSampleData } from "@/server/test/sampleData";
 import { LABEL_COLOR_HEXES } from "@/lib/constants/labelColors";
 import { BACKUP_APP_NAME, BACKUP_VERSION, buildBackup, serializeBackup } from "@/lib/domain/backup";
 import { makeSeries } from "@/lib/test/factories";
@@ -223,7 +223,7 @@ describe("PUT /api/v1/backup", () => {
     file.data.taskSeries = [makeSeries({ title: "Gym", startDate: "foo" })];
     file.data.tasks = [];
     expect(await issuesOf(await importFile(JSON.stringify(file)))).toEqual([
-      { path: "", message: 'Series "Gym" has an invalid startDate.' },
+      { path: "", message: 'Series #1 ("Gym") is invalid — startDate: Invalid ISO datetime' },
     ]);
   });
 

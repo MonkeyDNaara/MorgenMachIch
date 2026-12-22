@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, isNull, type SQL } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, type SQL } from "drizzle-orm";
 import { isBacklogTask, planBacklogReorder } from "@/lib/domain/backlog";
 import { NewTaskSchema, TaskSchema, type NewTask, type Subtask, type Task } from "@/lib/types";
 import { labels, subtasks, taskLabels, tasks } from "@/server/db/schema";
@@ -17,10 +17,10 @@ import {
 import { occurrenceServices } from "@/server/services/occurrences";
 import { checkLabelIds, isUuid, lockUserScope } from "@/server/services/shared";
 
-/** Fields callers may change after creation (same as `lib/db`). */
+/** Fields callers may change after creation. */
 export type TaskPatch = Partial<Omit<Task, "id" | "createdAt" | "updatedAt">>;
 
-/** Task services (#406) — the server twin of `lib/db/tasks.ts`. */
+/** Task services (#406). */
 export function taskServices(ctx: ServiceContext) {
   const { db, userId, source } = ctx;
   const live = and(eq(tasks.userId, userId), isNull(tasks.deletedAt));
@@ -152,7 +152,7 @@ export function taskServices(ctx: ServiceContext) {
   }
 
   /**
-   * Like `lib/db`, plus the rules the schema leaves to code: `completedAt` belongs to the
+   * Plus the rules the schema leaves to code: `completedAt` belongs to the
    * server (set when a task becomes done, kept while it stays done, cleared otherwise),
    * and `seriesId` can't change here — detaching is a series operation (#407).
    */
@@ -223,6 +223,29 @@ export function taskServices(ctx: ServiceContext) {
   }
 
   /**
+   * Undoes a soft delete (#550, the Undo of the delete toast): the same row comes back with its
+   * status, subtasks, labels and order. 404 for a task that isn't deleted or isn't the user's,
+   * and for a series occurrence — those come back through their series, never one by one.
+   */
+  async function restoreTask(id: string): Promise<Task> {
+    if (!isUuid(id)) throw new NotFoundError("task", id);
+    const restored = await db
+      .update(tasks)
+      .set({ deletedAt: null, updatedAt: new Date() })
+      .where(
+        and(
+          eq(tasks.userId, userId),
+          eq(tasks.id, id),
+          isNotNull(tasks.deletedAt),
+          isNull(tasks.seriesId),
+        ),
+      )
+      .returning({ id: tasks.id });
+    if (restored.length === 0) throw new NotFoundError("task", id);
+    return (await loadTask(db, id)) as Task;
+  }
+
+  /**
    * Moves a Backlog task between two neighbours (#75) — `planBacklogReorder` decides the
    * keys, written in one transaction. A per-user lock keeps two drags at the same moment
    * from computing the same key.
@@ -265,6 +288,7 @@ export function taskServices(ctx: ServiceContext) {
     createTask,
     updateTask,
     deleteTask,
+    restoreTask,
     reorderBacklogTask,
   };
 }

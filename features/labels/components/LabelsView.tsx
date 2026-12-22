@@ -1,45 +1,52 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useLiveQuery } from "dexie-react-hooks";
+import { useEffect, useMemo, useState } from "react";
+import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Plus, Tag, Trash2 } from "lucide-react";
-import {
-  countTasksWithLabel,
-  createLabel,
-  deleteLabel,
-  getLabels,
-  updateLabel,
-} from "@/lib/db/labels";
-import { getTasks } from "@/lib/db/tasks";
+import { ApiRequestError, offlineError } from "@/lib/api/client";
+import { queryKeys } from "@/lib/api/queries";
+import { createLabel, deleteLabel, getLabelUsage, patchLabel } from "@/lib/api/labels";
+import { useLabels, useTasks } from "@/hooks/useServerData";
+import { findNameClash } from "@/features/labels/lib/findNameClash";
 import { DEFAULT_LABEL_COLOR, type LabelColorHex } from "@/lib/constants/labelColors";
 import { FIELD_FOCUS } from "@/lib/styles/fieldFocus";
 import type { Label } from "@/lib/types";
 import LabelChip from "@/features/labels/components/LabelChip";
 import PageHeader from "@/components/ui/PageHeader";
 import EmptyState from "@/components/ui/EmptyState";
+import LoadError from "@/components/ui/LoadError";
 import ColorSwatchPicker from "@/features/labels/components/ColorSwatchPicker";
 
 type FormMode = { kind: "none" } | { kind: "create" } | { kind: "edit"; label: Label };
 
+/** The API's own message for no connection / offline, else `fallback`. */
+function errorOf(error: unknown, fallback: string): string {
+  return error instanceof ApiRequestError && error.code === "network" ? error.message : fallback;
+}
+
 /**
- * Labels management page: list, create, edit, delete. Repository layer
- * (lib/db/labels.ts) already validates and persists — this is UI only.
+ * Labels management page: list, create, edit, delete.
  *
- * useLiveQuery subscribes directly to Dexie, same pattern as TaskList,
- * so the list re-renders on every create/edit/delete with no manual
- * refetch wiring.
+ * On the API since #552: the list is the cached label list; create, rename
+ * and delete wait for the server ("Saving…" / "Deleting…", the error stays
+ * on the page) and then put the server's answer into the cache. Deleting
+ * also refetches tasks and series, which the server takes the label off.
  */
 export default function LabelsView() {
-  const labels = useLiveQuery(() => getLabels(), []);
+  const labelsQuery = useLabels();
+  const labels = labelsQuery.data;
+  const tasks = useTasks().data;
+  const client = useQueryClient();
   // Tasks per label for the row counts (#241) — the same "every task that
   // carries it" count the delete confirmation uses.
-  const taskCounts = useLiveQuery(async () => {
+  const taskCounts = useMemo(() => {
+    if (!tasks) return undefined;
     const counts = new Map<string, number>();
-    for (const task of await getTasks()) {
+    for (const task of tasks) {
       for (const id of task.labelIds) counts.set(id, (counts.get(id) ?? 0) + 1);
     }
     return counts;
-  }, []);
+  }, [tasks]);
 
   const [form, setForm] = useState<FormMode>({ kind: "none" });
   const [name, setName] = useState("");
@@ -81,39 +88,80 @@ export default function LabelsView() {
 
   const canSave = name.trim().length > 0 && !saving;
 
+  /** Puts the server's label into the cached list and refetches it. */
+  function showSaved(saved: Label) {
+    client.setQueryData<Label[]>(queryKeys.labels, (list) =>
+      list === undefined
+        ? undefined
+        : list.some((label) => label.id === saved.id)
+          ? list.map((label) => (label.id === saved.id ? saved : label))
+          : [...list, saved],
+    );
+    void client.invalidateQueries({ queryKey: queryKeys.labels });
+  }
+
   async function handleSave() {
     if (!canSave || form.kind === "none") return;
+    const trimmed = name.trim();
+    const clash = findNameClash(
+      labels ?? [],
+      trimmed,
+      form.kind === "edit" ? form.label.id : undefined,
+    );
+    if (clash) {
+      setFormError(`A label named “${clash.name}” already exists.`);
+      return;
+    }
+    if (!onlineManager.isOnline()) {
+      setFormError(offlineError().message);
+      return;
+    }
     setSaving(true);
     setFormError(null);
     try {
-      if (form.kind === "create") {
-        await createLabel({ name: name.trim(), color });
-      } else {
-        await updateLabel(form.label.id, { name: name.trim(), color });
-      }
+      showSaved(
+        form.kind === "create"
+          ? await createLabel({ name: trimmed, color })
+          : await patchLabel(form.label.id, { name: trimmed, color }),
+      );
       setSaving(false);
       closeForm();
-    } catch {
+    } catch (saveError) {
       setSaving(false);
-      setFormError("Couldn't save this label — try again.");
+      setFormError(errorOf(saveError, "Couldn't save this label — try again."));
     }
   }
 
   async function handleDeleteClick(label: Label) {
     if (deletingId) return;
+    setDeleteError(null);
     if (confirmingDeleteId !== label.id) {
-      const count = await countTasksWithLabel(label.id);
-      setAffectedCount(count);
-      setConfirmingDeleteId(label.id);
+      try {
+        setAffectedCount(await getLabelUsage(label.id));
+        setConfirmingDeleteId(label.id);
+      } catch (usageError) {
+        setDeleteError(errorOf(usageError, "Couldn't check this label's tasks — try again."));
+      }
+      return;
+    }
+    if (!onlineManager.isOnline()) {
+      setDeleteError(offlineError().message);
+      setConfirmingDeleteId(null);
       return;
     }
     setDeletingId(label.id);
-    setDeleteError(null);
     try {
       await deleteLabel(label.id);
+      client.setQueryData<Label[]>(queryKeys.labels, (list) =>
+        list?.filter((item) => item.id !== label.id),
+      );
+      // The server took the label off every task and series.
+      for (const queryKey of [queryKeys.labels, queryKeys.tasks, queryKeys.series]) {
+        void client.invalidateQueries({ queryKey });
+      }
       if (form.kind === "edit" && form.label.id === label.id) closeForm();
-    } catch {
-      setDeleteError("Couldn't delete this label — try again.");
+    } catch (removeError) {
+      setDeleteError(errorOf(removeError, "Couldn't delete this label — try again."));
     } finally {
       setDeletingId(null);
       setConfirmingDeleteId(null);
@@ -159,7 +207,13 @@ export default function LabelsView() {
         />
       )}
 
-      {labels === undefined && <p className="text-sm text-faint">Loading…</p>}
+      {labels === undefined && labelsQuery.isError && (
+        <LoadError message={labelsQuery.error.message} onRetry={() => labelsQuery.refetch()} />
+      )}
+
+      {labels === undefined && !labelsQuery.isError && (
+        <p className="text-sm text-faint">Loading…</p>
+      )}
 
       {labels !== undefined && labels.length === 0 && form.kind !== "create" && (
         <EmptyState

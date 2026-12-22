@@ -7,9 +7,8 @@ import { APP_LOCALE } from "@/lib/constants/locale";
 
 /**
  * Settings → Account (#445), the target of the nav's "Account settings"
- * (`/settings#account`): who is signed in, and sign-out. Until the tasks
- * move to the server (#314) an account doesn't hold any data yet, which the
- * text says plainly.
+ * (`/settings#account`): who is signed in, and sign-out. Since #314 the
+ * account holds all tasks, labels, routines and settings.
  */
 export default function AccountSection() {
   const { pending, email, createdAt, signOut, signingOut, error } = useAccount();
@@ -25,7 +24,7 @@ export default function AccountSection() {
           Account
         </h2>
         <p className="text-xs text-subtle">
-          Accounts are new: your tasks still live in this browser until sync arrives.
+          Your tasks, labels and routines are stored in this account.
         </p>
       </div>
       {pending ? (

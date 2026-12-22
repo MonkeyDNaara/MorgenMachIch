@@ -1,6 +1,7 @@
 import {
   AppSettingsSchema,
   DEFAULT_APP_SETTINGS,
+  IsoDateTimeSchema,
   LabelSchema,
   TaskSchema,
   TaskSeriesSchema,
@@ -57,6 +58,52 @@ export function backupFileName(now: Date = new Date(), label?: string): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
   return `${BACKUP_APP_NAME}-backup-${label ? `${label}-` : ""}${date}.json`;
+}
+
+/* ── Legacy dates (#548) ── */
+
+const DATETIME_FIELDS = {
+  tasks: ["dueDate", "createdAt", "updatedAt", "completedAt"],
+  taskSeries: ["startDate", "createdAt", "updatedAt"],
+  labels: ["createdAt"],
+} as const;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A timestamp from an older file as `toISOString()`; strict values and non-dates stay as they are. */
+function normaliseDateTime(value: unknown): unknown {
+  if (typeof value !== "string" || IsoDateTimeSchema.safeParse(value).success) return value;
+  const time = Date.parse(value);
+  return Number.isNaN(time) ? value : new Date(time).toISOString();
+}
+
+/** A full ISO series end date from older data → its written day (what `parseDateOnly` read). */
+function normaliseEndDate(value: unknown): unknown {
+  if (typeof value !== "string" || DAY.test(value)) return value;
+  const day = value.slice(0, 10);
+  return DAY.test(day) && !Number.isNaN(Date.parse(value)) ? day : value;
+}
+
+function withDates(row: unknown, fields: readonly string[]): unknown {
+  if (!isRecord(row)) return row;
+  const next: Record<string, unknown> = { ...row };
+  for (const field of fields) if (field in next) next[field] = normaliseDateTime(next[field]);
+  if (isRecord(next.recurrence) && "endDate" in next.recurrence) {
+    next.recurrence = {
+      ...next.recurrence,
+      endDate: normaliseEndDate(next.recurrence.endDate),
+    };
+  }
+  return next;
+}
+
+/**
+ * The domain schemas are strict about dates (#548), but files written by older versions may
+ * hold looser forms (`+0200`, a date without time, a full ISO series end date). Those are
+ * rewritten into the strict form before validation; anything that isn't a date at all is left
+ * alone so the row check names the field.
+ */
+function normaliseLegacyDates(kind: keyof typeof DATETIME_FIELDS, rows: unknown[]): unknown[] {
+  return rows.map((row) => withDates(row, DATETIME_FIELDS[kind]));
 }
 
 export type BackupParseResult = { ok: true; backup: BackupFile } | { ok: false; errors: string[] };
@@ -122,7 +169,8 @@ function capErrors(errors: string[]): string[] {
  * never a partial one, so a half-broken backup can't be half-restored.
  *
  * Checks, in order: valid JSON -> our envelope (app name, supported
- * version) -> every row against its Zod schema, with unique ids ->
+ * version) -> older date forms normalised (#548) -> every row against its
+ * Zod schema, with unique ids ->
  * references (every labelIds entry exists in the file's labels; every
  * non-null seriesId exists in the file's series).
  */
@@ -169,14 +217,29 @@ export function parseBackup(text: string): BackupParseResult {
   // v1 backups predate settings (#226): restore them with the defaults.
   let settings: AppSettings = DEFAULT_APP_SETTINGS;
   if (version >= 2) {
-    const result = AppSettingsSchema.safeParse(data.settings);
+    const result = AppSettingsSchema.safeParse(withDates(data.settings, ["statsSince"]));
     if (result.success) settings = result.data;
     else errors.push("The backup's settings are missing or invalid.");
   }
 
-  const tasks = validateRows<Task>("Task", data.tasks, TaskSchema, errors);
-  const taskSeries = validateRows<TaskSeries>("Series", data.taskSeries, TaskSeriesSchema, errors);
-  const labels = validateRows<Label>("Label", data.labels, LabelSchema, errors);
+  const tasks = validateRows<Task>(
+    "Task",
+    normaliseLegacyDates("tasks", data.tasks),
+    TaskSchema,
+    errors,
+  );
+  const taskSeries = validateRows<TaskSeries>(
+    "Series",
+    normaliseLegacyDates("taskSeries", data.taskSeries),
+    TaskSeriesSchema,
+    errors,
+  );
+  const labels = validateRows<Label>(
+    "Label",
+    normaliseLegacyDates("labels", data.labels),
+    LabelSchema,
+    errors,
+  );
 
   // Reference checks only make sense against rows that are themselves
   // valid; rows already reported above are not double-counted.

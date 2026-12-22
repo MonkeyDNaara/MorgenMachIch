@@ -1,12 +1,10 @@
 "use client";
 
 import { useId, useState, useSyncExternalStore } from "react";
-import { useLiveQuery } from "dexie-react-hooks";
 import { CalendarDays, CheckCheck, Inbox, ListTodo, Repeat, SlidersHorizontal } from "lucide-react";
 import type { Task } from "@/lib/types";
-import { getTasks, reorderBacklogTask } from "@/lib/db/tasks";
-import { getLabels } from "@/lib/db/labels";
-import { listTaskSeries } from "@/lib/db/taskSeries";
+import { useLabels, useSeries, useTasks } from "@/hooks/useServerData";
+import { useReorderBacklogTask } from "@/features/tasks/hooks/useTaskActions";
 import { filterTasksByLabels } from "@/features/tasks/lib/filterTasksByLabels";
 import { filterTasksByStatus, type StatusFilter } from "@/features/tasks/lib/filterTasksByStatus";
 import {
@@ -31,6 +29,7 @@ import TaskQuickAdd, {
 } from "@/features/quick-add/components/TaskQuickAdd";
 import SeriesRow from "@/features/series/components/SeriesRow";
 import EmptyState from "@/components/ui/EmptyState";
+import LoadError from "@/components/ui/LoadError";
 import PageHeader from "@/components/ui/PageHeader";
 
 function excludeSeriesOccurrences(tasks: Task[]): Task[] {
@@ -75,11 +74,17 @@ function excludeSeriesOccurrences(tasks: Task[]): Task[] {
  * and label filter bar are the same components TaskList itself uses,
  * just rendered here directly since this view owns the filter state
  * instead of letting TaskList own it privately.
+ *
+ * Tasks, labels and series come from the server cache (#550); a failed
+ * first load of tasks or series shows the reason and a retry.
  */
 export default function TasksView() {
-  const tasks = useLiveQuery(() => getTasks(), []);
-  const labels = useLiveQuery(() => getLabels(), []);
-  const series = useLiveQuery(() => listTaskSeries(), []);
+  const tasksQuery = useTasks();
+  const seriesQuery = useSeries();
+  const tasks = tasksQuery.data;
+  const series = seriesQuery.data;
+  const labels = useLabels().data;
+  const reorderBacklogTask = useReorderBacklogTask();
 
   const [activeLabelIds, setActiveLabelIds] = useState<string[]>([]);
   const [status, setStatus] = useState<StatusFilter>("all");
@@ -100,6 +105,10 @@ export default function TasksView() {
   }
 
   if (tasks === undefined || series === undefined) {
+    const failed = tasks === undefined ? tasksQuery : seriesQuery;
+    if (failed.error) {
+      return <LoadError message={failed.error.message} onRetry={failed.refetch} />;
+    }
     return <p className="p-8 text-center text-faint">Loading…</p>;
   }
 

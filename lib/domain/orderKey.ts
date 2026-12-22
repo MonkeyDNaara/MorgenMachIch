@@ -4,7 +4,7 @@
  * A key is a string of base-62 digits read as a fraction after the point
  * ("V" ≈ 0.5, "0V" ≈ 0.008). Between any two keys there is always room
  * for another one, so moving an item changes exactly one row instead of
- * renumbering the whole list — in Dexie today and in Postgres later.
+ * renumbering the whole list (stored in Postgres).
  *
  * The digits are in ASCII order (0-9 < A-Z < a-z), so keys sort with a
  * plain string comparison (`a < b`, Postgres `COLLATE "C"`). Never use

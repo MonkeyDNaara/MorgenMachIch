@@ -4,8 +4,9 @@ import { keysBetween } from "@/lib/domain/orderKey";
 import { occurrenceDueIso, occurrencesBetween } from "@/lib/domain/recurrence";
 
 /**
- * Sample data for "Try it with sample data" (#84): a believable week in
- * the life of the app, built relative to `now` so it never looks stale.
+ * Sample data (#84, test-only since #554): a believable week in the life
+ * of the app, used as a realistic backup in the server tests. Built
+ * relative to `now` so it never looks stale.
  * Pure — no database, no clock, no randomness (ids come from `makeId`),
  * so the same `now` always gives the same data and every rule below is
  * unit-tested. All dates are built from local date parts.

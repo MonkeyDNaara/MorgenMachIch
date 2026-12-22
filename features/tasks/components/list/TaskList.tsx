@@ -1,10 +1,8 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { useLiveQuery } from "dexie-react-hooks";
 import type { Task } from "@/lib/types";
-import { getTasks } from "@/lib/db/tasks";
-import { getLabels } from "@/lib/db/labels";
+import { useLabels, useTasks } from "@/hooks/useServerData";
 import { filterTasksByLabels } from "@/features/tasks/lib/filterTasksByLabels";
 import { filterTasksByStatus, type StatusFilter } from "@/features/tasks/lib/filterTasksByStatus";
 import {
@@ -16,6 +14,7 @@ import TaskCardList from "@/features/tasks/components/card/TaskCardList";
 import FilterPopover from "@/features/tasks/components/list/FilterPopover";
 import TaskListToolbar from "@/features/tasks/components/list/TaskListToolbar";
 import EmptyState, { type EmptyCopy } from "@/components/ui/EmptyState";
+import LoadError from "@/components/ui/LoadError";
 import { ListTodo, SlidersHorizontal } from "lucide-react";
 
 const NO_TASKS_YET: EmptyCopy = {
@@ -61,12 +60,12 @@ type TaskListProps = {
  * View epic (#123: sorting + status filter) extends this rather than
  * replacing it.
  *
- * useLiveQuery subscribes directly to the Dexie query, so this re-renders
- * automatically on every create/edit/delete/toggle, anywhere in the app,
- * with no manual refetch wiring.
+ * The lists come from the server cache (#550, was a Dexie live query): every
+ * change anywhere in the app updates the cache at once and refetches after,
+ * so this re-renders with no manual wiring. A failed first load shows the
+ * reason and a retry instead of an empty list.
  *
- * Labels are fetched once here (not per-card) and passed down, so N
- * cards don't each open their own identical live query (added for #118).
+ * Labels are read once here (not per-card) and passed down (#118).
  *
  * All filter/sort state (labels, status, sort) is plain component
  * state — resets on reload/navigation, no persistence, matching the
@@ -84,8 +83,9 @@ export default function TaskList({
   header,
   draggableToDays = false,
 }: TaskListProps = {}) {
-  const tasks = useLiveQuery(() => getTasks(), []);
-  const labels = useLiveQuery(() => getLabels(), []);
+  const tasksQuery = useTasks();
+  const tasks = tasksQuery.data;
+  const labels = useLabels().data;
   const [activeLabelIds, setActiveLabelIds] = useState<string[]>([]);
   const [status, setStatus] = useState<StatusFilter>("all");
   const [priority, setPriority] = useState<PriorityFilter>("all");
@@ -98,6 +98,9 @@ export default function TaskList({
   }
 
   if (tasks === undefined) {
+    if (tasksQuery.error) {
+      return <LoadError message={tasksQuery.error.message} onRetry={tasksQuery.refetch} />;
+    }
     return <p className="p-8 text-center text-faint">Loading…</p>;
   }
 

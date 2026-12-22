@@ -167,6 +167,66 @@ describe("parseBackup — rows and references", () => {
   });
 });
 
+describe("parseBackup — legacy dates (#548)", () => {
+  it("normalises datetimes that are valid dates but not strict ISO", () => {
+    const old = {
+      tasks: [
+        task({ dueDate: "2026-09-30T12:00:00+0200" as string, completedAt: "Wed Sep 30 2026" }),
+      ],
+      taskSeries: [{ ...series, startDate: "2026-09-30" }],
+      labels: [{ ...label, createdAt: "2026-09-30T10:00:00.000+0000" }],
+      settings: { id: "app", statsSince: "2026-09-01T00:00:00.000+0200" },
+    };
+    const result = parseBackup(file(old, { version: 2 }));
+    if (!result.ok) throw new Error(result.errors.join("\n"));
+    const [t] = result.backup.data.tasks;
+    expect(t.dueDate).toBe("2026-09-30T10:00:00.000Z");
+    expect(t.completedAt).toBe(new Date("Wed Sep 30 2026").toISOString());
+    expect(result.backup.data.taskSeries[0].startDate).toBe(new Date("2026-09-30").toISOString());
+    expect(result.backup.data.labels[0].createdAt).toBe(NOW);
+    expect(result.backup.data.settings.statsSince).toBe("2026-08-31T22:00:00.000Z");
+  });
+
+  it("normalises a timestamp without seconds", () => {
+    const old = { ...good, tasks: [task({ dueDate: "2026-09-30T10:00Z" })] };
+    const result = parseBackup(file({ ...old, settings }));
+    if (!result.ok) throw new Error(result.errors.join("\n"));
+    expect(result.backup.data.tasks[0].dueDate).toBe(NOW);
+  });
+
+  it("turns a full ISO series end date into its day", () => {
+    const old = {
+      ...good,
+      taskSeries: [
+        { ...series, recurrence: { ...series.recurrence, endDate: "2026-12-31T00:00:00.000Z" } },
+      ],
+    };
+    const result = parseBackup(file(old, { version: 1 }));
+    if (!result.ok) throw new Error(result.errors.join("\n"));
+    expect(result.backup.data.taskSeries[0].recurrence.endDate).toBe("2026-12-31");
+  });
+
+  it("still rejects dates that are no date at all, naming the field", () => {
+    const broken = {
+      ...good,
+      tasks: [task({ dueDate: "morgen" })],
+      taskSeries: [{ ...series, startDate: "soon" }],
+      labels: [label],
+    };
+    const errors = errorsOf(file({ ...broken, settings }));
+    expect(errors).toContain('Task #1 ("Do it") is invalid — dueDate: Invalid ISO datetime');
+    expect(errors).toContain(
+      'Series #1 ("Water plants") is invalid — startDate: Invalid ISO datetime',
+    );
+  });
+
+  it("does not change a strict file", () => {
+    const result = parseBackup(file({ ...good, settings }));
+    if (!result.ok) throw new Error(result.errors.join("\n"));
+    expect(result.backup.data.tasks[0].dueDate).toBe(NOW);
+  });
+});
+
 describe("backupFileName", () => {
   it("uses the local date and an optional label", () => {
     expect(backupFileName(localDate(2026, 9, 5))).toBe("morgenmachich-backup-2026-09-05.json");

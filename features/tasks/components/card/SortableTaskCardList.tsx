@@ -19,7 +19,6 @@ import type { Label, Task } from "@/lib/types";
 import TaskCard from "@/features/tasks/components/card/TaskCard";
 import DragHandle from "@/features/dnd/components/DragHandle";
 import MoveMenu from "@/features/dnd/components/MoveMenu";
-import { useToast } from "@/components/ui/ToastProvider";
 import { useAppSensors } from "@/features/dnd/hooks/useAppSensors";
 import { createListAnnouncements } from "@/features/dnd/lib/announcements";
 import { REDUCED_MOTION, useMediaQuery } from "@/hooks/useMediaQuery";
@@ -60,8 +59,9 @@ const CLICK_AFTER_DROP_MS = 200;
  * no slide and no drop animation.
  *
  * After a move the new order is kept in `pending` and shown right away,
- * until the live query delivers the same order (no jump back while the
- * write is in flight). A failed save drops it and says so in a toast.
+ * until the task list delivers the same order (no jump back while the
+ * write is in flight). A failed save drops it; `onReorder` (#550:
+ * `useReorderBacklogTask`) puts the old order back and shows the toast.
  */
 export default function SortableTaskCardList({
   tasks,
@@ -71,7 +71,6 @@ export default function SortableTaskCardList({
   onReorder,
 }: SortableTaskCardListProps) {
   const dndId = useId();
-  const { notify } = useToast();
   const sensors = useAppSensors({ coordinateGetter: sortableKeyboardCoordinates });
   const reducedMotion = useMediaQuery(REDUCED_MOTION);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -94,11 +93,7 @@ export default function SortableTaskCardList({
     if (sameOrder(newIds, ids)) return;
     const { prevId, nextId } = neighboursOf(newIds, id);
     setPending(newIds);
-    onReorder(id, prevId, nextId).catch((error: unknown) => {
-      console.error("Saving the new order failed", error);
-      setPending(null);
-      notify("Couldn't save the new order.");
-    });
+    onReorder(id, prevId, nextId).catch(() => setPending(null));
   }
 
   function handleDragStart({ active }: DragStartEvent) {

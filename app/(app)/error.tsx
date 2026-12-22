@@ -3,14 +3,11 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import StatusPage from "@/components/ui/StatusPage";
-import { isStorageError } from "@/lib/utils/isStorageError";
 
 /**
  * Route-level error boundary (#177): catches errors thrown while
  * rendering any app page, keeps the nav rail from the app layout, and
- * offers a retry. Browser-storage failures (blocked IndexedDB, e.g. in a
- * private window) get their own hint, since that's the one runtime
- * failure this local-first app can realistically hit.
+ * offers a retry.
  */
 export default function ErrorPage({
   error,
@@ -23,17 +20,11 @@ export default function ErrorPage({
     console.error(error);
   }, [error]);
 
-  const storage = isStorageError(error);
-
   return (
     <StatusPage
       code="Oops"
-      title={storage ? "Can't reach your browser storage" : "Something went wrong"}
-      description={
-        storage
-          ? "MorgenMachIch keeps your tasks in this browser (IndexedDB), and it looks blocked or unavailable — private windows and strict privacy settings can do that. Try a normal window, then try again."
-          : "The page hit an unexpected error. Try again — if it keeps happening, reload the page or export a backup from Settings."
-      }
+      title="Something went wrong"
+      description="The page hit an unexpected error. Try again — if it keeps happening, reload the page or export a backup from Settings."
     >
       <div className="flex gap-2">
         <button type="button" onClick={reset} className="btn btn-primary btn-sm cursor-pointer">

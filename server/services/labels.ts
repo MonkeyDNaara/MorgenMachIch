@@ -12,7 +12,7 @@ import { isUuid, lockUserScope } from "@/server/services/shared";
 
 export type LabelPatch = Partial<Omit<Label, "id" | "createdAt">>;
 
-/** Label services (#405) — the server twin of `lib/db/labels.ts`. */
+/** Label services (#405). */
 export function labelServices(ctx: ServiceContext) {
   const { db, userId, source } = ctx;
   const live = and(eq(labels.userId, userId), isNull(labels.deletedAt));
@@ -99,7 +99,7 @@ export function labelServices(ctx: ServiceContext) {
 
   /**
    * Labels for these names (#283), creating the missing ones with the next unused palette
-   * colors — same rules as `lib/db`. Returns the labels in the order of `names` and which
+   * colors. Returns the labels in the order of `names` and which
    * of them are new.
    */
   async function ensureLabels(names: string[]): Promise<{ labels: Label[]; created: Label[] }> {

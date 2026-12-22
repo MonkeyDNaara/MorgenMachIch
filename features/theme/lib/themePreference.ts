@@ -23,8 +23,8 @@ function isPreference(value: unknown): value is ThemePreference {
 
 /**
  * The theme choice (#266), kept in localStorage: it must be readable
- * before the first paint (see THEME_INIT_SCRIPT), so it can't live in
- * IndexedDB, and it is a per-device preference, so it is not part of
+ * before the first paint (see THEME_INIT_SCRIPT), so it can't come from
+ * the server, and it is a per-device preference, so it is not part of
  * backups. Defaults to "system". Shaped for useSyncExternalStore like
  * backlogVisible.ts; every storage access is wrapped in try/catch.
  */

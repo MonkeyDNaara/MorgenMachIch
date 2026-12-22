@@ -2,9 +2,8 @@
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
-import { useLiveQuery } from "dexie-react-hooks";
 import type { Label } from "@/lib/types";
-import { getLabels } from "@/lib/db/labels";
+import { useLabels } from "@/hooks/useServerData";
 import { parseQuickAdd } from "@/features/quick-add/lib/parseQuickAdd";
 import { tintChipStyle } from "@/lib/styles/colorChip";
 import QuickAddHighlight from "@/features/quick-add/components/QuickAddHighlight";
@@ -81,7 +80,7 @@ export default function CommandPalette({ showLearn = false }: CommandPaletteProp
 
 function PaletteBody({ onClose, showLearn }: { onClose: () => void; showLearn: boolean }) {
   const [query, setQuery] = useState("");
-  const labels = useLiveQuery(() => getLabels(), []) ?? NO_LABELS;
+  const labels = useLabels().data ?? NO_LABELS;
   // Quick-add parse of the query (#204): feeds the Add row and the token
   // colors, and once it finds tokens, search uses the title without them
   // so "Call mom fri 3pm" still lists an existing "Call mom".
