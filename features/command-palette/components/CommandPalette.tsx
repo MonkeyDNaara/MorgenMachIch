@@ -44,7 +44,7 @@ function matchItem(item: PaletteItem, query: string): FuzzyMatch | null {
  * command (#197) go through the app-wide ToastProvider (#239).
  */
 type CommandPaletteProps = {
-  /** Owner only (#469): list the "Learn" command. Decided on the server. */
+  /** Owner only (#469, #568): list the Learn and Training commands. Decided on the server. */
   showLearn?: boolean;
 };
 

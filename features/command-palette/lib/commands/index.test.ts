@@ -22,6 +22,7 @@ describe("command registry (#196)", () => {
       "go-labels",
       "go-stats",
       "go-learn",
+      "go-training",
       "go-settings",
       "go-about",
       "new-task",
@@ -57,6 +58,7 @@ describe("command registry (#196)", () => {
       "/labels",
       "/stats",
       "/learn",
+      "/training",
       "/settings",
       "/?landing",
     ]);
@@ -68,8 +70,12 @@ describe("command registry (#196)", () => {
     ]);
   });
 
-  it("marks Learn as owner only and finds it by keyword (#469)", () => {
-    expect(COMMANDS.filter((c) => c.ownerOnly).map((c) => c.id)).toEqual(["go-learn"]);
+  it("marks Learn and Training as owner only and finds them by keyword (#469, #568)", () => {
+    expect(COMMANDS.filter((c) => c.ownerOnly).map((c) => c.id)).toEqual([
+      "go-learn",
+      "go-training",
+    ]);
     expect(ids("quiz")).toContain("go-learn");
+    expect(ids("workout")).toContain("go-training");
   });
 });
