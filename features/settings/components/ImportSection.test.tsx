@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { QueryClient } from "@tanstack/react-query";
+import { onlineManager, type QueryClient } from "@tanstack/react-query";
 import ImportSection from "@/features/settings/components/ImportSection";
 import { downloadTextFile } from "@/features/settings/lib/downloadFile";
 import { queryKeys } from "@/lib/api/queries";
@@ -33,6 +33,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  onlineManager.setOnline(true);
   vi.unstubAllGlobals();
 });
 
@@ -206,5 +207,56 @@ describe("ImportSection after a timeout (#564)", () => {
     expect(await screen.findByText(/Check whether your change was saved/)).toBeTruthy();
     expect(screen.queryByText(/was not changed/)).toBeNull();
     expect(invalidate).toHaveBeenCalledWith({ queryKey: [] });
+  });
+});
+
+describe("ImportSection result and preview (#564)", () => {
+  it("counts the tasks of the file apart from the upcoming ones the server adds", async () => {
+    const input = setup();
+    const real = api.fetch;
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      const response = await real(path, init);
+      if (init?.method !== "PUT") return response;
+      const { data } = await response.json();
+      return new Response(JSON.stringify({ data: { ...data, tasks: data.tasks + 3 } }));
+    });
+    await choose(input, backupText(["New A", "New B"]));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Replace everything with this file" }),
+    );
+    expect(
+      await screen.findByText(
+        /Import complete — 2 tasks · 0 recurring series · 0 labels restored, 3 upcoming tasks added\./,
+      ),
+    ).toBeTruthy();
+  });
+
+  it("leaves out the added part when there is none", async () => {
+    const input = setup();
+    await choose(input, backupText(["New"]));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Replace everything with this file" }),
+    );
+    expect(await screen.findByText(/0 labels restored\./)).toBeTruthy();
+    expect(screen.queryByText(/upcoming/)).toBeNull();
+  });
+
+  it("says so when the account's counts can't be loaded", async () => {
+    api.failNext("GET", { status: 401, code: "unauthorized", message: "Sign in." }, "/data");
+    const input = setup();
+    await choose(input, backupText(["New"]));
+    expect(await screen.findByText(/couldn't be loaded/)).toBeTruthy();
+  });
+
+  it("doesn't wait forever offline: says so in the preview and refuses the import", async () => {
+    onlineManager.setOnline(false);
+    const input = setup();
+    await choose(input, backupText(["New"]));
+    expect(await screen.findByText(/not available offline/)).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Replace everything with this file" }),
+    );
+    expect((await screen.findByRole("alert")).textContent).toContain("You're offline.");
+    expect(api.writes()).toEqual([]);
   });
 });

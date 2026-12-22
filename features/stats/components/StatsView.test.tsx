@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import StatsView from "@/features/stats/components/StatsView";
 import StreakBadge from "@/features/stats/components/StreakBadge";
@@ -84,5 +84,30 @@ describe("StreakBadge on the API (#553)", () => {
   it("follows the server's stats start date", async () => {
     setup(<StreakBadge />, localDate(2026, 12, 22).toISOString());
     expect(await screen.findByText("Start a streak")).toBeTruthy();
+  });
+});
+
+describe("Count all history (#564)", () => {
+  const since = "2026-12-01T00:00:00.000Z";
+
+  it("sends one request for a double click", async () => {
+    setup(<StatsView />, since);
+    const gate = api.hold();
+    const button = await screen.findByRole("button", { name: "Count all history" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    gate.release();
+    expect(await screen.findByText("Built from the tasks you've completed.")).toBeTruthy();
+    expect(api.writes()).toEqual(["PATCH /api/v1/settings"]);
+  });
+
+  it("says so when it fails and can be clicked again", async () => {
+    setup(<StatsView />, since);
+    api.failNext("PATCH");
+    await userEvent.click(await screen.findByRole("button", { name: "Count all history" }));
+    expect(await screen.findByText("Couldn't save — try again.")).toBeTruthy();
+    expect(api.settings.statsSince).toBe(since);
+    await userEvent.click(screen.getByRole("button", { name: "Count all history" }));
+    expect(await screen.findByText("Built from the tasks you've completed.")).toBeTruthy();
   });
 });

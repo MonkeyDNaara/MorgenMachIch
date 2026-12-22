@@ -29,8 +29,8 @@ export default function InstallPanel({
           App
         </h2>
         <p className="text-xs text-subtle">
-          Optional: installed, MorgenMachIch gets its own window and icon and opens without a
-          connection. It works the same in a browser tab.
+          Optional: installed, MorgenMachIch gets its own window and icon. It opens even without a
+          connection; your data shows once you&apos;re online. It works the same in a browser tab.
         </p>
       </div>
 

@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { patchSettings } from "@/lib/api/data";
-import { queryKeys } from "@/lib/api/queries";
+import { firstLoadError, queryKeys } from "@/lib/api/queries";
 import { useLabels, useSettings, useTasks } from "@/hooks/useServerData";
 import { useToast } from "@/components/ui/ToastProvider";
 import LoadError from "@/components/ui/LoadError";
@@ -55,21 +55,26 @@ export default function StatsView() {
   const byDay = useMemo(() => completionsByDay(counted), [counted]);
   // Shared by the bar chart and (#218) the label breakdown.
   const [period, setPeriod] = useState<StatsPeriod>("7d");
+  const [saving, setSaving] = useState(false);
 
   if (tasks === undefined || settings === undefined) {
-    const failed = tasksQuery.isError ? tasksQuery : settingsQuery.isError ? settingsQuery : null;
+    const failed = firstLoadError(tasksQuery, settingsQuery);
     return failed ? (
-      <LoadError message={failed.error.message} onRetry={() => failed.refetch()} />
+      <LoadError message={failed.message} onRetry={failed.retry} />
     ) : (
       <p className="p-8 text-center text-faint">Loading…</p>
     );
   }
 
   async function countAllHistory() {
+    if (saving) return;
+    setSaving(true);
     try {
       queryClient.setQueryData(queryKeys.settings, await patchSettings({ statsSince: null }));
     } catch {
       notify("Couldn't save — try again.");
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -106,7 +111,8 @@ export default function StatsView() {
                 <button
                   type="button"
                   onClick={() => void countAllHistory()}
-                  className="cursor-pointer text-accent hover:underline"
+                  disabled={saving}
+                  className="cursor-pointer text-accent hover:underline disabled:cursor-default disabled:opacity-60"
                 >
                   Count all history
                 </button>

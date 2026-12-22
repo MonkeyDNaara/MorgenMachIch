@@ -3,7 +3,7 @@ const CHANGE_EVENT = "morgenmachich:lastExportedAt-changed";
 
 /**
  * When the user last exported a backup, kept in localStorage — a
- * per-browser convenience only (it drives the Settings nudge), never data
+ * per-browser convenience only (Settings shows it), never data
  * the app depends on. Every access is wrapped in try/catch because
  * storage can be blocked or throw (private windows, cleared site data).
  *
@@ -22,7 +22,7 @@ export function writeLastExportedAt(iso: string): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, iso);
   } catch {
-    // Storage unavailable — the nudge just keeps showing; nothing breaks.
+    // Storage unavailable — Settings keeps saying "never"; nothing breaks.
   }
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }

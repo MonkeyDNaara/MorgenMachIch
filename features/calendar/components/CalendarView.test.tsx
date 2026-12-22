@@ -36,4 +36,34 @@ describe("CalendarView on the API (#551)", () => {
     await waitFor(() => expect(screen.queryByText("Sign in first.")).toBeNull());
     expect(api.calls.filter((c) => c.path === "/api/v1/series")).toHaveLength(2);
   });
+
+  it("shows a series error while the tasks are still loading (#564)", async () => {
+    const api = createFakeApi();
+    api.failNext("GET", { status: 401, code: "unauthorized", message: "Sign in." }, "/series");
+    vi.stubGlobal("fetch", (path: string, init?: RequestInit) =>
+      path === "/api/v1/tasks" ? new Promise(() => {}) : api.fetch(path, init),
+    );
+    const { client, Wrapper } = apiWrapper(api);
+    client.removeQueries({ queryKey: queryKeys.series });
+    client.removeQueries({ queryKey: queryKeys.tasks });
+    render(<CalendarView />, { wrapper: Wrapper });
+    expect(await screen.findByText("Sign in.")).toBeTruthy();
+  });
+
+  it("loads both lists again on one Try again when both failed (#564)", async () => {
+    const api = createFakeApi();
+    const signIn = { status: 401, code: "unauthorized", message: "Sign in." };
+    api.failNext("GET", signIn, "/series");
+    api.failNext("GET", signIn, "/tasks");
+    vi.stubGlobal("fetch", api.fetch);
+    const { client, Wrapper } = apiWrapper(api);
+    client.removeQueries({ queryKey: queryKeys.series });
+    client.removeQueries({ queryKey: queryKeys.tasks });
+    render(<CalendarView />, { wrapper: Wrapper });
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(client.getQueryData(queryKeys.series)).toEqual([]));
+    expect(client.getQueryData(queryKeys.tasks)).toEqual([]);
+    expect(screen.queryByText("Sign in.")).toBeNull();
+  });
 });

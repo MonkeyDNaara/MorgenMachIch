@@ -4,6 +4,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import StatsResetPanel from "@/features/settings/components/StatsResetPanel";
 import { startOfLocalDay } from "@/features/stats/lib/stats";
+import { queryKeys } from "@/lib/api/queries";
 import { DEFAULT_APP_SETTINGS } from "@/lib/types";
 import { localDate } from "@/lib/test/factories";
 import { apiWrapper, createFakeApi, type FakeApi } from "@/lib/test/fakeApi";
@@ -56,5 +57,28 @@ describe("StatsResetPanel on the API (#553)", () => {
     api.failNext("PATCH");
     await userEvent.click(screen.getByRole("button", { name: "Count all history again" }));
     expect(await screen.findByText("Couldn't save — try again.")).toBeTruthy();
+  });
+});
+
+describe("StatsResetPanel when the settings can't be loaded (#564)", () => {
+  it("says why instead of disappearing, and loads them on Try again", async () => {
+    api = createFakeApi();
+    api.failNext("GET", { status: 401, code: "unauthorized", message: "Sign in." }, "/settings");
+    vi.stubGlobal("fetch", api.fetch);
+    const { client, Wrapper } = apiWrapper(api);
+    client.removeQueries({ queryKey: queryKeys.settings });
+    render(<StatsResetPanel />, { wrapper: Wrapper });
+    expect(await screen.findByText("Sign in.")).toBeTruthy();
+    let answer!: () => void;
+    const gate = new Promise<void>((resolve) => (answer = resolve));
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      await gate;
+      return api.fetch(path, init);
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(screen.getByRole("heading", { name: "Stats" })).toBeTruthy();
+    expect(screen.getByText("Loading…")).toBeTruthy();
+    answer();
+    expect(await screen.findByRole("button", { name: /Reset stats…/ })).toBeTruthy();
   });
 });

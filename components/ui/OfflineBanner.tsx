@@ -4,8 +4,8 @@ import { WifiOff } from "lucide-react";
 import { useOnline } from "@/hooks/useOnline";
 
 /**
- * Says that the app is offline (#549, decision 4 of #314): the last loaded data stays on
- * screen, changes are refused until the connection is back. Placed like the toast, but at
+ * Says that the app is offline (#549, decision 4 of #314): loaded data stays on screen, an app
+ * opened offline has none yet (#564), and changes are refused until the connection is back. Placed like the toast, but at
  * the top, so both can show at once.
  */
 export default function OfflineBanner() {
@@ -19,7 +19,9 @@ export default function OfflineBanner() {
       {!online && (
         <p className="flex items-center gap-2 rounded-full border border-line-strong bg-base-300 px-4 py-2 text-sm shadow-overlay">
           <WifiOff aria-hidden size={16} strokeWidth={1.8} />
-          <span>You&apos;re offline — showing the last loaded data. Changes are paused.</span>
+          <span>
+            You&apos;re offline — your data loads and saves again once you&apos;re back online.
+          </span>
         </p>
       )}
     </div>

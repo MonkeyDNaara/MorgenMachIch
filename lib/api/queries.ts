@@ -99,6 +99,25 @@ export function refetchAfterTimeout(
   for (const queryKey of queryKeys) invalidateWhenSettled(client, queryKey);
 }
 
+type FirstLoad = {
+  isLoadingError: boolean;
+  error: Error | null;
+  refetch: () => unknown;
+};
+
+/**
+ * The error of a screen that needs several lists (#564): one failed first load is enough, also
+ * while another list still loads. `retry` loads every failed list again, not just the first.
+ */
+export function firstLoadError(
+  ...queries: FirstLoad[]
+): { message: string; retry: () => void } | null {
+  const failed = queries.filter((query) => query.isLoadingError);
+  const error = failed[0]?.error;
+  if (!error) return null;
+  return { message: error.message, retry: () => failed.forEach((query) => void query.refetch()) };
+}
+
 /** How often a failed read is tried again: twice for no answer / 5xx, never for a 4xx or a timeout. */
 export function shouldRetry(failureCount: number, error: unknown): boolean {
   if (error instanceof ApiRequestError && !error.retryable) return false;

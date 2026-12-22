@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { Upload } from "lucide-react";
 import { downloadBackup, getDataCounts, importBackup, type DataCounts } from "@/lib/api/data";
+import { offlineError } from "@/lib/api/client";
 import { queryKeys, refetchAfterTimeout } from "@/lib/api/queries";
 import { backupFileName, parseBackup, type BackupFile } from "@/lib/domain/backup";
 import { useDataCounts } from "@/hooks/useServerData";
@@ -21,7 +22,8 @@ type Stage =
   | { kind: "rejected"; fileName: string; errors: string[] }
   // `raw` is the file's JSON as written: the server parses it itself (#553).
   | { kind: "preview"; fileName: string; backup: BackupFile; raw: unknown }
-  | { kind: "done"; counts: DataCounts; savedSafetyBackup: boolean };
+  // `added`: upcoming occurrences the server created for the imported series.
+  | { kind: "done"; restored: DataCounts; added: number; savedSafetyBackup: boolean };
 
 function describe(counts: DataCounts): string {
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -46,7 +48,7 @@ function isEmpty(counts: DataCounts): boolean {
  */
 export default function ImportSection() {
   const queryClient = useQueryClient();
-  const { data: currentCounts } = useDataCounts();
+  const { data: currentCounts, isError: countsFailed, isPaused } = useDataCounts();
 
   const [stage, setStage] = useState<Stage>({ kind: "idle" });
   // Bumped to remount the file input, so choosing the same file again
@@ -100,6 +102,8 @@ export default function ImportSection() {
     setImporting(true);
     setError(null);
     try {
+      // Offline, the count below would wait and the import would start by itself later.
+      if (!onlineManager.isOnline()) throw offlineError();
       // Safety net first: if this download can't be produced, nothing has
       // been replaced yet. An empty account has nothing worth saving. The
       // counts are read fresh here (the cached ones may be older than the
@@ -118,7 +122,13 @@ export default function ImportSection() {
       }
 
       const counts = await importBackup(stage.raw);
-      setStage({ kind: "done", savedSafetyBackup: hasData, counts });
+      const inFile = stage.backup.data.tasks.length;
+      setStage({
+        kind: "done",
+        savedSafetyBackup: hasData,
+        restored: { ...counts, tasks: Math.min(counts.tasks, inFile) },
+        added: Math.max(0, counts.tasks - inFile),
+      });
       void queryClient.resetQueries();
     } catch (err) {
       // Everything on screen may be out of date now; an empty key matches every query.
@@ -146,7 +156,10 @@ export default function ImportSection() {
       {stage.kind === "done" ? (
         <div className="flex flex-col gap-3">
           <p className="rounded-lg border border-accent/30 bg-accent/5 p-3 text-xs text-base-content/70">
-            Import complete — {describe(stage.counts)} restored.
+            Import complete — {describe(stage.restored)} restored
+            {stage.added > 0 &&
+              `, ${stage.added} upcoming ${stage.added === 1 ? "task" : "tasks"} added`}
+            .
             {stage.savedSafetyBackup &&
               " Your previous data was downloaded first as a safety backup."}
           </p>
@@ -209,7 +222,13 @@ export default function ImportSection() {
                 </p>
                 <p>
                   <span className="text-subtle">In your account now: </span>
-                  {currentCounts === undefined ? "…" : describe(currentCounts)}
+                  {currentCounts !== undefined
+                    ? describe(currentCounts)
+                    : countsFailed
+                      ? "couldn't be loaded"
+                      : isPaused
+                        ? "not available offline"
+                        : "…"}
                 </p>
               </div>
 

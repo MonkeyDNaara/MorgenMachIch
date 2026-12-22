@@ -21,7 +21,8 @@ function warm(worker: ServiceWorker | null | undefined, assets: string[] = []) {
  * isn't controlled yet, so it tells the new worker which files it already
  * loaded; after that, every client-side navigation reports the new page,
  * because those only fetch RSC payloads and the page itself would never
- * reach the cache. With that, every page opened once works offline.
+ * reach the cache. With that, every page opened once opens offline too,
+ * without its data (that comes from the server).
  * It also hands the registration to the PWA store, which notices a waiting
  * new version (#82). Renders nothing.
  */

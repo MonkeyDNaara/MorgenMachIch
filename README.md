@@ -81,12 +81,13 @@ npm run test:coverage  # coverage summary
 ## Offline & installing
 
 The app is a PWA: it can be installed (Chrome/Edge install icon, iPhone
-"Share → Add to Home Screen") and opens without a connection. A hand-written
+"Share → Add to Home Screen") and opens even without a connection. A hand-written
 service worker (`features/pwa/sw/`, built into `public/sw.js` by `npm run sw`, which runs
 before every build) caches the app shell: build files cache-first, pages
 network-first with a 3 s timeout, and an offline page for pages not cached yet.
-Your tasks live in your account on the server: offline the app shows the last loaded state
-and refuses changes with a banner instead of queueing them.
+Your tasks live in your account on the server: an open app keeps showing what it has loaded
+when the connection drops, a freshly opened one shows them once you're online. Offline,
+changes are refused with a banner instead of queued.
 
 The worker is only registered in production builds. To try it locally:
 
@@ -106,7 +107,7 @@ light and dark) and the link-preview image (`app/opengraph-image.jpg`, from
 never drift from the real app. Regenerate them after any visible design change.
 
 > Since #554 the app has no anonymous sample data anymore, so the script's `?sample=1` step no
-> longer works; it needs a signed-in test account with seeded data first (follow-up).
+> longer works. #578 gives it a new data source, after the new menu (#568).
 
 ```bash
 npx playwright install chromium   # once per machine

@@ -5,7 +5,6 @@ import { Download } from "lucide-react";
 import { downloadBackup } from "@/lib/api/data";
 import { backupFileName } from "@/lib/domain/backup";
 import { useDataCounts } from "@/hooks/useServerData";
-import { getBackupNudge } from "@/features/settings/lib/backupNudge";
 import { downloadTextFile } from "@/features/settings/lib/downloadFile";
 import { describeAccountWriteError } from "@/features/settings/lib/accountWriteError";
 import {
@@ -56,8 +55,6 @@ export default function DataSection() {
     }
   }
 
-  const nudge = lastExportedAt === undefined ? null : getBackupNudge(lastExportedAt);
-
   return (
     <section className="flex flex-col gap-4 surface-panel p-4">
       <div className="flex flex-col gap-1">
@@ -76,14 +73,6 @@ export default function DataSection() {
           : `${counts.tasks} ${counts.tasks === 1 ? "task" : "tasks"} · ${counts.taskSeries} recurring series · ${counts.labels} ${counts.labels === 1 ? "label" : "labels"}`}
       </p>
 
-      {nudge !== null && (
-        <p className="rounded-lg border border-accent/30 bg-accent/5 p-3 text-xs text-base-content/70">
-          {nudge.kind === "never"
-            ? "You haven't exported a backup yet — a copy of your own keeps your data safe."
-            : `Your last backup is ${nudge.daysAgo} days old — consider exporting a fresh one.`}
-        </p>
-      )}
-
       <div className="flex flex-wrap items-center gap-3">
         <button
           type="button"
@@ -98,8 +87,8 @@ export default function DataSection() {
           {lastExportedAt === undefined
             ? ""
             : lastExportedAt === null
-              ? "Last exported: never"
-              : `Last exported: ${formatTimestamp(lastExportedAt)}`}
+              ? "Last exported: never (in this browser)"
+              : `Last exported: ${formatTimestamp(lastExportedAt)} (in this browser)`}
         </span>
       </div>
 
