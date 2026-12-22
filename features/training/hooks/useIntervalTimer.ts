@@ -4,13 +4,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createBeeper, type Beeper } from "@/features/training/lib/beeper";
 import {
   buildPhases,
+  cancelLeadIn,
   createTimer,
   eventsBetween,
   pause,
   restart,
-  resume,
+  settle,
   skip,
-  start,
+  startLeadIn,
   stateAt,
   type Phase,
   type Timer,
@@ -20,6 +21,8 @@ import { createWakeLock, type WakeLock } from "@/features/training/lib/wakeLock"
 
 /** How often the clock is redrawn; the time itself always comes from timestamps (#511). */
 const TICK_MS = 250;
+
+const phaseName = (phase: Phase) => (phase.kind === "work" ? "Work" : "Rest");
 
 type Options = {
   settings: TimerSettings;
@@ -35,7 +38,8 @@ type Options = {
 /**
  * The interval timer in the session view (#512): ticks the engine from #511, beeps 3-2-1 and
  * on every phase change (when sound is on), keeps the screen awake while running and tells
- * screen readers about phase changes. Settings changes rebuild the phases only while idle.
+ * screen readers about phase changes. Start and resume count down 5 seconds first (#569).
+ * Settings changes rebuild the phases only before the start and cancel a countdown to it.
  */
 export function useIntervalTimer({
   settings,
@@ -69,19 +73,29 @@ export function useIntervalTimer({
   });
 
   const state = stateAt(timer, clock);
-  const running = state.status === "running";
+  const ticking = state.status === "running" || state.status === "leadIn";
 
   useEffect(() => {
-    if (!running) return;
+    if (!ticking) return;
     const tick = () => {
       const { timer: current, soundOn: sound, onPhase: follow, now: read } = live.current;
       const at = read();
       for (const event of eventsBetween(current, lastTick.current, at)) {
         if (event.type === "countdown") {
           if (sound) beeper.beep("count");
+        } else if (event.type === "leadIn") {
+          if (sound) beeper.beep("count");
+          setAnnouncement(`${event.secondsLeft}`);
+        } else if (event.type === "started") {
+          setAnnouncement(event.phase ? phaseName(event.phase) : "Stopwatch running");
+          // A resume goes on in the same phase: no phase signal, the session stays put.
+          if (event.first && event.phase) {
+            if (sound) beeper.beep("phase");
+            follow?.(event.phase);
+          }
         } else if (event.type === "phase") {
           if (sound) beeper.beep("phase");
-          setAnnouncement(event.phase.kind === "work" ? "Work" : "Rest");
+          setAnnouncement(phaseName(event.phase));
           follow?.(event.phase);
         } else {
           if (sound) beeper.beep("done");
@@ -89,6 +103,7 @@ export function useIntervalTimer({
         }
       }
       lastTick.current = at;
+      setTimer((t) => settle(t, at));
       setClock(at);
     };
     const interval = setInterval(tick, TICK_MS);
@@ -104,12 +119,12 @@ export function useIntervalTimer({
       clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [running, beeper, wakeLock]);
+  }, [ticking, beeper, wakeLock]);
 
   useEffect(() => {
-    if (running) void wakeLock.enable();
+    if (ticking) void wakeLock.enable();
     else void wakeLock.disable();
-  }, [running, wakeLock]);
+  }, [ticking, wakeLock]);
   useEffect(() => () => void wakeLock.disable(), [wakeLock]);
 
   function apply(change: (timer: Timer, at: number) => Timer) {
@@ -121,10 +136,10 @@ export function useIntervalTimer({
     return { next, at };
   }
 
-  /** A phase reached by a tap (start, skip) is announced like one reached by time. */
+  /** A phase reached by a tap (skip) is announced like one reached by time. */
   function announce(phase: Phase) {
     if (soundOn) beeper.beep("phase");
-    setAnnouncement(phase.kind === "work" ? "Work" : "Rest");
+    setAnnouncement(phaseName(phase));
     onPhase?.(phase);
   }
 
@@ -134,13 +149,18 @@ export function useIntervalTimer({
     startedAt: timer.startedAt,
     announcement,
     wakeLockSupported: wakeLock.supported,
-    /** Start or resume; the first tap also unlocks audio (iOS needs a user gesture). */
+    /** Counts down to a start or resume; the first tap also unlocks audio (iOS needs a user gesture). */
     play() {
       beeper.unlock();
-      const first = timer.startedAt === null;
-      const { next, at } = apply((t, a) => (first ? start(t, a) : resume(t, a)));
-      const phase = stateAt(next, at).phase;
-      if (first && phase) announce(phase);
+      const { next, at } = apply(startLeadIn);
+      const { status, leadInLeft } = stateAt(next, at);
+      if (status !== "leadIn") return;
+      if (soundOn) beeper.beep("count");
+      setAnnouncement(`Get ready, ${leadInLeft}`);
+    },
+    cancel() {
+      apply(cancelLeadIn);
+      setAnnouncement("Countdown cancelled");
     },
     pause: () => void apply(pause),
     skip() {

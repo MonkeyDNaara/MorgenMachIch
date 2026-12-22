@@ -29,6 +29,10 @@ export type TimerSettings = {
 /** EMOM: one exercise per minute unless the session says otherwise. */
 export const EMOM_INTERVAL_S = 60;
 
+/** The countdown before the timer starts or resumes ("lead-in", #569). */
+export const LEAD_IN_S = 5;
+const LEAD_IN_MS = LEAD_IN_S * 1000;
+
 /**
  * The phases a format defines:
  * - `circuit`: every round, every exercise works `workS`, each work followed by `restS` rest
@@ -77,10 +81,12 @@ export type Timer = {
   pausedMs: number;
   /** Time jumped over with "skip phase" (ms). */
   skippedMs: number;
+  /** When the countdown before a start or resume began (ms), or null without one. */
+  leadInAt: number | null;
 };
 
 export function createTimer(phases: Phase[]): Timer {
-  return { phases, startedAt: null, pausedAt: null, pausedMs: 0, skippedMs: 0 };
+  return { phases, startedAt: null, pausedAt: null, pausedMs: 0, skippedMs: 0, leadInAt: null };
 }
 
 export const totalSeconds = (phases: Phase[]) =>
@@ -93,10 +99,12 @@ export function elapsedMs(timer: Timer, now: number): number {
   return Math.max(0, until - timer.startedAt - timer.pausedMs + timer.skippedMs);
 }
 
-export type TimerStatus = "idle" | "running" | "paused" | "done";
+export type TimerStatus = "idle" | "leadIn" | "running" | "paused" | "done";
 
 export type TimerState = {
   status: TimerStatus;
+  /** Whole seconds left in the countdown (5 … 1); 0 without one. */
+  leadInLeft: number;
   /** Index of the current phase; the last one when done; -1 without phases. */
   phaseIndex: number;
   phase: Phase | null;
@@ -112,8 +120,28 @@ export type TimerState = {
   totalS: number;
 };
 
-/** Where the timer is at `now`. */
+/**
+ * Applies a countdown that is over by `now`: the timer started or resumed at the moment it
+ * ended, however late this is called. Without one, the same timer comes back.
+ */
+export function settle(timer: Timer, now: number): Timer {
+  if (timer.leadInAt === null) return timer;
+  const endedAt = timer.leadInAt + LEAD_IN_MS;
+  if (now < endedAt) return timer;
+  const ready = { ...timer, leadInAt: null };
+  return ready.startedAt === null ? start(ready, endedAt) : resume(ready, endedAt);
+}
+
+/** Where the timer is at `now`; during the countdown the phase values stand still. */
 export function stateAt(timer: Timer, now: number): TimerState {
+  const settled = settle(timer, now);
+  const state = phaseStateAt(settled, now);
+  if (settled.leadInAt === null) return { ...state, leadInLeft: 0 };
+  const left = Math.ceil((settled.leadInAt + LEAD_IN_MS - now) / 1000);
+  return { ...state, status: "leadIn", leadInLeft: Math.min(left, LEAD_IN_S) };
+}
+
+function phaseStateAt(timer: Timer, now: number): Omit<TimerState, "leadInLeft"> {
   const { phases } = timer;
   const elapsed = elapsedMs(timer, now);
   const totalS = totalSeconds(phases);
@@ -177,6 +205,17 @@ export function stateAt(timer: Timer, now: number): TimerState {
   };
 }
 
+/** Begins the countdown to a start (idle) or resume (paused); otherwise nothing changes. */
+export function startLeadIn(timer: Timer, now: number): Timer {
+  const { status } = stateAt(timer, now);
+  return status === "idle" || status === "paused" ? { ...timer, leadInAt: now } : timer;
+}
+
+/** Stops the countdown: the timer is what it was before the button was pressed. */
+export function cancelLeadIn(timer: Timer): Timer {
+  return { ...timer, leadInAt: null };
+}
+
 /** Starts the timer; a running or paused timer is left as it is (use `restart`). */
 export function start(timer: Timer, now: number): Timer {
   return timer.startedAt === null ? { ...timer, startedAt: now } : timer;
@@ -210,16 +249,23 @@ export function restart(timer: Timer): Timer {
 export type TimerEvent =
   | { type: "phase"; phaseIndex: number; phase: Phase }
   | { type: "countdown"; secondsLeft: 3 | 2 | 1 }
+  /** One second of the countdown before a start or resume. */
+  | { type: "leadIn"; secondsLeft: number }
+  /** That countdown is over; `first` is false for a resume, `phase` null for a stopwatch. */
+  | { type: "started"; first: boolean; phase: Phase | null }
   | { type: "done" };
 
 /**
  * What the UI should announce for the step from `before` to `now` (ms): the phase change
  * (only the latest one — after the page was hidden for 90 s there is one beep for where the
- * timer is now, not one per missed phase), the last 3 seconds of a phase, and the end.
+ * timer is now, not one per missed phase), the last 3 seconds of a phase, and the end. The
+ * countdown before a start or resume announces each of its seconds and when it is over.
  * Call it on every tick with the previous tick's time.
  */
 export function eventsBetween(timer: Timer, before: number, now: number): TimerEvent[] {
-  if (timer.startedAt === null || now <= before) return [];
+  if (now <= before) return [];
+  if (timer.leadInAt !== null) return leadInEvents(timer, timer.leadInAt, before, now);
+  if (timer.startedAt === null) return [];
   const from = stateAt(timer, before);
   const to = stateAt(timer, now);
   if (to.status === "done") return from.status === "done" ? [] : [{ type: "done" }];
@@ -237,4 +283,20 @@ export function eventsBetween(timer: Timer, before: number, now: number): TimerE
     events.push({ type: "countdown", secondsLeft: to.secondsLeft as 3 | 2 | 1 });
   }
   return events;
+}
+
+function leadInEvents(timer: Timer, leadInAt: number, before: number, now: number): TimerEvent[] {
+  const endedAt = leadInAt + LEAD_IN_MS;
+  const settled = settle(timer, now);
+  if (settled === timer) {
+    const { leadInLeft } = stateAt(timer, now);
+    return leadInLeft < stateAt(timer, before).leadInLeft
+      ? [{ type: "leadIn", secondsLeft: leadInLeft }]
+      : [];
+  }
+  const after = eventsBetween(settled, Math.max(before, endedAt), now);
+  // Already past the first phase (the page was hidden): only where the timer is now.
+  if (before >= endedAt || after.some((e) => e.type === "phase" || e.type === "done")) return after;
+  const { phase } = stateAt(settled, now);
+  return [{ type: "started", first: timer.startedAt === null, phase }, ...after];
 }

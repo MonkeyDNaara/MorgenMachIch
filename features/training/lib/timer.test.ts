@@ -1,13 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   buildPhases,
+  cancelLeadIn,
   createTimer,
   eventsBetween,
   pause,
   restart,
   resume,
+  settle,
   skip,
   start,
+  startLeadIn,
   stateAt,
   totalSeconds,
   type Timer,
@@ -224,5 +227,98 @@ describe("events for the UI (#511)", () => {
     expect(eventsBetween(timer, Date.now(), later(5000))).toEqual([]);
     const running = start(timer, Date.now());
     expect(eventsBetween(running, Date.now(), Date.now() - 1)).toEqual([]);
+  });
+});
+
+describe("countdown before the timer runs (#569)", () => {
+  it("first start: counts 5 to 1, then the first phase begins with its full length", () => {
+    const pressedAt = Date.now();
+    const timer = startLeadIn(createTimer(circuit()), pressedAt);
+    expect(stateAt(timer, pressedAt)).toMatchObject({
+      status: "leadIn",
+      leadInLeft: 5,
+      phaseIndex: 0,
+      secondsLeft: 40,
+      elapsedS: 0,
+    });
+    expect(stateAt(timer, later(4_999))).toMatchObject({ status: "leadIn", leadInLeft: 1 });
+    expect(stateAt(timer, later(1))).toMatchObject({
+      status: "running",
+      leadInLeft: 0,
+      phaseIndex: 0,
+      secondsLeft: 40,
+      elapsedS: 0,
+    });
+    expect(settle(timer, Date.now()).startedAt).toBe(pressedAt + 5_000);
+  });
+
+  it("resume with 12 seconds left: the countdown takes nothing from the phase or the training", () => {
+    let timer = start(createTimer(circuit()), Date.now());
+    timer = pause(timer, later(28_000));
+    timer = startLeadIn(timer, later(60_000));
+    expect(stateAt(timer, later(3_000))).toMatchObject({
+      status: "leadIn",
+      leadInLeft: 2,
+      secondsLeft: 12,
+      elapsedS: 28,
+    });
+    expect(stateAt(timer, later(2_000))).toMatchObject({
+      status: "running",
+      secondsLeft: 12,
+      elapsedS: 28,
+    });
+    expect(stateAt(timer, later(12_000))).toMatchObject({ phaseIndex: 1, secondsLeft: 20 });
+  });
+
+  it("cancelled: the timer is exactly what it was before", () => {
+    const idle = createTimer(circuit());
+    expect(cancelLeadIn(startLeadIn(idle, Date.now()))).toEqual(idle);
+    const paused = pause(start(idle, Date.now()), later(7_000));
+    expect(cancelLeadIn(startLeadIn(paused, later(1_000)))).toEqual(paused);
+  });
+
+  it("does nothing while running, counting down or done", () => {
+    const counting = startLeadIn(createTimer(circuit()), Date.now());
+    expect(startLeadIn(counting, later(1_000))).toBe(counting);
+    const running = start(createTimer(circuit()), Date.now());
+    expect(startLeadIn(running, later(1_000))).toBe(running);
+    later(18 * 60_000);
+    expect(startLeadIn(running, Date.now())).toBe(running);
+  });
+
+  it("announces every second once, then the start, and no countdown before the next phase", () => {
+    const short = buildPhases({
+      format: "circuit",
+      workS: 10,
+      restS: 5,
+      rounds: 1,
+      exerciseCount: 1,
+    });
+    const timer = startLeadIn(createTimer(short), Date.now());
+    const seen: string[] = [];
+    let previous = Date.now();
+    for (let i = 0; i < 16 * 4; i++) {
+      const now = later(250);
+      for (const event of eventsBetween(timer, previous, now)) {
+        seen.push("secondsLeft" in event ? `${event.type} ${event.secondsLeft}` : event.type);
+      }
+      previous = now;
+    }
+    expect(seen).toEqual([
+      ...["leadIn 4", "leadIn 3", "leadIn 2", "leadIn 1", "started"],
+      ...["countdown 3", "countdown 2", "countdown 1", "phase"],
+    ]);
+  });
+
+  it("hidden until long after the countdown: right time, and only the current phase announced", () => {
+    const pressedAt = Date.now();
+    const timer = startLeadIn(createTimer(circuit()), pressedAt);
+    const now = later(5_000 + 45_000);
+    expect(stateAt(timer, now)).toMatchObject({
+      status: "running",
+      phaseIndex: 1,
+      secondsLeft: 15,
+    });
+    expect(eventsBetween(timer, pressedAt, now).map((e) => e.type)).toEqual(["phase"]);
   });
 });

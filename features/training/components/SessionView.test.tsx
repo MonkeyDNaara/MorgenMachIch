@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import SessionView from "@/features/training/components/SessionView";
 import type { Exercise, Workout } from "@/lib/types/training";
 import type { ToastAction } from "@/components/ui/ToastProvider";
@@ -100,7 +100,10 @@ beforeEach(() => {
   push.mockReset();
   notify.mockReset();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 async function openSession(server: ReturnType<typeof fakeServer>) {
   const view = render(<SessionView id={ID} fetchImpl={server.fetch} />);
@@ -226,7 +229,10 @@ describe("SessionView (#433)", () => {
     const current = () =>
       view.container.querySelector('[aria-current="step"]')?.querySelector(".font-medium")
         ?.textContent;
+    vi.useFakeTimers();
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    // The countdown (#569) plus one tick: the tap still read the real clock, a few ms ahead.
+    act(() => void vi.advanceTimersByTime(5_250));
     expect(current()).toBe("Goblet squat");
     expect(view.container.querySelector(".bg-phase-work")).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Skip phase" })); // rest
