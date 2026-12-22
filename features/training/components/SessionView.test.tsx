@@ -215,6 +215,58 @@ describe("SessionView (#433)", () => {
     expect(server.workout).toMatchObject({ status: "completed", date: "2026-12-12" });
   });
 
+  it("doesn't complete while the date can't be read (#559)", async () => {
+    finishOn(new Date(2026, 11, 22, 9, 0));
+    const server = fakeServer();
+    await openSession(server);
+    fireEvent.click(screen.getByRole("button", { name: "Finish training" }));
+    // jsdom has no showModal, and nothing inside a closed dialog can take the focus.
+    screen.getByRole("dialog", { hidden: true }).setAttribute("open", "");
+    const date = screen.getByRole("textbox", { name: "Training date", hidden: true });
+    fireEvent.focus(date);
+    fireEvent.change(date, { target: { value: "32.12." } });
+    fireEvent.blur(date);
+    const done = screen.getByRole("button", { name: "Mark as completed", hidden: true });
+    fireEvent.click(done);
+    expect(screen.getByRole("alert", { hidden: true }).textContent).toContain("date");
+    expect(date).toHaveProperty("value", "32.12.");
+    expect(document.activeElement).toBe(date);
+    expect(server.calls.some((call) => call.endsWith("/complete"))).toBe(false);
+
+    fireEvent.change(date, { target: { value: "12.12." } });
+    expect(screen.queryByRole("alert", { hidden: true })).toBeNull();
+    fireEvent.blur(date);
+    fireEvent.click(done);
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/training"));
+    expect(server.workout).toMatchObject({ status: "completed", date: "2026-12-12" });
+  });
+
+  it("an unreadable date is forgotten when the sheet is closed (#559)", async () => {
+    finishOn(new Date(2026, 11, 22, 9, 0));
+    const server = fakeServer();
+    await openSession(server);
+    fireEvent.click(screen.getByRole("button", { name: "Finish training" }));
+    const date = screen.getByRole("textbox", { name: "Training date", hidden: true });
+    fireEvent.focus(date);
+    fireEvent.change(date, { target: { value: "32.12." } });
+    fireEvent.blur(date);
+    fireEvent.click(screen.getByRole("button", { name: "Keep training", hidden: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Finish training" }));
+    fireEvent.click(screen.getByRole("button", { name: "Mark as completed", hidden: true }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/training"));
+    expect(server.workout.date).toBe("2026-12-22");
+  });
+
+  it("offers no day after today (#559)", async () => {
+    finishOn(new Date(2026, 11, 22, 9, 0));
+    await openSession(fakeServer());
+    fireEvent.click(screen.getByRole("button", { name: "Finish training" }));
+    const date = screen.getByRole("textbox", { name: "Training date", hidden: true });
+    fireEvent.focus(date);
+    fireEvent.change(date, { target: { value: "tomorrow" } });
+    expect(screen.getByText("Pick today or an earlier day.")).toBeTruthy();
+  });
+
   it("Keep training closes the sheet and changes nothing", async () => {
     const server = fakeServer();
     await openSession(server);

@@ -41,10 +41,13 @@ export default function FinishSheet({
   onClose,
 }: FinishSheetProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const dateRef = useRef<HTMLDivElement>(null);
   const [notes, setNotes] = useState(workout.notes ?? "");
   // null = today, read again when completing, so a sheet left open past midnight stays right.
   const [pickedDate, setPickedDate] = useState<string | null>(null);
-  const date = pickedDate ?? localDay();
+  const today = localDay();
+  const date = pickedDate ?? today;
+  const [dateInvalid, setDateInvalid] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -60,7 +63,19 @@ export default function FinishSheet({
   const nameOf = (id: string) => exercises.find((e) => e.id === id)?.name ?? "Exercise";
   const { sets, reps } = totals(workout);
 
+  /** Closing drops what is typed in the date field, so its error goes too. */
+  function close() {
+    setDateInvalid(false);
+    setError(null);
+    onClose();
+  }
+
   async function complete() {
+    if (dateInvalid) {
+      setError("Check the date first, then complete the training.");
+      dateRef.current?.querySelector("input")?.focus();
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -75,7 +90,7 @@ export default function FinishSheet({
     <dialog
       ref={dialogRef}
       aria-labelledby="finish-title"
-      onClose={onClose}
+      onClose={close}
       onCancel={(event) => {
         if (busy) event.preventDefault();
       }}
@@ -159,7 +174,20 @@ export default function FinishSheet({
 
           <div className="flex flex-col gap-1.5 text-sm">
             <span aria-hidden>Date</span>
-            <DateField label="Training date" value={date} onChange={setPickedDate} />
+            {/* Room for the line under the field: without it the buttons move up when the field
+                loses focus, and a click on "Mark as completed" misses. */}
+            <div ref={dateRef} className="min-h-16">
+              <DateField
+                label="Training date"
+                value={date}
+                max={today}
+                onChange={setPickedDate}
+                onInvalidChange={(invalid) => {
+                  setDateInvalid(invalid);
+                  if (!invalid) setError(null);
+                }}
+              />
+            </div>
           </div>
 
           <label className="flex flex-col gap-1.5 text-sm">
@@ -192,7 +220,7 @@ export default function FinishSheet({
               type="button"
               className="btn btn-ghost min-h-11"
               disabled={busy}
-              onClick={onClose}
+              onClick={close}
             >
               Keep training
             </button>
