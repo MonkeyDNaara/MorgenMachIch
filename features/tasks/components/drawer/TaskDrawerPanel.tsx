@@ -5,7 +5,7 @@ import Link from "next/link";
 import { onlineManager, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { messageOf, offlineError } from "@/lib/api/client";
-import { listTasks, queryKeys } from "@/lib/api/queries";
+import { listTasks, loadFreshList, queryKeys } from "@/lib/api/queries";
 import { createTask, patchTask } from "@/lib/api/tasks";
 import { createSeries } from "@/lib/api/series";
 import { useLabels } from "@/hooks/useServerData";
@@ -85,17 +85,15 @@ export default function TaskDrawerPanel({ taskId, onClose, onDelete }: TaskDrawe
     let cancelled = false;
     const find = (tasks: Task[]) => tasks.find((candidate) => candidate.id === taskId);
     // Not in the cached list (made on another device since)? Ask the server once.
-    const lookUp = client
-      .ensureQueryData({ queryKey: queryKeys.tasks, queryFn: () => listTasks() })
-      .then((tasks) =>
-        find(tasks)
-          ? tasks
-          : client.fetchQuery({
-              queryKey: queryKeys.tasks,
-              staleTime: 0,
-              queryFn: () => listTasks(),
-            }),
-      );
+    const lookUp = loadFreshList(client, queryKeys.tasks, () => listTasks()).then((tasks) =>
+      find(tasks)
+        ? tasks
+        : client.fetchQuery({
+            queryKey: queryKeys.tasks,
+            staleTime: 0,
+            queryFn: () => listTasks(),
+          }),
+    );
     lookUp.then(
       (tasks) => {
         if (cancelled) return;
@@ -166,7 +164,8 @@ export default function TaskDrawerPanel({ taskId, onClose, onDelete }: TaskDrawe
             notify(`New label${created.length > 1 ? "s" : ""} ${names}`);
           }
         },
-        () => notify("Couldn't create the new label — try again"),
+        (labelError: unknown) =>
+          notify(messageOf(labelError, "Couldn't create the new label — try again")),
       );
     }
   }

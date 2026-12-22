@@ -133,3 +133,16 @@ describe("TaskDrawerPanel on the API (#550)", () => {
     expect(await screen.findByDisplayValue("Made elsewhere")).toBeTruthy();
   });
 });
+
+describe("TaskDrawerPanel with an old list (#564)", () => {
+  it("shows a change from another device instead of the cached task", async () => {
+    const wrapper = apiWrapper(api);
+    client = wrapper.client;
+    client.setQueryData(queryKeys.tasks, api.tasks, { updatedAt: Date.now() - 60_000 });
+    api.tasks = [{ ...api.tasks[0], title: "Call grandma" }];
+    render(<TaskDrawerPanel taskId="a" onClose={onClose} onDelete={onDelete} />, {
+      wrapper: wrapper.Wrapper,
+    });
+    expect(await screen.findByDisplayValue("Call grandma")).toBeTruthy();
+  });
+});

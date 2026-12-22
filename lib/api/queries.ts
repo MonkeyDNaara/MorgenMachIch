@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, onlineManager } from "@tanstack/react-query";
 import { ApiRequestError, apiRequest } from "@/lib/api/client";
 import {
   AppSettingsSchema,
@@ -36,7 +36,37 @@ export const listSeries = (fetchImpl?: typeof fetch): Promise<TaskSeries[]> =>
 export const getSettings = (fetchImpl?: typeof fetch): Promise<AppSettings> =>
   apiRequest(AppSettingsSchema, "/api/v1/settings", { fetchImpl });
 
-/** How often a failed read is tried again: twice for no answer / 5xx, never for a 4xx. */
+/** Age from which a cached list is loaded again when a screen or drawer opens. */
+const STALE_MS = 30_000;
+/** How long a drawer waits for the newer list before it opens with the cached one. */
+const FRESH_WAIT_MS = 2_000;
+
+/**
+ * The list an edit form starts from (#564): loaded again when the cached one is older than
+ * 30 s, so saving doesn't undo a change made on another device. The cached list stays the
+ * fallback — offline, when the request fails or takes too long (a sleeping server), and while
+ * a change of this list is still being sent, which the refetch would hide.
+ */
+export async function loadFreshList<T>(
+  client: QueryClient,
+  queryKey: readonly string[],
+  queryFn: () => Promise<T[]>,
+  waitMs = FRESH_WAIT_MS,
+): Promise<T[]> {
+  const cached = client.getQueryData<T[]>(queryKey);
+  if (cached === undefined) return client.fetchQuery({ queryKey, queryFn });
+  if (!onlineManager.isOnline() || client.isMutating({ mutationKey: queryKey }) > 0) return cached;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const giveUp = new Promise<T[]>((resolve) => {
+    timer = setTimeout(() => resolve(cached), waitMs);
+  });
+  const fresh = client
+    .fetchQuery({ queryKey, queryFn, staleTime: STALE_MS, retry: false })
+    .catch(() => cached);
+  return Promise.race([fresh, giveUp]).finally(() => clearTimeout(timer));
+}
+
+/** How often a failed read is tried again: twice for no answer / 5xx, never for a 4xx or a timeout. */
 export function shouldRetry(failureCount: number, error: unknown): boolean {
   if (error instanceof ApiRequestError && !error.retryable) return false;
   return failureCount < 2;
@@ -50,7 +80,7 @@ export function shouldRetry(failureCount: number, error: unknown): boolean {
 export function createQueryClient(): QueryClient {
   return new QueryClient({
     defaultOptions: {
-      queries: { staleTime: 30_000, retry: shouldRetry, refetchOnWindowFocus: true },
+      queries: { staleTime: STALE_MS, retry: shouldRetry, refetchOnWindowFocus: true },
       mutations: { networkMode: "always", retry: false },
     },
   });
