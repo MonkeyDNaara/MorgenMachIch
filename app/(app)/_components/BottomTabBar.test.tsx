@@ -1,33 +1,88 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import BottomTabBar from "@/app/(app)/_components/BottomTabBar";
+import { makeTask } from "@/lib/test/factories";
+import { apiWrapper, createFakeApi } from "@/lib/test/fakeApi";
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/learn" }));
+const route = vi.hoisted(() => ({ pathname: "/dashboard" }));
+vi.mock("next/navigation", () => ({ usePathname: () => route.pathname }));
 vi.mock("@/features/command-palette/components/CommandPaletteProvider", () => ({
   useCommandPalette: () => ({ openPalette: vi.fn() }),
 }));
 vi.mock("@/features/theme/components/ThemeToggle", () => ({ default: () => null }));
 vi.mock("@/features/auth/components/AccountMoreItems", () => ({ default: () => null }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
-function moreLinks(isOwner: boolean) {
-  render(<BottomTabBar isOwner={isOwner} />);
-  fireEvent.click(screen.getByRole("button", { name: "More" }));
-  return screen.getAllByRole("link").map((link) => link.getAttribute("href"));
+function setup(pathname: string, isOwner = true) {
+  route.pathname = pathname;
+  const api = createFakeApi({ tasks: [makeTask({ id: "a", dueDate: new Date().toISOString() })] });
+  vi.stubGlobal("fetch", api.fetch);
+  const { Wrapper } = apiWrapper(api);
+  render(<BottomTabBar isOwner={isOwner} />, { wrapper: Wrapper });
 }
 
-describe("BottomTabBar owner entries (#469, #510)", () => {
-  it("lists Learn and Training right under Stats in the More menu for the owner", () => {
-    const hrefs = moreLinks(true);
-    const stats = hrefs.indexOf("/stats");
-    expect(hrefs.slice(stats + 1, stats + 3)).toEqual(["/learn", "/training"]);
+const button = (name: string) => screen.getByRole("button", { name });
+const hrefs = () => screen.getAllByRole("link").map((link) => link.getAttribute("href"));
+
+describe("phone tab bar (#568)", () => {
+  it("Tasks opens a menu with the four task pages; a tap on Today closes it", async () => {
+    const user = userEvent.setup();
+    setup("/dashboard");
+    expect(hrefs()).toEqual(["/dashboard", "/training", "/stats"]);
+    await user.click(button("Tasks"));
+    expect(button("Tasks").getAttribute("aria-expanded")).toBe("true");
+    for (const href of ["/today", "/tasks", "/calendar", "/labels"])
+      expect(hrefs()).toContain(href);
+    expect(await screen.findByRole("link", { name: "Today, 1 open" })).toBeTruthy();
+    await user.click(screen.getByRole("link", { name: /^Today/ }));
+    expect(button("Tasks").getAttribute("aria-expanded")).toBe("false");
+    expect(hrefs()).not.toContain("/today");
   });
 
-  it("shows neither Learn nor Training for everyone else", () => {
-    const hrefs = moreLinks(false);
-    expect(hrefs).not.toContain("/learn");
-    expect(hrefs).not.toContain("/training");
+  it("only one menu is open at a time, also from the keyboard", async () => {
+    const user = userEvent.setup();
+    setup("/dashboard");
+    await user.click(button("Tasks"));
+    button("More").focus();
+    await user.keyboard("{Enter}");
+    expect(button("Tasks").getAttribute("aria-expanded")).toBe("false");
+    expect(button("More").getAttribute("aria-expanded")).toBe("true");
+    expect(hrefs()).toContain("/learn");
+    expect(hrefs()).not.toContain("/calendar");
+  });
+
+  it("Escape closes the Tasks menu and returns the focus to its button", async () => {
+    const user = userEvent.setup();
+    setup("/dashboard");
+    await user.click(button("Tasks"));
+    await user.tab();
+    await user.keyboard("{Escape}");
+    expect(button("Tasks").getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(button("Tasks"));
+  });
+
+  it("marks Tasks on its sub-pages and More on Learn", () => {
+    setup("/calendar");
+    expect(button("Tasks").getAttribute("aria-current")).toBe("true");
+    expect(button("More").getAttribute("aria-current")).toBeNull();
+    cleanup();
+    setup("/learn");
+    expect(button("Tasks").getAttribute("aria-current")).toBeNull();
+    expect(button("More").getAttribute("aria-current")).toBe("true");
+  });
+
+  it("other users see neither Learn nor Training", async () => {
+    const user = userEvent.setup();
+    setup("/dashboard", false);
+    await user.click(button("More"));
+    expect(hrefs()).toContain("/settings");
+    expect(hrefs()).not.toContain("/learn");
+    expect(hrefs()).not.toContain("/training");
   });
 });

@@ -5,6 +5,7 @@ import {
   Info,
   LayoutDashboard,
   LayoutList,
+  List,
   Settings,
   Sun,
   Tag,
@@ -18,6 +19,15 @@ export type NavItem = {
   icon: LucideIcon;
 };
 
+/** An entry that opens a list of pages instead of leading to one. */
+export type NavGroup = {
+  label: string;
+  icon: LucideIcon;
+  items: NavItem[];
+};
+
+export type NavEntry = NavItem | NavGroup;
+
 /**
  * Single source of truth for the app's navigation (#235), read by the
  * sidebar/rail (AppNav) and the mobile tab bar (BottomTabBar).
@@ -25,7 +35,7 @@ export type NavItem = {
 export const NAV_ITEMS = {
   dashboard: { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   today: { href: "/today", label: "Today", icon: Sun },
-  tasks: { href: "/tasks", label: "Tasks", icon: LayoutList },
+  tasks: { href: "/tasks", label: "All Tasks", icon: List },
   calendar: { href: "/calendar", label: "Calendar", icon: Calendar },
   labels: { href: "/labels", label: "Labels", icon: Tag },
   stats: { href: "/stats", label: "Stats", icon: TrendingUp },
@@ -39,24 +49,49 @@ export const NAV_ITEMS = {
   about: { href: "/?landing", label: "About", icon: Info },
 } satisfies Record<string, NavItem>;
 
-/** Main entries in sidebar order; About and Settings sit apart at the bottom. */
-export const MAIN_NAV: NavItem[] = [
-  NAV_ITEMS.dashboard,
-  NAV_ITEMS.today,
-  NAV_ITEMS.tasks,
-  NAV_ITEMS.calendar,
-  NAV_ITEMS.labels,
-  NAV_ITEMS.stats,
-];
+/** The task pages behind one "Tasks" entry (#568). The entry only opens and closes, it is no page. */
+export const TASKS_GROUP: NavGroup = {
+  label: "Tasks",
+  icon: LayoutList,
+  items: [NAV_ITEMS.today, NAV_ITEMS.tasks, NAV_ITEMS.calendar, NAV_ITEMS.labels],
+};
 
-/** The owner-only entries, directly under Stats: Learn (#469) and Training (#510). */
-export const OWNER_NAV: NavItem[] = [NAV_ITEMS.learn, NAV_ITEMS.training];
+/**
+ * The sidebar / rail entries in order; About and Settings sit apart at the bottom.
+ * Learn (#469) and Training (#510) are listed for the owner only.
+ */
+export function mainNav(isOwner: boolean): NavEntry[] {
+  return [
+    NAV_ITEMS.dashboard,
+    TASKS_GROUP,
+    ...(isOwner ? [NAV_ITEMS.learn, NAV_ITEMS.training] : []),
+    NAV_ITEMS.stats,
+  ];
+}
 
-/** The sidebar entries; the owner-only ones sit directly under Stats. */
-export function mainNav(isOwner: boolean): NavItem[] {
-  return isOwner ? [...MAIN_NAV, ...OWNER_NAV] : MAIN_NAV;
+/** The mobile tab bar in front of "More". */
+export function mobileTabs(isOwner: boolean): NavEntry[] {
+  return [
+    NAV_ITEMS.dashboard,
+    TASKS_GROUP,
+    ...(isOwner ? [NAV_ITEMS.training] : []),
+    NAV_ITEMS.stats,
+  ];
+}
+
+/** The pages in the mobile "More" menu. */
+export function mobileMore(isOwner: boolean): NavItem[] {
+  return [...(isOwner ? [NAV_ITEMS.learn] : []), NAV_ITEMS.settings, NAV_ITEMS.about];
+}
+
+export function isGroup(entry: NavEntry): entry is NavGroup {
+  return "items" in entry;
 }
 
 export function isActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+export function isGroupActive(pathname: string, group: NavGroup): boolean {
+  return group.items.some((item) => isActive(pathname, item.href));
 }
