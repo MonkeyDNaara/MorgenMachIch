@@ -7,6 +7,7 @@ import ResetPasswordPage from "@/app/(auth)/reset-password/page";
 import SignUpPage from "@/app/(auth)/sign-up/page";
 import ForgotPasswordForm from "@/features/auth/components/ForgotPasswordForm";
 import SignInForm from "@/features/auth/components/SignInForm";
+import { clearEmail } from "@/features/auth/lib/emailHandoff";
 
 const mocks = vi.hoisted(() => ({
   push: vi.fn(),
@@ -48,21 +49,23 @@ async function requestReset() {
   cleanup();
 }
 
-async function continueUnconfirmed() {
+/** Signs in with an unconfirmed email and asks for a new code; the form stays rendered. */
+async function askForNewCode() {
   mocks.signInEmail.mockRejectedValue({ code: "email_not_confirmed", status: 403 });
-  mocks.sendVerificationOtp.mockResolvedValue({ data: {} });
   const user = userEvent.setup();
   render(<SignInForm next="/today" hasNext={false} saveTimeZone={async () => {}} />);
   await user.type(emailField(), ADDRESS);
   await user.type(screen.getByLabelText("Password"), "a long enough password");
   await user.click(screen.getByRole("button", { name: "Sign in" }));
   await user.click(await screen.findByRole("button", { name: "Send a new code" }));
-  cleanup();
 }
 
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
+  // The hand-over lives in module memory: a failed test must not leak into the next one.
+  clearEmail("reset-password");
+  clearEmail("confirm-email");
 });
 
 describe("password reset keeps the email out of the URL (#565)", () => {
@@ -117,12 +120,25 @@ describe("password reset keeps the email out of the URL (#565)", () => {
 
 describe("confirming an email from sign-in keeps it out of the URL (#565)", () => {
   it("goes to /sign-up without a query and shows the code step", async () => {
-    await continueUnconfirmed();
+    mocks.sendVerificationOtp.mockResolvedValue({ data: {} });
+    await askForNewCode();
     expect(mocks.push.mock.calls).toEqual([["/sign-up"]]);
+    cleanup();
 
     await openPage(SignUpPage);
     expect(screen.getByRole("heading", { name: "Check your inbox." })).toBeTruthy();
     expect(screen.getByText(ADDRESS)).toBeTruthy();
+  });
+
+  it("hands nothing over when sending the code fails", async () => {
+    mocks.sendVerificationOtp.mockRejectedValue(new Error("offline"));
+    await askForNewCode();
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(mocks.push).not.toHaveBeenCalled();
+    cleanup();
+
+    await openPage(SignUpPage);
+    expect(screen.getByRole("heading", { name: "Create your account." })).toBeTruthy();
   });
 
   it("ignores the verify parameter of an old link", async () => {
@@ -135,7 +151,5 @@ describe("confirming an email from sign-in keeps it out of the URL (#565)", () =
     await requestReset();
     await openPage(SignUpPage);
     expect(screen.getByRole("heading", { name: "Create your account." })).toBeTruthy();
-    cleanup();
-    await openPage(ResetPasswordPage); // uses the address up, so the next test starts clean
   });
 });
