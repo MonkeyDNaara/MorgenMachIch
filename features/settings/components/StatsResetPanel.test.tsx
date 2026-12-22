@@ -69,7 +69,16 @@ describe("StatsResetPanel when the settings can't be loaded (#564)", () => {
     client.removeQueries({ queryKey: queryKeys.settings });
     render(<StatsResetPanel />, { wrapper: Wrapper });
     expect(await screen.findByText("Sign in.")).toBeTruthy();
+    let answer!: () => void;
+    const gate = new Promise<void>((resolve) => (answer = resolve));
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      await gate;
+      return api.fetch(path, init);
+    });
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(screen.getByRole("heading", { name: "Stats" })).toBeTruthy();
+    expect(screen.getByText("Loading…")).toBeTruthy();
+    answer();
     expect(await screen.findByRole("button", { name: /Reset stats…/ })).toBeTruthy();
   });
 });

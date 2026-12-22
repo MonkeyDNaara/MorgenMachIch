@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { Upload } from "lucide-react";
 import { downloadBackup, getDataCounts, importBackup, type DataCounts } from "@/lib/api/data";
+import { offlineError } from "@/lib/api/client";
 import { queryKeys, refetchAfterTimeout } from "@/lib/api/queries";
 import { backupFileName, parseBackup, type BackupFile } from "@/lib/domain/backup";
 import { useDataCounts } from "@/hooks/useServerData";
@@ -47,7 +48,7 @@ function isEmpty(counts: DataCounts): boolean {
  */
 export default function ImportSection() {
   const queryClient = useQueryClient();
-  const { data: currentCounts, isError: countsFailed } = useDataCounts();
+  const { data: currentCounts, isError: countsFailed, isPaused } = useDataCounts();
 
   const [stage, setStage] = useState<Stage>({ kind: "idle" });
   // Bumped to remount the file input, so choosing the same file again
@@ -101,6 +102,8 @@ export default function ImportSection() {
     setImporting(true);
     setError(null);
     try {
+      // Offline, the count below would wait and the import would start by itself later.
+      if (!onlineManager.isOnline()) throw offlineError();
       // Safety net first: if this download can't be produced, nothing has
       // been replaced yet. An empty account has nothing worth saving. The
       // counts are read fresh here (the cached ones may be older than the
@@ -154,7 +157,9 @@ export default function ImportSection() {
         <div className="flex flex-col gap-3">
           <p className="rounded-lg border border-accent/30 bg-accent/5 p-3 text-xs text-base-content/70">
             Import complete — {describe(stage.restored)} restored
-            {stage.added > 0 && `, ${stage.added} upcoming added`}.
+            {stage.added > 0 &&
+              `, ${stage.added} upcoming ${stage.added === 1 ? "task" : "tasks"} added`}
+            .
             {stage.savedSafetyBackup &&
               " Your previous data was downloaded first as a safety backup."}
           </p>
@@ -221,7 +226,9 @@ export default function ImportSection() {
                     ? describe(currentCounts)
                     : countsFailed
                       ? "couldn't be loaded"
-                      : "…"}
+                      : isPaused
+                        ? "not available offline"
+                        : "…"}
                 </p>
               </div>
 

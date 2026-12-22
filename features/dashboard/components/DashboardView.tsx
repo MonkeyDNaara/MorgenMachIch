@@ -1,6 +1,7 @@
 "use client";
 
 import { useSettings, useTasks } from "@/hooks/useServerData";
+import { firstLoadError } from "@/lib/api/queries";
 import PageHeader from "@/components/ui/PageHeader";
 import LoadError from "@/components/ui/LoadError";
 import LearnTodayRow from "@/features/dashboard/components/LearnTodayRow";
@@ -30,9 +31,7 @@ export default function DashboardView({ showLearn = false }: DashboardViewProps)
   const tasks = tasksQuery.data;
   const settings = settingsQuery.data;
   // Only a failed first load replaces the band; later failures keep the last data.
-  const failed = [tasksQuery, settingsQuery].find(
-    (query) => query.data === undefined && query.error,
-  );
+  const failed = firstLoadError(tasksQuery, settingsQuery);
   const now = new Date();
   const important = tasks ? importantItems(tasks, now) : undefined;
   const yesterday = tasks ? yesterdayReview(tasks, now) : undefined;
@@ -42,8 +41,8 @@ export default function DashboardView({ showLearn = false }: DashboardViewProps)
   return (
     <div className="flex flex-col">
       <PageHeader className="mx-auto w-full max-w-5xl px-6 pt-8" title="Dashboard" />
-      {failed?.error ? (
-        <LoadError message={failed.error.message} onRetry={failed.refetch} />
+      {failed ? (
+        <LoadError message={failed.message} onRetry={failed.retry} />
       ) : (
         <DashboardBand
           important={<ImportantCard items={important} />}

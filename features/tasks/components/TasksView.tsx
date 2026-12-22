@@ -30,6 +30,7 @@ import TaskQuickAdd, {
 import SeriesRow from "@/features/series/components/SeriesRow";
 import EmptyState from "@/components/ui/EmptyState";
 import LoadError from "@/components/ui/LoadError";
+import { firstLoadError } from "@/lib/api/queries";
 import PageHeader from "@/components/ui/PageHeader";
 
 function excludeSeriesOccurrences(tasks: Task[]): Task[] {
@@ -105,10 +106,8 @@ export default function TasksView() {
   }
 
   if (tasks === undefined || series === undefined) {
-    const failed = tasks === undefined ? tasksQuery : seriesQuery;
-    if (failed.error) {
-      return <LoadError message={failed.error.message} onRetry={failed.refetch} />;
-    }
+    const failed = firstLoadError(tasksQuery, seriesQuery);
+    if (failed) return <LoadError message={failed.message} onRetry={failed.retry} />;
     return <p className="p-8 text-center text-faint">Loading…</p>;
   }
 

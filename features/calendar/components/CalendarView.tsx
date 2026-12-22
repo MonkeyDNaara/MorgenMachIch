@@ -13,6 +13,7 @@ import {
 import type { Task } from "@/lib/types";
 import { useLabels, useSeries, useTasks } from "@/hooks/useServerData";
 import LoadError from "@/components/ui/LoadError";
+import { firstLoadError } from "@/lib/api/queries";
 import { getMonthGrid } from "@/lib/date/monthGrid";
 import { groupTasksByDate, dateKey } from "@/lib/domain/groupTasksByDate";
 import { isSameLocalDay } from "@/features/tasks/lib/isDueToday";
@@ -242,11 +243,8 @@ export default function CalendarView() {
 
   if (tasks === undefined || series === undefined) {
     // Server lists (#551): a failed first load says why; later failures keep the last data.
-    // Either one is enough, also while the other still loads (#564).
-    const failed = [tasksQuery, seriesQuery].find((query) => query.isLoadingError);
-    if (failed?.error) {
-      return <LoadError message={failed.error.message} onRetry={failed.refetch} />;
-    }
+    const failed = firstLoadError(tasksQuery, seriesQuery);
+    if (failed) return <LoadError message={failed.message} onRetry={failed.retry} />;
     return <p className="p-8 text-center text-faint">Loading…</p>;
   }
 

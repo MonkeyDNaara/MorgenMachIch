@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { QueryClient } from "@tanstack/react-query";
+import { onlineManager, type QueryClient } from "@tanstack/react-query";
 import ImportSection from "@/features/settings/components/ImportSection";
 import { downloadTextFile } from "@/features/settings/lib/downloadFile";
 import { queryKeys } from "@/lib/api/queries";
@@ -33,6 +33,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  onlineManager.setOnline(true);
   vi.unstubAllGlobals();
 });
 
@@ -225,7 +226,7 @@ describe("ImportSection result and preview (#564)", () => {
     );
     expect(
       await screen.findByText(
-        /Import complete — 2 tasks · 0 recurring series · 0 labels restored, 3 upcoming added\./,
+        /Import complete — 2 tasks · 0 recurring series · 0 labels restored, 3 upcoming tasks added\./,
       ),
     ).toBeTruthy();
   });
@@ -237,7 +238,7 @@ describe("ImportSection result and preview (#564)", () => {
       await screen.findByRole("button", { name: "Replace everything with this file" }),
     );
     expect(await screen.findByText(/0 labels restored\./)).toBeTruthy();
-    expect(screen.queryByText(/upcoming added/)).toBeNull();
+    expect(screen.queryByText(/upcoming/)).toBeNull();
   });
 
   it("says so when the account's counts can't be loaded", async () => {
@@ -245,5 +246,17 @@ describe("ImportSection result and preview (#564)", () => {
     const input = setup();
     await choose(input, backupText(["New"]));
     expect(await screen.findByText(/couldn't be loaded/)).toBeTruthy();
+  });
+
+  it("doesn't wait forever offline: says so in the preview and refuses the import", async () => {
+    onlineManager.setOnline(false);
+    const input = setup();
+    await choose(input, backupText(["New"]));
+    expect(await screen.findByText(/not available offline/)).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Replace everything with this file" }),
+    );
+    expect((await screen.findByRole("alert")).textContent).toContain("You're offline.");
+    expect(api.writes()).toEqual([]);
   });
 });

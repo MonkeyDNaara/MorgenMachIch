@@ -43,15 +43,18 @@ export default function StatsResetPanel() {
   }
 
   if (settings === undefined) {
-    if (!settingsQuery.isError) return null;
     return (
-      <div className="flex flex-col border-t border-line pt-4">
+      <div className="flex flex-col gap-1 border-t border-line pt-4">
         <h3 className="text-xs font-semibold">Stats</h3>
-        <LoadError
-          compact
-          message={settingsQuery.error.message}
-          onRetry={() => settingsQuery.refetch()}
-        />
+        {settingsQuery.isError ? (
+          <LoadError
+            compact
+            message={settingsQuery.error.message}
+            onRetry={() => settingsQuery.refetch()}
+          />
+        ) : (
+          <p className="text-xs text-subtle">Loading…</p>
+        )}
       </div>
     );
   }
