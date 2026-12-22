@@ -4,6 +4,7 @@ import { useState, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
 import { deleteAllData } from "@/lib/api/data";
+import { refetchAfterTimeout } from "@/lib/api/queries";
 import { useDataCounts } from "@/hooks/useServerData";
 import {
   describeAccountWriteError,
@@ -47,6 +48,8 @@ export default function DangerZoneSection() {
       setDeleted(true);
       void queryClient.resetQueries();
     } catch (err) {
+      // Everything on screen may be out of date now; an empty key matches every query.
+      refetchAfterTimeout(queryClient, err, []);
       setError(
         describeAccountWriteError(
           err,

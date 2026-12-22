@@ -8,7 +8,7 @@ import { useToast } from "@/components/ui/ToastProvider";
 const REFUSED = "refused";
 
 /** Errors whose own message says more than the caller's "Couldn't …". */
-const OWN_MESSAGE: ReadonlySet<string> = new Set(["network", "timeout", REFUSED]);
+const OWN_MESSAGE: ReadonlySet<string> = new Set(["network", REFUSED]);
 
 type Options<TVariables, TData, TCache> = {
   /** The server call. */
@@ -92,6 +92,14 @@ export function useOptimisticMutation<TVariables, TData = unknown, TCache = unkn
       }
       const own = error instanceof ApiRequestError && OWN_MESSAGE.has(error.code);
       const custom = typeof errorMessage === "function" ? errorMessage(variables) : errorMessage;
+      if (error instanceof ApiRequestError && error.code === "timeout") {
+        // Names what was changed and stays until it's read: it may or may not be saved (#564).
+        notify(custom ? `${custom} ${error.message}` : error.message, {
+          action: { label: "OK", onAction: () => {} },
+          sticky: true,
+        });
+        return;
+      }
       const canRetry = retryAction && error instanceof ApiRequestError && error.retryable;
       notify(own || !custom ? error.message : custom, {
         action: canRetry

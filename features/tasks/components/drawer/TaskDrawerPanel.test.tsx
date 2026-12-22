@@ -146,3 +146,37 @@ describe("TaskDrawerPanel with an old list (#564)", () => {
     expect(await screen.findByDisplayValue("Call grandma")).toBeTruthy();
   });
 });
+
+describe("TaskDrawerPanel new #tags (#564)", () => {
+  it("shows the API's own reason when a new #tag is refused", async () => {
+    api.failNext(
+      "POST",
+      { status: 422, code: "validation", message: "You already have 200 labels." },
+      "/labels/ensure",
+    );
+    const wrapper = apiWrapper(api);
+    render(<TaskDrawerPanel taskId={null} onClose={onClose} onDelete={onDelete} />, {
+      wrapper: wrapper.Wrapper,
+    });
+    await userEvent.type(screen.getByLabelText("Title"), "Plan trip #travel");
+    await userEvent.click(screen.getByRole("button", { name: /apply/i }));
+    expect(await screen.findByText("You already have 200 labels.")).toBeTruthy();
+  });
+});
+
+describe("TaskDrawerPanel after a timeout (#564)", () => {
+  it("shows the task the server saved anyway and keeps the drawer open", async () => {
+    const wrapper = apiWrapper(api);
+    client = wrapper.client;
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    render(<TaskDrawerPanel taskId={null} onClose={onClose} onDelete={onDelete} />, {
+      wrapper: wrapper.Wrapper,
+    });
+    await userEvent.type(screen.getByLabelText("Title"), "New one");
+    api.timeOutNext("POST");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Check whether your change/);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.tasks });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});

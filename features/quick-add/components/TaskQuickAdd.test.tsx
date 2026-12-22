@@ -2,10 +2,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { onlineManager, type QueryClient } from "@tanstack/react-query";
-import { queryKeys } from "@/lib/api/queries";
+import { QueryObserver, onlineManager, type QueryClient } from "@tanstack/react-query";
+import { listTasks, queryKeys } from "@/lib/api/queries";
 import type { Task } from "@/lib/types";
-import { makeLabel } from "@/lib/test/factories";
+import { makeLabel, makeTask } from "@/lib/test/factories";
 import { apiWrapper, createFakeApi, type FakeApi } from "@/lib/test/fakeApi";
 import TaskQuickAdd from "@/features/quick-add/components/TaskQuickAdd";
 
@@ -119,5 +119,36 @@ describe("TaskQuickAdd errors and refetches (#564)", () => {
     expect(invalidate).not.toHaveBeenCalledWith({ queryKey: queryKeys.tasks });
     finish();
     await change;
+    // Put off, not dropped: the series' tasks still have to show up.
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.tasks }));
+  });
+
+  it("shows the series' tasks when the quick add before it is already refetching", async () => {
+    const input = renderBar();
+    // The list the running refetch brings was read before the series existed.
+    const answers: (() => void)[] = [];
+    const real = api.fetch;
+    let holdReads = true;
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      const response = await real(path, init);
+      if (holdReads && path === "/api/v1/tasks" && (init?.method ?? "GET") === "GET") {
+        await new Promise<void>((resolve) => answers.push(resolve));
+      }
+      return response;
+    });
+    // Something on screen shows the list, so an invalidated list is loaded again.
+    const stop = new QueryObserver<Task[]>(client, {
+      queryKey: queryKeys.tasks,
+      queryFn: () => listTasks(),
+    }).subscribe(() => {});
+    await userEvent.type(input, "Buy milk{Enter}");
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await userEvent.type(input, "Gym every mon 7am{Enter}");
+    await screen.findByText(/Series “Gym”/);
+    api.tasks = [...api.tasks, makeTask({ id: "occurrence", title: "Gym" })];
+    holdReads = false;
+    answers.forEach((answer) => answer());
+    await waitFor(() => expect(cached().map((t) => t.title)).toEqual(["Buy milk", "Gym"]));
+    stop();
   });
 });

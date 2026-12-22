@@ -4,7 +4,7 @@ import { useCallback } from "react";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import type { TaskSeries } from "@/lib/types";
 import { messageOf, offlineError } from "@/lib/api/client";
-import { queryKeys } from "@/lib/api/queries";
+import { invalidateWhenSettled, queryKeys, refetchAfterTimeout } from "@/lib/api/queries";
 import { createSeries, deleteSeries } from "@/lib/api/series";
 import { formatRecurrenceRule } from "@/features/series/lib/formatRecurrenceRule";
 import type { QuickAddResult } from "@/features/quick-add/lib/parseQuickAdd";
@@ -33,16 +33,14 @@ export function useAddSeries(): (result: QuickAddResult) => Promise<TaskSeries |
       if (!seriesFromQuickAdd(result)) return null;
       if (!onlineManager.isOnline()) throw offlineError();
       const refetch = (...keys: (readonly string[])[]) => {
-        for (const queryKey of keys) {
-          // A change of this list is still being sent, e.g. a quick add (#564): it refetches the
-          // list when it's done, and doing it now would hide the change for a moment.
-          if (client.isMutating({ mutationKey: queryKey }) > 0) continue;
-          void client.invalidateQueries({ queryKey });
-        }
+        for (const queryKey of keys) invalidateWhenSettled(client, queryKey);
       };
       const { result: resolved, created } = await withNewLabels(result);
       if (created.length > 0) refetch(queryKeys.labels);
-      const series = await createSeries(seriesFromQuickAdd(resolved)!);
+      const series = await createSeries(seriesFromQuickAdd(resolved)!).catch((error: unknown) => {
+        refetchAfterTimeout(client, error, queryKeys.tasks, queryKeys.series);
+        throw error;
+      });
       refetch(queryKeys.tasks, queryKeys.series);
       const rule = formatRecurrenceRule(series.recurrence);
       notify(`Series “${series.title}” · ${rule}${newLabelsNote(created)}`, {
@@ -51,7 +49,10 @@ export function useAddSeries(): (result: QuickAddResult) => Promise<TaskSeries |
           onAction: () =>
             deleteSeries(series.id, "all").then(
               () => refetch(queryKeys.tasks, queryKeys.series),
-              (error: unknown) => notify(messageOf(error, `Couldn't undo “${series.title}”.`)),
+              (error: unknown) => {
+                notify(messageOf(error, `Couldn't undo “${series.title}”.`));
+                refetchAfterTimeout(client, error, queryKeys.tasks, queryKeys.series);
+              },
             ),
         },
       });

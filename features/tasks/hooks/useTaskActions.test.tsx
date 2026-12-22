@@ -106,6 +106,42 @@ describe("order and retry (#564)", () => {
     expect(await screen.findByText("Deleted “Call mom”")).toBeTruthy();
   });
 
+  it("brings back only the task when its delete fails, not the list from before", async () => {
+    const gate = api.hold();
+    api.failNext("DELETE");
+    const { result } = renderHook(() => ({ remove: useDeleteTask(), create: useCreateTask() }), {
+      wrapper: Wrapper,
+    });
+    act(() => result.current.remove(cached()[0]));
+    await waitFor(() => expect(cached()).toEqual([]));
+    act(() => {
+      result.current.create({ title: "Buy milk" });
+    });
+    await waitFor(() => expect(cached()).toHaveLength(1));
+    vi.spyOn(client, "invalidateQueries").mockResolvedValue(undefined); // no refetch to hide it
+    gate.release();
+    await screen.findByText("Couldn't delete “Call mom”.");
+    expect(cached().map((t) => t.title)).toEqual(["Call mom", "Buy milk"]);
+  });
+
+  it("sends Undo only after the change before it was answered", async () => {
+    api.tasks = [...api.tasks, makeTask({ id: "b", title: "Run" })];
+    client.setQueryData(queryKeys.tasks, api.tasks);
+    const { result } = renderHook(() => ({ patch: usePatchTask(), remove: useDeleteTask() }), {
+      wrapper: Wrapper,
+    });
+    act(() => result.current.remove(cached()[0]));
+    const undo = await screen.findByRole("button", { name: "Undo" });
+    const gate = api.hold();
+    act(() => result.current.patch.mutate({ id: "b", patch: { status: "done" } }));
+    await waitFor(() => expect(api.writes()).toContain("PATCH /api/v1/tasks/b"));
+    await userEvent.click(undo);
+    await waitFor(() => expect(cached()).toHaveLength(2));
+    expect(api.writes()).not.toContain("POST /api/v1/tasks/a/restore");
+    gate.release();
+    await waitFor(() => expect(api.writes()).toContain("POST /api/v1/tasks/a/restore"));
+  });
+
   it("offers Retry for a create the server failed on, which adds the task once", async () => {
     api.failNext("POST");
     const { result } = renderHook(() => useCreateTask(), { wrapper: Wrapper });

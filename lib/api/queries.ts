@@ -56,14 +56,47 @@ export async function loadFreshList<T>(
   const cached = client.getQueryData<T[]>(queryKey);
   if (cached === undefined) return client.fetchQuery({ queryKey, queryFn });
   if (!onlineManager.isOnline() || client.isMutating({ mutationKey: queryKey }) > 0) return cached;
+  // A change made while waiting may have updated the cache.
+  const latest = () => client.getQueryData<T[]>(queryKey) ?? cached;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const giveUp = new Promise<T[]>((resolve) => {
-    timer = setTimeout(() => resolve(cached), waitMs);
+    timer = setTimeout(() => resolve(latest()), waitMs);
   });
   const fresh = client
     .fetchQuery({ queryKey, queryFn, staleTime: STALE_MS, retry: false })
-    .catch(() => cached);
+    .catch(latest);
   return Promise.race([fresh, giveUp]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Loads a list again, but never while a change of it is still being sent: that would hide the
+ * change for a moment (#564). Then it waits for the last one instead of leaving the refetch to
+ * it — the refetch of that change may already be running and miss what the caller just saved.
+ */
+export function invalidateWhenSettled(client: QueryClient, queryKey: readonly string[]): void {
+  const settled = () => client.isMutating({ mutationKey: queryKey }) === 0;
+  if (settled()) {
+    void client.invalidateQueries({ queryKey });
+    return;
+  }
+  const unsubscribe = client.getMutationCache().subscribe(() => {
+    if (!settled()) return;
+    unsubscribe();
+    void client.invalidateQueries({ queryKey });
+  });
+}
+
+/**
+ * After a timeout the server may have saved the change anyway (#564). Loads the lists it touches
+ * again, so the person can check that before trying again. Other errors changed nothing.
+ */
+export function refetchAfterTimeout(
+  client: QueryClient,
+  error: unknown,
+  ...queryKeys: (readonly string[])[]
+): void {
+  if (!(error instanceof ApiRequestError) || error.code !== "timeout") return;
+  for (const queryKey of queryKeys) invalidateWhenSettled(client, queryKey);
 }
 
 /** How often a failed read is tried again: twice for no answer / 5xx, never for a 4xx or a timeout. */

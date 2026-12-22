@@ -192,3 +192,19 @@ describe("ImportSection on the API (#553)", () => {
     expect(await screen.findByText("The request body is larger than 5 MB.")).toBeTruthy();
   });
 });
+
+describe("ImportSection after a timeout (#564)", () => {
+  it("loads everything again and doesn't claim that nothing changed", async () => {
+    const input = setup();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    await choose(input, backupText(["New"]));
+    await screen.findByText(/In your account now:/);
+    api.timeOutNext("PUT");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Replace everything with this file" }),
+    );
+    expect(await screen.findByText(/Check whether your change was saved/)).toBeTruthy();
+    expect(screen.queryByText(/was not changed/)).toBeNull();
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: [] });
+  });
+});

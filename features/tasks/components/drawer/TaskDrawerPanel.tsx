@@ -5,7 +5,7 @@ import Link from "next/link";
 import { onlineManager, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { messageOf, offlineError } from "@/lib/api/client";
-import { listTasks, loadFreshList, queryKeys } from "@/lib/api/queries";
+import { listTasks, loadFreshList, queryKeys, refetchAfterTimeout } from "@/lib/api/queries";
 import { createTask, patchTask } from "@/lib/api/tasks";
 import { createSeries } from "@/lib/api/series";
 import { useLabels } from "@/hooks/useServerData";
@@ -289,6 +289,7 @@ export default function TaskDrawerPanel({ taskId, onClose, onDelete }: TaskDrawe
     } catch (saveError) {
       setSaving(false);
       setError(messageOf(saveError, SAVE_FAILED));
+      refetchAfterTimeout(client, saveError, queryKeys.tasks, queryKeys.series);
     }
   }
 

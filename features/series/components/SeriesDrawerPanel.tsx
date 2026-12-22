@@ -5,7 +5,7 @@ import Link from "next/link";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { messageOf, offlineError } from "@/lib/api/client";
-import { listSeries, loadFreshList, queryKeys } from "@/lib/api/queries";
+import { listSeries, loadFreshList, queryKeys, refetchAfterTimeout } from "@/lib/api/queries";
 import {
   deleteSeries,
   getSeriesOccurrences,
@@ -188,6 +188,7 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
     } catch (saveError) {
       setSaving(false);
       setError(messageOf(saveError, "Couldn't save this series — check the fields and try again."));
+      refetchAfterTimeout(client, saveError, queryKeys.series, queryKeys.tasks);
     }
   }
 
@@ -219,6 +220,7 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
     } catch (deleteError) {
       setDeleting(false);
       setError(messageOf(deleteError, "Couldn't delete this series — try again."));
+      refetchAfterTimeout(client, deleteError, queryKeys.series, queryKeys.tasks);
     }
   }
 

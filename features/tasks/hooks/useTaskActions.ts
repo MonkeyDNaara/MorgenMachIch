@@ -150,6 +150,7 @@ export function useDeleteTask(): (task: Task) => void {
     queryKey: queryKeys.tasks,
     serial: true,
     apply: (tasks, task) => (tasks.some((t) => t.id === task.id) ? tasks : [...tasks, task]),
+    rollback: (tasks, task) => tasks.filter((t) => t.id !== task.id),
     errorMessage: (task) => `Couldn't bring back “${task.title}”.`,
   });
   const remove = useOptimisticMutation<Task, void, Task[]>({
@@ -157,6 +158,12 @@ export function useDeleteTask(): (task: Task) => void {
     queryKey: queryKeys.tasks,
     serial: true,
     apply: (tasks, task) => tasks.filter((t) => t.id !== task.id),
+    // Only this task comes back: other changes may have been made while the delete waited (#564).
+    rollback: (tasks, task, previous) => {
+      const index = previous.findIndex((t) => t.id === task.id);
+      if (index < 0 || tasks.some((t) => t.id === task.id)) return tasks;
+      return [...tasks.slice(0, index), previous[index], ...tasks.slice(index)];
+    },
     refuse: (task) => refuseTemp(task.id),
     errorMessage: (task) => `Couldn't delete “${task.title}”.`,
     onSuccess: (_data, task) =>
