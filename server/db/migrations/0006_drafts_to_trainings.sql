@@ -9,12 +9,15 @@ DECLARE
   candidate text;
   n integer;
   exercise_count integer;
+  round_count integer;
   new_id uuid;
 BEGIN
   FOR draft IN
     SELECT * FROM "workouts"
     WHERE "status" = 'draft' AND "training_id" IS NULL AND "deleted_at" IS NULL
     ORDER BY "created_at", "id"
+    -- The app stays live: a session that is completed right now is waited for, then skipped.
+    FOR UPDATE
   LOOP
     base := coalesce(
       nullif(btrim(draft."title"), ''),
@@ -35,15 +38,20 @@ BEGIN
     END LOOP;
 
     new_id := gen_random_uuid();
-    SELECT least(count(DISTINCT "exercise_id"), 50) INTO exercise_count
+    SELECT least(count(DISTINCT "exercise_id"), 50), max("round")
+    INTO exercise_count, round_count
     FROM "workout_sets" WHERE "workout_id" = draft."id";
 
     INSERT INTO "trainings"
       ("id", "user_id", "name", "format", "work_s", "rest_s", "rounds", "created_at", "source")
     VALUES (
       new_id, draft."user_id", candidate, draft."format", draft."work_s", draft."rest_s",
-      -- Rounds times exercises is at most 500, otherwise the app could not read the training.
-      least(draft."rounds", 500 / greatest(exercise_count, 1)),
+      -- Without a number the highest round of the sets counts; without sets it stays empty
+      -- (`least` alone would ignore the NULL). Above 100 rounds, or 500 rounds times exercises,
+      -- the app could not read the training.
+      CASE WHEN coalesce(draft."rounds", round_count) IS NOT NULL THEN
+        least(coalesce(draft."rounds", round_count), 100, 500 / greatest(exercise_count, 1))
+      END,
       draft."created_at", draft."source"
     );
 

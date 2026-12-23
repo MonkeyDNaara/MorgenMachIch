@@ -170,6 +170,39 @@ describe("migration 0006_drafts_to_trainings", () => {
     expect(await api().getTrainings()).toMatchObject([{ rounds: 83 }]);
   });
 
+  it("takes missing rounds from the sets, and invents none without sets", async () => {
+    await workout(uuid(20), { title: "Three", rounds: null });
+    await sets(uuid(20), [
+      [SQUAT, 1, 0],
+      [SQUAT, 3, 0],
+    ]);
+    await workout(uuid(21), { title: "Empty", rounds: null, createdAt: "2026-12-02T08:00:00Z" });
+    await migrateDrafts();
+    expect(await api().getTrainings()).toMatchObject([
+      { name: "Three", rounds: 3 },
+      { name: "Empty", rounds: null, exercises: [] },
+    ]);
+  });
+
+  it("keeps an exercise that was deleted, and at most 50 exercises", async () => {
+    const ids = Array.from({ length: 51 }, (_, i) => uuid(100 + i));
+    for (const id of ids) {
+      await client.query(
+        `insert into exercises (id, user_id, name, deleted_at) values ($1, $2, $3, $4)`,
+        [id, ME, id, id === ids[0] ? BEFORE : null],
+      );
+    }
+    await workout(uuid(20), { rounds: 100 });
+    await sets(
+      uuid(20),
+      ids.map((id, position) => [id, 1, position]),
+    );
+    await migrateDrafts();
+    const [training] = await api().getTrainings();
+    expect(training.rounds).toBe(10);
+    expect(training.exercises.map((e) => e.exerciseId)).toEqual(ids.slice(0, 50));
+  });
+
   it("assigns completed sessions with the same name without changing them", async () => {
     await workout(uuid(20), { title: "Legs" });
     await workout(uuid(21), { title: "legs", status: "completed" });
