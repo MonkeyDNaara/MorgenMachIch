@@ -37,6 +37,8 @@ export const TRAINING_SESSIONS_MAX = 50;
  */
 const KEEP_UPDATED_AT = { updatedAt: sql`${workouts.updatedAt}` };
 
+type WeightRow = { exerciseId: string; weightKg: number | null; weightChangedAt: Date | null };
+
 /** Services for the user's own trainings (#570): the plans sessions are started from. */
 export function trainingServices(ctx: ServiceContext) {
   const { db, userId, source } = ctx;
@@ -105,15 +107,34 @@ export function trainingServices(ctx: ServiceContext) {
     return result.data;
   }
 
+  const weightRows = (tx: Database, trainingId: string): Promise<WeightRow[]> =>
+    tx
+      .select({
+        exerciseId: trainingExercises.exerciseId,
+        weightKg: trainingExercises.weightKg,
+        weightChangedAt: trainingExercises.weightChangedAt,
+      })
+      .from(trainingExercises)
+      .where(eq(trainingExercises.trainingId, trainingId));
+
+  /** Stores the list; an exercise that keeps its weight also keeps the time it was set (#573). */
   async function insertExercises(
     tx: Database,
-    trainingId: string,
-    list: TrainingExercise[],
+    training: Training,
+    before: WeightRow[] = [],
   ): Promise<void> {
-    if (list.length === 0) return;
-    await tx
-      .insert(trainingExercises)
-      .values(list.map((exercise, i) => trainingExerciseToRow(trainingId, i, exercise)));
+    if (training.exercises.length === 0) return;
+    const now = new Date(training.updatedAt);
+    const changedAt = ({ exerciseId, weightKg }: TrainingExercise) => {
+      const same = before.find((b) => b.exerciseId === exerciseId && b.weightKg === weightKg);
+      return same ? same.weightChangedAt : now;
+    };
+    await tx.insert(trainingExercises).values(
+      training.exercises.map((exercise, i) => ({
+        ...trainingExerciseToRow(training.id, i, exercise),
+        weightChangedAt: changedAt(exercise),
+      })),
+    );
   }
 
   /** Completed sessions with the training's name that belong to no training yet join it. */
@@ -167,7 +188,7 @@ export function trainingServices(ctx: ServiceContext) {
         path: "exercises",
       });
       await tx.insert(trainings).values(trainingToRow(training, { userId, source }));
-      await insertExercises(tx, training.id, training.exercises);
+      await insertExercises(tx, training);
       await assignWorkouts(tx, training);
       return training;
     });
@@ -209,8 +230,9 @@ export function trainingServices(ctx: ServiceContext) {
           path: "exercises",
           alreadyUsed: current.exercises,
         });
+        const before = await weightRows(tx, next.id);
         await tx.delete(trainingExercises).where(eq(trainingExercises.trainingId, next.id));
-        await insertExercises(tx, next.id, next.exercises);
+        await insertExercises(tx, next, before);
       }
       if (normalizeTrainingName(next.name) !== normalizeTrainingName(current.name)) {
         await assignWorkouts(tx, next);
@@ -249,8 +271,8 @@ export function trainingServices(ctx: ServiceContext) {
   /**
    * Starts a session on the local day `date`, or returns the open one (`created: false`).
    * The session is a copy: a set per round and exercise with the heaviest weight of the last
-   * completed session, or the training's weight for an exercise that wasn't in it. Reps start
-   * empty, because only entered reps count as done.
+   * completed session, or the training's weight when the exercise wasn't in it or its weight was
+   * changed in the training since (#573). Reps start empty: only entered reps count as done.
    */
   async function startTraining(
     id: string,
@@ -290,7 +312,7 @@ export function trainingServices(ctx: ServiceContext) {
         completedAt: null,
         createdAt: now,
         updatedAt: now,
-        sets: startSets(training, last),
+        sets: startSets(training, last, await weightRows(tx, id)),
       });
       if (!result.success) throw new ValidationError("workout", result.error);
       const row = workoutToRow(result.data, { userId, source });
@@ -325,7 +347,11 @@ export function trainingServices(ctx: ServiceContext) {
 }
 
 /** A set per round and exercise, with the weights to start with and empty reps. */
-function startSets(training: Training, last: Workout | undefined): WorkoutSet[] {
+function startSets(
+  training: Training,
+  last: Workout | undefined,
+  planned: WeightRow[],
+): WorkoutSet[] {
   const lastWeights = new Map<string, number | null>();
   for (const { exerciseId, weightKg } of last?.sets ?? []) {
     const heaviest = lastWeights.get(exerciseId) ?? null;
@@ -333,6 +359,13 @@ function startSets(training: Training, last: Workout | undefined): WorkoutSet[] 
       exerciseId,
       weightKg !== null && (heaviest === null || weightKg > heaviest) ? weightKg : heaviest,
     );
+  }
+  // A weight changed in the training after the last session is newer than what was lifted then.
+  const lastDone = last?.completedAt ? new Date(last.completedAt) : null;
+  for (const { exerciseId, weightKg, weightChangedAt } of planned) {
+    if (weightKg !== null && weightChangedAt && lastDone && weightChangedAt > lastDone) {
+      lastWeights.delete(exerciseId);
+    }
   }
   return Array.from({ length: training.rounds ?? 1 }, (_, i) =>
     training.exercises.map(({ exerciseId, weightKg }, position) => ({

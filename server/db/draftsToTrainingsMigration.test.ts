@@ -21,7 +21,12 @@ const migration = (tag: string) => readFileSync(resolve(FOLDER, `${tag}.sql`), "
 let client: PGlite;
 const api = (userId = ME) =>
   services({ db: drizzle(client, { schema }), userId, source: "ui" as const });
-const migrateDrafts = () => client.exec(migration(TAG));
+/** Migrations after 0006: the services that read the result need the current tables. */
+let later: string[] = [];
+async function migrateDrafts() {
+  await client.exec(migration(TAG));
+  for (const tag of later.splice(0)) await client.exec(migration(tag));
+}
 
 type Values = Partial<{
   user: string;
@@ -82,6 +87,7 @@ beforeEach(async () => {
   `);
   const index = entries.findIndex((entry) => entry.tag === TAG);
   for (const { tag } of entries.slice(0, index)) await client.exec(migration(tag));
+  later = entries.slice(index + 1).map(({ tag }) => tag);
   await client.exec(`
     insert into exercises (id, user_id, name) values
       ('${SQUAT}', '${ME}', 'Goblet squat'), ('${ROW}', '${ME}', 'One-arm row');

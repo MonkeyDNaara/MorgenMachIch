@@ -192,7 +192,8 @@ position 0-based, `weightKg` at most two decimals). Workout routes are owner-onl
   since the server doesn't know the time zone; without it `date` stays, an invalid one is a `422`.
   Idempotent: completing again returns the workout unchanged, whatever `date` is sent. **Reopen**
   (#433) is its Undo: the workout is a draft again (`completedAt: null`) and keeps its `date`; a
-  draft stays as it is. Reopen takes no body. Like every `POST`, both need
+  draft stays as it is. While another session of the same training is open, it is a `409 conflict`
+  (#573). Reopen takes no body. Like every `POST`, both need
   `Content-Type: application/json` (else `415`), also without a body.
 - **Template** ("Repeat last training") is an unsaved draft from that workout: `{ title, format,
 workS, restS, rounds, sourceWorkoutId, sets }` with `reps: null` and `lastReps` as the hint.
@@ -217,7 +218,7 @@ completed workouts, never the trainings. Lists are oldest first.
   deleted with it.
 - **Start** creates a draft on the local day `date`: a set per round and exercise, `reps: null`, the
   heaviest weight of the training's last completed session, or the training's weight for an
-  exercise that wasn't in it. While a session is open, it is returned with `200` and `date` is
+  exercise that wasn't in it or whose weight was changed in the training since (#573). While a session is open, it is returned with `200` and `date` is
   ignored. The session is a `Workout`: edit, complete or delete it with the workout routes.
 - **Workouts** are the last `limit` completed sessions of the training.
 
