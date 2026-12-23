@@ -249,14 +249,18 @@ describe("update", () => {
 });
 
 describe("delete", () => {
-  it("keeps the sessions, and a new training with the name takes the completed ones over", async () => {
+  it("discards the open session, and a new training with the name takes the completed ones over", async () => {
     const training = await me.createTraining(newTraining({ exercises: [plan(squat, 10)] }));
     const first = await me.startTraining(training.id, { date: "2026-12-21" });
     const done = await me.completeWorkout(first.workout.id);
     const { workout: open } = await me.startTraining(training.id, { date: "2026-12-22" });
+    at("2026-12-22T09:00:00Z");
     await me.deleteTraining(training.id);
     expect(await me.getTrainings()).toEqual([]);
-    expect(await me.getWorkouts()).toEqual([open, done]);
+    expect(await me.getWorkouts()).toEqual([done]);
+    const feed = await me.listWorkoutChanges("2026-12-22T08:30:00Z", new Date());
+    expect(feed.deleted.map((d) => d.id)).toEqual([open.id]);
+    expect(feed.items).toEqual([]);
     expect(await me.getProgression(squat.id)).toHaveLength(1);
     await expect(me.deleteTraining(training.id)).rejects.toThrow(NotFoundError);
     const again = await me.createTraining(newTraining());

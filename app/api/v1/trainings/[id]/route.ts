@@ -15,7 +15,7 @@ export const PATCH = handle<Params>({ access: "session" }, async ({ api, request
   return ok(await api.updateTraining(params.id, patch));
 });
 
-/** `DELETE /api/v1/trainings/{id}`: soft delete; its sessions stay (204). */
+/** `DELETE /api/v1/trainings/{id}`: soft delete; completed sessions stay, an open one goes (204). */
 export const DELETE = handle<Params>({ access: "delete" }, async ({ api, request, params }) => {
   requireOwner(getOwnerId(), api.ctx.userId);
   readQuery(request, []);

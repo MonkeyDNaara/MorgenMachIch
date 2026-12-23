@@ -213,7 +213,8 @@ completed workouts, never the trainings. Lists are oldest first.
   path `name`), at most 50 exercises and 500 sets (rounds × exercises). Completed workouts with
   that title that belong to no training yet are assigned to it.
 - **Patch** changes only future sessions; a session is a copy. A new name also assigns workouts.
-- **Delete** is a soft delete: its sessions stay, without a training.
+- **Delete** is a soft delete: completed sessions stay, without a training; an open session is
+  deleted with it.
 - **Start** creates a draft on the local day `date`: a set per round and exercise, `reps: null`, the
   heaviest weight of the training's last completed session, or the training's weight for an
   exercise that wasn't in it. While a session is open, it is returned with `200` and `date` is
