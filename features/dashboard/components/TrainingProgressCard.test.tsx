@@ -30,8 +30,9 @@ afterEach(() => {
 
 const show = (api: Parameters<typeof fakeApi>[0]) =>
   render(<TrainingProgressCard fetchImpl={fakeApi(api)} />);
-const pointsOf = (chart: string) =>
-  within(screen.getByRole("list", { name: chart }))
+/** Waits for the chart: it is drawn only after its width was measured, later than the dropdown. */
+const pointsOf = async (chart: string) =>
+  within(await screen.findByRole("list", { name: chart }))
     .getAllByRole("listitem")
     .map((point) => point.getAttribute("aria-label"));
 const dropdown = () => screen.findByRole("combobox", { name: "Show progress of" });
@@ -51,7 +52,7 @@ describe("TrainingProgressCard (#434)", () => {
       sessions: [heavier("b", "2026-12-21"), session("a", "2026-12-14")],
     });
     await dropdown();
-    expect(pointsOf("Total weight and total reps, by session")).toEqual([
+    expect(await pointsOf("Total weight and total reps, by session")).toEqual([
       "334 kg · 53 reps · Legs · Mon 14 Dec",
       "460 kg · 53 reps · Legs · Mon 21 Dec",
     ]);
@@ -65,16 +66,18 @@ describe("TrainingProgressCard (#434)", () => {
     const push = { ...session("b", "2026-12-21"), title: "Push" };
     show({ trainings: [training()], sessions: [push, session("a", "2026-12-14")] });
     await userEvent.selectOptions(await dropdown(), "training:push");
-    expect(pointsOf("Total weight and total reps, by session")).toEqual([
+    expect(await pointsOf("Total weight and total reps, by session")).toEqual([
       "334 kg · 53 reps · Push · Mon 21 Dec",
     ]);
     await userEvent.selectOptions(await dropdown(), `exercise:${SQUAT.id}`);
-    expect(pointsOf("Weight, avg per round and reps, avg per round, by session")[0]).toBe(
+    expect((await pointsOf("Weight, avg per round and reps, avg per round, by session"))[0]).toBe(
       "14,5 kg · 11,5 reps · Legs · Mon 14 Dec",
     );
     // Without weight only the reps are left.
     await userEvent.selectOptions(await dropdown(), `exercise:${ROW.id}`);
-    expect(pointsOf("Reps, avg per round, by session")[0]).toBe("10 reps · Legs · Mon 14 Dec");
+    expect((await pointsOf("Reps, avg per round, by session"))[0]).toBe(
+      "10 reps · Legs · Mon 14 Dec",
+    );
     expect(screen.queryByText("Weight, avg per round")).toBeNull();
   });
 
@@ -85,9 +88,9 @@ describe("TrainingProgressCard (#434)", () => {
     });
     await dropdown();
     const all = "Total weight and total reps, by session";
-    expect(pointsOf(all)).toHaveLength(1);
+    expect(await pointsOf(all)).toHaveLength(1);
     await userEvent.click(screen.getByRole("radio", { name: "All" }));
-    expect(pointsOf(all)).toHaveLength(2);
+    expect(await pointsOf(all)).toHaveLength(2);
     await userEvent.click(screen.getByRole("radio", { name: "4 weeks" }));
     expect(screen.getByText("Not trained in this period.")).toBeTruthy();
   });
