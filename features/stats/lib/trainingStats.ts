@@ -12,6 +12,13 @@ import { addLocalDays, startOfLocalWeek } from "@/features/stats/lib/stats";
 
 export type TrainingPeriod = "4w" | "12w" | "all";
 
+/** The options of the period switch, shared by /stats/training and the dashboard card (#434). */
+export const TRAINING_PERIODS = [
+  { value: "4w", label: "4 weeks" },
+  { value: "12w", label: "12 weeks" },
+  { value: "all", label: "All" },
+] as const;
+
 const PERIOD_WEEKS = { "4w": 4, "12w": 12 } as const;
 
 /** A stored day (`YYYY-MM-DD`) as local midnight, without a time zone shift. */

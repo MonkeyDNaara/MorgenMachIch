@@ -180,12 +180,16 @@ export default function ExerciseProgress({
             points={points.map((point) => ({
               key: point.session.id,
               date: dayToDate(point.session.date),
-              value: weighted ? (point.weightKg ?? 0) : point.reps,
               description: describe(point),
             }))}
+            lines={[
+              {
+                values: points.map((point) => (weighted ? (point.weightKg ?? 0) : point.reps)),
+                formatTick: (value) => (weighted ? `${formatWeight(value)} kg` : String(value)),
+                minStep: weighted ? 0.5 : 1,
+              },
+            ]}
             label={`${name}, best set of each session`}
-            formatTick={(value) => (weighted ? `${formatWeight(value)} kg` : String(value))}
-            minStep={weighted ? 0.5 : 1}
           />
           <ValueTable
             key={`table-${exerciseId}-${points.length}`}
