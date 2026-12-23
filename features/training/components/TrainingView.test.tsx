@@ -1,147 +1,146 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import TrainingView from "@/features/training/components/TrainingView";
-import type { Workout, WorkoutTemplate } from "@/lib/types/training";
+import { localDay } from "@/features/training/lib/trainingSummary";
+import { answer, fakeApi, SQUAT, session, training } from "@/features/training/test/fakeApi";
 
 const push = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 
-afterEach(() => {
-  cleanup();
-  push.mockReset();
+beforeEach(() => push.mockReset());
+afterEach(cleanup);
+
+const card = async (name: string) => within(await screen.findByRole("article", { name }));
+
+describe("TrainingView (#572)", () => {
+  it("lists the trainings with their settings, edit and Start", async () => {
+    render(<TrainingView fetchImpl={fakeApi({ trainings: [training()] })} />);
+    const legs = await card("Legs");
+    expect(legs.getByText("2 exercises · 3 rounds · 40 s work / 20 s rest")).toBeTruthy();
+    expect(legs.getByRole("button", { name: "Start Legs" })).toBeTruthy();
+    expect(legs.getByRole("link", { name: "Edit Legs" }).getAttribute("href")).toBe(
+      "/training/edit/t1",
+    );
+    expect(screen.getByRole("link", { name: "New training" }).getAttribute("href")).toBe(
+      "/training/new",
+    );
+    expect(screen.queryByText(/Repeat last|template/i)).toBeNull();
+  });
+
+  it("starts a session on the local day and opens it", async () => {
+    const api = fakeApi({ trainings: [training()] });
+    render(<TrainingView fetchImpl={api} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Start Legs" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/training/w-new"));
+    const [url, init] = api.mock.calls.find(([, i]) => i?.method === "POST") ?? [];
+    expect(url).toBe("/api/v1/trainings/t1/start");
+    expect(JSON.parse(String(init?.body))).toEqual({ date: localDay() });
+  });
+
+  it("shows Continue for an open session and links into it", async () => {
+    render(
+      <TrainingView fetchImpl={fakeApi({ trainings: [training({ openWorkoutId: "w9" })] })} />,
+    );
+    const link = await screen.findByRole("link", { name: "Continue Legs" });
+    expect(link.getAttribute("href")).toBe("/training/w9");
+    expect(screen.queryByRole("button", { name: "Start Legs" })).toBeNull();
+  });
+
+  it("says when starting failed and can be tried again", async () => {
+    const api = fakeApi({
+      trainings: [training()],
+      "POST /api/v1/trainings/t1/start": () =>
+        answer(503, { error: { code: "unavailable", message: "Try later." } }),
+    });
+    render(<TrainingView fetchImpl={api} />);
+    const button = await screen.findByRole("button", { name: "Start Legs" });
+    fireEvent.click(button);
+    expect((await screen.findByRole("alert")).textContent).toBe("Try later.");
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("shows the empty state with New training", async () => {
+    render(<TrainingView fetchImpl={fakeApi({})} />);
+    expect(await screen.findByText("No trainings yet.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "New training" })).toBeTruthy();
+  });
+
+  it("shows the error with a retry that loads again", async () => {
+    let calls = 0;
+    const api = fakeApi({
+      "GET /api/v1/trainings": () =>
+        ++calls === 1
+          ? answer(503, { error: { code: "unavailable", message: "Try later." } })
+          : answer(200, { data: [training()] }),
+    });
+    render(<TrainingView fetchImpl={api} />);
+    expect(await screen.findByText("Try later.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("article", { name: "Legs" })).toBeTruthy();
+  });
 });
 
-const EXERCISES = ["a", "b", "c", "d", "e", "f"].map(
-  (c) => `8d0f6c1e-0000-4000-8000-00000000000${c}`,
-);
+describe("last sessions (#572)", () => {
+  const open = async () =>
+    fireEvent.click(await screen.findByRole("button", { name: "Last sessions of Legs" }));
 
-function workout(overrides: Partial<Workout> = {}): Workout {
-  return {
-    id: "8d0f6c1e-0000-4000-8000-0000000000aa",
-    date: "2026-12-08",
-    title: "Circuit 40/20",
-    format: "circuit",
-    status: "completed",
-    workS: 40,
-    restS: 20,
-    rounds: 3,
-    durationMin: 29,
-    notes: null,
-    completedAt: "2026-12-08T18:30:00.000Z",
-    createdAt: "2026-12-08T18:00:00.000Z",
-    updatedAt: "2026-12-08T18:30:00.000Z",
-    sets: [1, 2, 3].flatMap((round) =>
-      EXERCISES.map((exerciseId, position) => ({
-        exerciseId,
-        round,
-        position,
-        reps: 12,
-        weightKg: position === 0 ? 14 : null,
-        durationS: null,
-        distanceM: null,
-      })),
-    ),
-    ...overrides,
-  };
-}
-
-const answer = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-
-/** A fake API: `GET /api/v1/workouts` answers `list`, the rest by route. */
-function fakeApi(list: Workout[] | "fail") {
-  const created = workout({
-    id: "8d0f6c1e-0000-4000-8000-0000000000cc",
-    status: "draft",
-    completedAt: null,
-    date: "2026-12-10",
-  });
-  return vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
-    const path = String(url);
-    if (path === "/api/v1/workouts" && init?.method === "GET") {
-      return list === "fail"
-        ? answer(503, { error: { code: "unavailable", message: "Try later." } })
-        : answer(200, { data: list });
-    }
-    if (path.endsWith("/template")) {
-      const source = workout();
-      const template: WorkoutTemplate = {
-        title: source.title,
-        format: source.format,
-        workS: source.workS,
-        restS: source.restS,
-        rounds: source.rounds,
-        sourceWorkoutId: source.id,
-        sets: source.sets.map((set) => ({ ...set, reps: null, lastReps: set.reps })),
-      };
-      return answer(200, { data: template });
-    }
-    return answer(201, {
-      data: { ...created, sets: init?.body ? (JSON.parse(String(init.body)).sets ?? []) : [] },
+  it("reads them on request and shows day, duration, reps and weight; the newest is open", async () => {
+    const api = fakeApi({
+      trainings: [training()],
+      sessions: [session("w2", "2026-12-21"), session("w1", "2026-12-19")],
     });
-  });
-}
+    render(<TrainingView fetchImpl={api} />);
+    await screen.findByRole("article", { name: "Legs" });
+    const read = () => api.mock.calls.filter(([url]) => String(url).endsWith("/workouts")).length;
+    expect(read()).toBe(0);
+    await open();
+    const newest = await screen.findByRole("button", { name: /Mon 21 Dec\s*29 min/ });
+    const older = screen.getByRole("button", { name: /Sat 19 Dec/ });
+    expect(newest.getAttribute("aria-expanded")).toBe("true");
+    expect(older.getAttribute("aria-expanded")).toBe("false");
+    // Hidden details are not in the accessibility tree: one table, the newest one's.
+    const table = within(screen.getByRole("table"));
+    expect(table.getByRole("rowheader", { name: "Goblet squat" })).toBeTruthy();
+    expect(table.getByText("12 · 11 · –")).toBeTruthy();
+    expect(table.getByText("14,5 kg")).toBeTruthy();
+    fireEvent.click(older);
+    expect(screen.getAllByRole("table")).toHaveLength(2);
 
-describe("TrainingView (#510)", () => {
-  it("offers to repeat the last completed training and opens the new draft", async () => {
-    const fetchImpl = fakeApi([workout()]);
-    render(<TrainingView fetchImpl={fetchImpl} />);
-    const repeat = await screen.findByRole("button", { name: "Repeat last: Circuit 40/20" });
-    expect(
-      screen.getByText("Tue 08 Dec · 6 exercises · 3 rounds · 40 s work / 20 s rest"),
-    ).toBeTruthy();
-
-    fireEvent.click(repeat);
-    await waitFor(() =>
-      expect(push).toHaveBeenCalledWith("/training/8d0f6c1e-0000-4000-8000-0000000000cc"),
-    );
-    const post = fetchImpl.mock.calls.find(([, init]) => init?.method === "POST");
-    const body = JSON.parse(String(post?.[1]?.body));
-    expect(body).toMatchObject({ format: "circuit", workS: 40, restS: 20, rounds: 3 });
-    expect(new Set(body.sets.map((s: { exerciseId: string }) => s.exerciseId)).size).toBe(6);
-    expect(body.sets[0]).toMatchObject({ weightKg: 14, reps: null });
-  });
-
-  it("shows only New training and the empty text without trainings", async () => {
-    render(<TrainingView fetchImpl={fakeApi([])} />);
-    expect(await screen.findByText("No trainings yet.")).toBeTruthy();
-    expect(screen.getByText("Start your first one.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "New training" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Repeat last/ })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Recent" })).toBeNull();
+    await open(); // closed
+    expect(screen.queryByRole("table")).toBeNull();
+    await open();
+    expect(read()).toBe(1);
   });
 
-  it("lists recent trainings with status chips; a draft links back into its session", async () => {
-    const draft = workout({
-      id: "8d0f6c1e-0000-4000-8000-0000000000dd",
-      title: "Mobility flow",
-      format: "flow",
-      status: "draft",
-      completedAt: null,
-      date: "2026-11-30",
+  it("shows a hint when there is none yet", async () => {
+    render(<TrainingView fetchImpl={fakeApi({ trainings: [training()] })} />);
+    await open();
+    expect(await screen.findByText(/No finished session yet/)).toBeTruthy();
+  });
+
+  it("can be tried again when loading fails", async () => {
+    let calls = 0;
+    const api = fakeApi({
+      trainings: [training()],
+      "GET /api/v1/trainings/t1/workouts": () =>
+        ++calls === 1 ? answer(500, {}) : answer(200, { data: [session("w1", "2026-12-19")] }),
     });
-    render(<TrainingView fetchImpl={fakeApi([workout(), draft])} />);
-    expect(await screen.findByText("Tue 08 Dec · 29 min · 18 sets")).toBeTruthy();
-    expect(screen.getByText("done")).toBeTruthy();
-    const link = screen.getByRole("link", { name: "Continue Mobility flow, draft" });
-    expect(link.getAttribute("href")).toBe("/training/8d0f6c1e-0000-4000-8000-0000000000dd");
-    expect(screen.getByText("Draft · started Mon 30 Nov")).toBeTruthy();
+    render(<TrainingView fetchImpl={api} />);
+    await open();
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("button", { name: /Sat 19 Dec/ })).toBeTruthy();
   });
 
-  it("New training starts a draft for today and opens it", async () => {
-    const fetchImpl = fakeApi([]);
-    render(<TrainingView fetchImpl={fetchImpl} />);
-    fireEvent.click(await screen.findByRole("button", { name: "New training" }));
-    await waitFor(() => expect(push).toHaveBeenCalled());
-    const post = fetchImpl.mock.calls.find(([, init]) => init?.method === "POST");
-    expect(JSON.parse(String(post?.[1]?.body)).format).toBe("circuit");
-  });
-
-  it("shows the error with a retry when loading fails", async () => {
-    render(<TrainingView fetchImpl={fakeApi("fail")} />);
-    expect(await screen.findByText("Trainings could not be loaded")).toBeTruthy();
-    expect(screen.getByText("Try later.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  it("names an exercise that was deleted since", async () => {
+    const api = fakeApi({
+      trainings: [training()],
+      exercises: [SQUAT],
+      sessions: [session("w1", "2026-12-19")],
+    });
+    render(<TrainingView fetchImpl={api} />);
+    await open();
+    expect(await screen.findByRole("rowheader", { name: "Deleted exercise" })).toBeTruthy();
   });
 });

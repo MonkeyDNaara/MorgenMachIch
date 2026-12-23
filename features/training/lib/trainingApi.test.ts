@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  draftFromTemplate,
+  deleteTraining,
   listWorkouts,
-  repeatWorkout,
-  startNewWorkout,
+  saveTraining,
+  startTraining,
   TrainingRequestError,
 } from "@/features/training/lib/trainingApi";
-import type { Workout, WorkoutTemplate } from "@/lib/types/training";
+import type { NewTraining, Workout } from "@/lib/types/training";
 
 const EXERCISE = "8d0f6c1e-0000-4000-8000-000000000001";
 
@@ -27,25 +27,13 @@ const workout: Workout = {
   sets: [],
 };
 
-const template: WorkoutTemplate = {
-  title: "Circuit 40/20",
-  format: "circuit",
-  workS: 40,
-  restS: 20,
+const legs: NewTraining = {
+  name: "Legs",
+  format: "sets",
+  workS: null,
+  restS: 60,
   rounds: 3,
-  sourceWorkoutId: "8d0f6c1e-0000-4000-8000-0000000000bb",
-  sets: [
-    {
-      exerciseId: EXERCISE,
-      round: 1,
-      position: 0,
-      reps: null,
-      weightKg: 14,
-      durationS: null,
-      distanceM: null,
-      lastReps: 12,
-    },
-  ],
+  exercises: [{ exerciseId: EXERCISE, reps: 12, weightKg: 14 }],
 };
 
 const answer = (status: number, body: unknown) =>
@@ -61,44 +49,38 @@ describe("training API (#510)", () => {
     );
   });
 
-  it("starts a new circuit draft for the given day with the JSON content type", async () => {
+  it("starts a training on the given day with the JSON content type", async () => {
     const fetchImpl = vi
       .fn<(url: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
       .mockResolvedValue(answer(201, { data: workout }));
-    await startNewWorkout("2026-12-10", fetchImpl);
+    expect(await startTraining("t/1", "2026-12-10", fetchImpl)).toEqual(workout);
     const [url, init] = fetchImpl.mock.calls[0];
-    expect(url).toBe("/api/v1/workouts");
+    expect(url).toBe("/api/v1/trainings/t%2F1/start");
     expect(init?.method).toBe("POST");
     expect(init?.headers).toEqual({ "Content-Type": "application/json" });
-    expect(JSON.parse(String(init?.body))).toEqual({
-      date: "2026-12-10",
-      format: "circuit",
-      workS: 40,
-      restS: 20,
-      rounds: 3,
-    });
+    expect(JSON.parse(String(init?.body))).toEqual({ date: "2026-12-10" });
   });
 
-  it("repeats a workout: reads its template, posts it for today without lastReps", async () => {
-    const fetchImpl = vi
-      .fn<(url: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
-      .mockResolvedValueOnce(answer(200, { data: template }))
-      .mockResolvedValueOnce(answer(201, { data: workout }));
-    expect(await repeatWorkout(template.sourceWorkoutId, "2026-12-10", fetchImpl)).toEqual(workout);
-    expect(fetchImpl.mock.calls[0][0]).toBe(
-      `/api/v1/workouts/${template.sourceWorkoutId}/template`,
+  it("deletes with an empty 204 answer", async () => {
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 204 }));
+    await expect(deleteTraining("t1", fetchImpl)).resolves.toBeUndefined();
+  });
+
+  it("names the field a 422 is about", async () => {
+    const issue = { path: "name", message: "Taken" };
+    const taken = vi.fn(async () =>
+      answer(422, {
+        error: { code: "validation", message: "Invalid training", details: { issues: [issue] } },
+      }),
     );
-    const body = JSON.parse(String(fetchImpl.mock.calls[1][1]?.body));
-    expect(body).toEqual(draftFromTemplate(template, "2026-12-10"));
-    expect(body.sets[0]).not.toHaveProperty("lastReps");
-    expect(body.sets[0]).toMatchObject({ exerciseId: EXERCISE, weightKg: 14, reps: null });
+    await expect(saveTraining(null, legs, taken)).rejects.toMatchObject({ error: { issue } });
   });
 
   it("turns the error contract, a network failure and a malformed answer into errors", async () => {
     const refused = vi.fn(async () =>
       answer(422, { error: { code: "validation", message: "Bad sets" } }),
     );
-    await expect(startNewWorkout("2026-12-10", refused)).rejects.toMatchObject({
+    await expect(startTraining("t1", "2026-12-10", refused)).rejects.toMatchObject({
       status: 422,
       error: { code: "validation", message: "Bad sets" },
     });

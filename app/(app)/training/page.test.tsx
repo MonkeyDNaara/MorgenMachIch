@@ -8,17 +8,26 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("@/features/training/components/TrainingView", () => ({ default: () => null }));
+vi.mock("@/features/training/components/TrainingEditorView", () => ({ default: () => null }));
 
 const { default: TrainingPage } = await import("@/app/(app)/training/page");
+const { default: NewTrainingPage } = await import("@/app/(app)/training/new/page");
+const { default: EditTrainingPage } = await import("@/app/(app)/training/edit/[id]/page");
 
-describe("/training page (#510)", () => {
+const pages = {
+  "/training": () => TrainingPage(),
+  "/training/new": () => NewTrainingPage(),
+  "/training/edit/[id]": () => EditTrainingPage({ params: Promise.resolve({ id: "t1" }) }),
+};
+
+describe.each(Object.entries(pages))("%s page (#510, #572)", (_, page) => {
   it("is the not-found page for anyone but the owner", async () => {
     state.owner = false;
-    await expect(TrainingPage()).rejects.toThrow("NEXT_NOT_FOUND");
+    await expect(page()).rejects.toThrow("NEXT_NOT_FOUND");
   });
 
   it("renders the view for the owner", async () => {
     state.owner = true;
-    await expect(TrainingPage()).resolves.toBeTruthy();
+    await expect(page()).resolves.toBeTruthy();
   });
 });

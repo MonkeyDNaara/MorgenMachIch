@@ -1,17 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { Workout } from "@/lib/types/training";
+import type { Exercise, Training } from "@/lib/types/training";
 import {
-  listWorkouts,
+  listExercises,
+  listTrainings,
   TrainingRequestError,
   type TrainingApiError,
 } from "@/features/training/lib/trainingApi";
 
-export type TrainingListState =
+export type TrainingsState =
   | { phase: "loading" }
-  | { phase: "ready"; workouts: Workout[] }
-  | { phase: "empty" }
+  | { phase: "ready"; trainings: Training[]; exercises: Exercise[] }
   | { phase: "error"; error: TrainingApiError };
 
 const UNKNOWN: TrainingApiError = {
@@ -20,18 +20,18 @@ const UNKNOWN: TrainingApiError = {
 };
 
 /**
- * The owner's workouts for /training (#510), straight from the server on every visit — no
+ * The owner's trainings and exercises (#572), straight from the server on every visit — no
  * local cache (decision 13 of #506). `reload` is the error state's "Try again".
  */
-export function useTrainingList(fetchImpl?: typeof fetch) {
-  const [state, setState] = useState<TrainingListState>({ phase: "loading" });
+export function useTrainings(fetchImpl?: typeof fetch) {
+  const [state, setState] = useState<TrainingsState>({ phase: "loading" });
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let current = true;
-    listWorkouts(fetchImpl).then(
-      (workouts) => {
-        if (current) setState(workouts.length ? { phase: "ready", workouts } : { phase: "empty" });
+    Promise.all([listTrainings(fetchImpl), listExercises(fetchImpl)]).then(
+      ([trainings, exercises]) => {
+        if (current) setState({ phase: "ready", trainings, exercises });
       },
       (error: unknown) => {
         if (!current) return;
@@ -52,4 +52,10 @@ export function useTrainingList(fetchImpl?: typeof fetch) {
   }, []);
 
   return { state, reload };
+}
+
+/** Names by id; an exercise that was deleted since is no longer in the list. */
+export function exerciseNames(exercises: Exercise[]): (id: string) => string {
+  const names = new Map(exercises.map((exercise) => [exercise.id, exercise.name]));
+  return (id) => names.get(id) ?? "Deleted exercise";
 }

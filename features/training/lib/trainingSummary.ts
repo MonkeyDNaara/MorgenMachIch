@@ -1,6 +1,6 @@
-import type { Workout } from "@/lib/types/training";
+import type { Training, Workout, WorkoutFormat } from "@/lib/types/training";
 
-/** Pure display helpers for the training page (#510). */
+/** Pure display helpers for the training pages (#510, #572). */
 
 /** Today as a local `YYYY-MM-DD` — the `date` of a new draft. */
 export function localDay(now: Date = new Date()): string {
@@ -17,18 +17,9 @@ export function formatDay(day: string): string {
   return `${weekday} ${rest}`;
 }
 
-/** The latest completed workout (the list is newest day first), or undefined. */
-export function lastCompleted(workouts: Workout[]): Workout | undefined {
-  return workouts.find((workout) => workout.status === "completed");
-}
-
-export function exerciseCount(workout: Workout): number {
-  return new Set(workout.sets.map((set) => set.exerciseId)).size;
-}
-
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-const FORMAT_NAME: Record<Workout["format"], string> = {
+export const FORMAT_NAME: Record<WorkoutFormat, string> = {
   sets: "Sets",
   circuit: "Circuit",
   emom: "EMOM",
@@ -40,25 +31,36 @@ export function workoutTitle(workout: Workout): string {
   return workout.title ?? FORMAT_NAME[workout.format];
 }
 
-/** Start card: "Tue 08 Dec · 6 exercises · 3 rounds · 40 s work / 20 s rest". */
-export function repeatSummary(workout: Workout): string {
-  const parts = [formatDay(workout.date), plural(exerciseCount(workout), "exercise")];
-  if (workout.rounds !== null) parts.push(plural(workout.rounds, "round"));
-  if (workout.workS !== null) {
-    parts.push(
-      workout.restS === null
-        ? `${workout.workS} s work`
-        : `${workout.workS} s work / ${workout.restS} s rest`,
-    );
-  }
+/** A training's card: "6 exercises · 3 rounds · 40 s work / 20 s rest". */
+export function trainingSummary(training: Training): string {
+  const { exercises, rounds, workS, restS } = training;
+  const parts = [plural(exercises.length, "exercise")];
+  if (rounds !== null) parts.push(plural(rounds, "round"));
+  if (workS === null) parts.push(FORMAT_NAME[training.format]);
+  else parts.push(restS === null ? `${workS} s work` : `${workS} s work / ${restS} s rest`);
   return parts.join(" · ");
 }
 
-/** Recent list: "Tue 08 Dec · 29 min · 18 sets", a draft "Draft · started Mon 30 Nov". */
-export function recentSummary(workout: Workout): string {
-  if (workout.status === "draft") return `Draft · started ${formatDay(workout.date)}`;
-  const parts = [formatDay(workout.date)];
-  if (workout.durationMin !== null) parts.push(`${workout.durationMin} min`);
-  parts.push(plural(workout.sets.length, "set"));
-  return parts.join(" · ");
+export type SessionExercise = {
+  exerciseId: string;
+  /** The reps of each round, `null` where none were entered. */
+  reps: (number | null)[];
+  /** The heaviest weight of the session. */
+  weightKg: number | null;
+};
+
+/** What a finished session shows per exercise, in the order it was done. */
+export function sessionExercises(workout: Workout): SessionExercise[] {
+  const positions = [...new Set(workout.sets.map((set) => set.position))].sort((a, b) => a - b);
+  return positions.map((position) => {
+    const sets = workout.sets
+      .filter((set) => set.position === position)
+      .sort((a, b) => a.round - b.round);
+    const weights = sets.flatMap((set) => (set.weightKg === null ? [] : [set.weightKg]));
+    return {
+      exerciseId: sets[0].exerciseId,
+      reps: sets.map((set) => set.reps),
+      weightKg: weights.length ? Math.max(...weights) : null,
+    };
+  });
 }

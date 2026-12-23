@@ -228,12 +228,12 @@ describe("create, list, change, delete (#571)", () => {
     expect(await listed()).toEqual([data]);
   });
 
-  it("deletes with 204, keeps the sessions, and is 404 afterwards", async () => {
+  it("deletes with 204, discards the open session, and is 404 afterwards", async () => {
     const created = await create();
     await startOn(created.id);
     expect((await remove(created.id)).status).toBe(204);
     expect(await listed()).toEqual([]);
-    expect(await api().getWorkouts()).toHaveLength(1);
+    expect(await api().getWorkouts()).toEqual([]);
     expect((await remove(created.id)).status).toBe(404);
   });
 

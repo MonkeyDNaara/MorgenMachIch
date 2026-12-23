@@ -220,8 +220,9 @@ export function trainingServices(ctx: ServiceContext) {
   }
 
   /**
-   * Soft delete. Its sessions stay and are released, so a new training with the same name can
-   * take the completed ones over; an open session stays a draft without a training.
+   * Soft delete. An open session is discarded with it (#572, 2A: nothing would list it any more).
+   * Completed sessions stay and are released, so a new training with the same name can take them
+   * over.
    */
   async function deleteTraining(id: string): Promise<void> {
     if (!isUuid(id)) throw new NotFoundError("training", id);
@@ -234,6 +235,10 @@ export function trainingServices(ctx: ServiceContext) {
         .where(and(live, eq(trainings.id, id)))
         .returning({ id: trainings.id });
       if (deleted.length === 0) throw new NotFoundError("training", id);
+      await tx
+        .update(workouts)
+        .set({ deletedAt: now, updatedAt: now })
+        .where(and(liveWorkouts, eq(workouts.status, "draft"), eq(workouts.trainingId, id)));
       await tx
         .update(workouts)
         .set({ trainingId: null, ...KEEP_UPDATED_AT })

@@ -10,6 +10,11 @@ type NumberFieldProps = {
   onCommit: (value: number | null) => void;
   /** `numeric` for reps, `decimal` for weights: the matching phone keyboard. */
   inputMode: "numeric" | "decimal";
+  /**
+   * For a form with a Save button (#572), e.g. "1 to 100": an invalid text stays when the field
+   * is left, so the form can refuse it by `data-limits` instead of saving an older number.
+   */
+  limits?: string;
   placeholder?: string;
   className?: string;
 };
@@ -26,6 +31,7 @@ export default function NumberField({
   format = String,
   onCommit,
   inputMode,
+  limits,
   placeholder,
   className = "",
 }: NumberFieldProps) {
@@ -45,6 +51,7 @@ export default function NumberField({
       inputMode={inputMode}
       aria-label={label}
       aria-invalid={invalid || undefined}
+      data-limits={limits}
       autoComplete="off"
       placeholder={placeholder}
       value={text}
@@ -58,7 +65,7 @@ export default function NumberField({
         }
       }}
       onBlur={() => {
-        if (invalid) setText(shown);
+        if (invalid && limits === undefined) setText(shown);
       }}
       className={`input min-h-11 w-20 text-center text-base tabular-nums ${
         invalid ? "input-error" : ""

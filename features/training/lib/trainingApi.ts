@@ -1,21 +1,27 @@
 import { z } from "zod";
 import {
   ExerciseSchema,
+  TrainingSchema,
   WorkoutSchema,
-  WorkoutTemplateSchema,
   type Exercise,
+  type NewTraining,
+  type Training,
   type Workout,
-  type WorkoutTemplate,
 } from "@/lib/types/training";
 import type { SessionPatch } from "@/features/training/lib/sessionModel";
 
 /**
- * The training page talks to `/api/v1/workouts` directly (#510): server-first, nothing is
+ * The training pages talk to `/api/v1` directly (#510): server-first, nothing is
  * kept in IndexedDB or localStorage (decision 13 of #506). Every function takes `fetchImpl`
  * so tests run without a network.
  */
 
-export type TrainingApiError = { code: string; message: string };
+export type TrainingApiError = {
+  code: string;
+  message: string;
+  /** The first field a `422` names, e.g. `name` when a training's name is taken (#572). */
+  issue?: { path: string; message: string };
+};
 
 const NETWORK_ERROR: TrainingApiError = {
   code: "network",
@@ -37,21 +43,29 @@ export class TrainingRequestError extends Error {
   }
 }
 
+const IssuesSchema = z.object({
+  issues: z.array(z.object({ path: z.string(), message: z.string() })).min(1),
+});
+
 function errorOf(json: unknown): TrainingApiError | null {
   if (typeof json !== "object" || json === null || !("error" in json)) return null;
   const { error } = json;
   if (typeof error !== "object" || error === null) return null;
   const code = "code" in error ? error.code : undefined;
   const message = "message" in error ? error.message : undefined;
-  return typeof code === "string" && typeof message === "string" ? { code, message } : null;
+  if (typeof code !== "string" || typeof message !== "string") return null;
+  const details = IssuesSchema.safeParse("details" in error ? error.details : undefined);
+  return details.success ? { code, message, issue: details.data.issues[0] } : { code, message };
 }
 
-async function request<T>(
+type SendInit = { method?: string; body?: unknown };
+
+/** Sends the request; a refused one throws with the API's error. */
+async function send(
   fetchImpl: typeof fetch,
-  schema: z.ZodType<T>,
   path: string,
-  init: { method?: string; body?: unknown } = {},
-): Promise<T> {
+  init: SendInit = {},
+): Promise<{ status: number; json: unknown }> {
   let response: Response;
   try {
     response = await fetchImpl(path, {
@@ -66,10 +80,20 @@ async function request<T>(
   }
   const json: unknown = await response.json().catch(() => undefined);
   if (!response.ok) throw new TrainingRequestError(response.status, errorOf(json) ?? UNKNOWN_ERROR);
+  return { status: response.status, json };
+}
+
+async function request<T>(
+  fetchImpl: typeof fetch,
+  schema: z.ZodType<T>,
+  path: string,
+  init?: SendInit,
+): Promise<T> {
+  const { status, json } = await send(fetchImpl, path, init);
   // The answer is checked like any input, so a contract drift shows up as an error, not as
   // a broken page.
   const parsed = z.object({ data: schema }).safeParse(json);
-  if (!parsed.success) throw new TrainingRequestError(response.status, UNKNOWN_ERROR);
+  if (!parsed.success) throw new TrainingRequestError(status, UNKNOWN_ERROR);
   return parsed.data.data;
 }
 
@@ -78,54 +102,48 @@ export function listWorkouts(fetchImpl: typeof fetch = fetch): Promise<Workout[]
   return request(fetchImpl, z.array(WorkoutSchema), "/api/v1/workouts");
 }
 
-/** "+ New training": an empty circuit draft for `date`, the plan's default (40/20 × 3). */
-export function startNewWorkout(date: string, fetchImpl: typeof fetch = fetch): Promise<Workout> {
-  return request(fetchImpl, WorkoutSchema, "/api/v1/workouts", {
-    method: "POST",
-    body: { date, format: "circuit", workS: 40, restS: 20, rounds: 3 },
-  });
+const TRAININGS = "/api/v1/trainings";
+const trainingPath = (id: string) => `${TRAININGS}/${encodeURIComponent(id)}`;
+
+/** The owner's trainings with their open session, oldest first (#572). */
+export function listTrainings(fetchImpl: typeof fetch = fetch): Promise<Training[]> {
+  return request(fetchImpl, z.array(TrainingSchema), TRAININGS);
 }
 
-/**
- * "Repeat last": a new draft for `date` from the template of `sourceId` — same exercises,
- * weights and timer settings, reps empty.
- */
-export async function repeatWorkout(
-  sourceId: string,
+/** Creates a training, or replaces all fields of the one with `id`. */
+export function saveTraining(
+  id: string | null,
+  training: NewTraining,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Training> {
+  return id === null
+    ? request(fetchImpl, TrainingSchema, TRAININGS, { method: "POST", body: training })
+    : request(fetchImpl, TrainingSchema, trainingPath(id), { method: "PATCH", body: training });
+}
+
+/** Deletes a training and its open session; completed sessions stay. */
+export async function deleteTraining(id: string, fetchImpl: typeof fetch = fetch): Promise<void> {
+  await send(fetchImpl, trainingPath(id), { method: "DELETE" });
+}
+
+/** "Start": a new session on the local day `date`, or the open one. */
+export function startTraining(
+  id: string,
   date: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<Workout> {
-  const template = await request(
-    fetchImpl,
-    WorkoutTemplateSchema,
-    `/api/v1/workouts/${encodeURIComponent(sourceId)}/template`,
-  );
-  return request(fetchImpl, WorkoutSchema, "/api/v1/workouts", {
+  return request(fetchImpl, WorkoutSchema, `${trainingPath(id)}/start`, {
     method: "POST",
-    body: draftFromTemplate(template, date),
+    body: { date },
   });
 }
 
-/** The create body for a template: `lastReps` is only a hint and is not sent. */
-export function draftFromTemplate(template: WorkoutTemplate, date: string) {
-  const { title, format, workS, restS, rounds } = template;
-  return {
-    date,
-    format,
-    title,
-    workS,
-    restS,
-    rounds,
-    sets: template.sets.map((set) => ({
-      exerciseId: set.exerciseId,
-      round: set.round,
-      position: set.position,
-      reps: set.reps,
-      weightKg: set.weightKg,
-      durationS: set.durationS,
-      distanceM: set.distanceM,
-    })),
-  };
+/** The training's last 10 completed sessions, newest first. */
+export function listTrainingWorkouts(
+  id: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Workout[]> {
+  return request(fetchImpl, z.array(WorkoutSchema), `${trainingPath(id)}/workouts`);
 }
 
 const workoutPath = (id: string) => `/api/v1/workouts/${encodeURIComponent(id)}`;
