@@ -116,7 +116,7 @@ npm run build && npm run screenshots
 
 The script starts the production build on a free port, loads the sample data
 into a fresh browser profile per theme, captures `/today`, `/tasks`,
-`/calendar` and `/stats` at 1280×800 and writes WebP files (each well under
+`/calendar` and `/stats/tasks` at 1280×800 and writes WebP files (each well under
 150 KB). Set `SCREENSHOT_URL=http://localhost:3000` to use a server that is
 already running. Commit the new images with the change that caused them.
 

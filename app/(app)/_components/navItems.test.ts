@@ -47,6 +47,6 @@ describe("active entry (#465, #568)", () => {
 
   it("the Tasks group is active on its sub-pages only", () => {
     for (const { href } of TASKS_GROUP.items) expect(isGroupActive(href, TASKS_GROUP)).toBe(true);
-    expect(isGroupActive(NAV_ITEMS.stats.href, TASKS_GROUP)).toBe(false);
+    expect(isGroupActive(NAV_ITEMS.statsTasks.href, TASKS_GROUP)).toBe(false);
   });
 });

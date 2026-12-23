@@ -14,7 +14,7 @@ One folder per feature. Each feature owns its UI, hooks and the logic only it us
 | `labels/`          | `/labels`, label chip, color swatches                                                                                       |
 | `quick-add/`       | natural-language input: parser, highlighting, chips, autocomplete, quick-add bars                                           |
 | `command-palette/` | ⌘K palette, command registry, fuzzy matching                                                                                |
-| `stats/`           | `/stats`: streaks, heatmap, charts                                                                                          |
+| `stats/`           | `/stats/tasks`, `/stats/training` (#574)                                                                                    |
 | `settings/`        | `/settings` sections, export download, API keys (#524)                                                                      |
 | `dnd/`             | drag & drop: handle, move menu, sensors, reorder and reschedule math                                                        |
 | `pwa/`             | service worker (`sw/`), install and update UI                                                                               |

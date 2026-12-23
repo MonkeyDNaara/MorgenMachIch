@@ -26,6 +26,7 @@ const COMMAND_ICONS: Record<string, LucideIcon> = {
   "go-calendar": Calendar,
   "go-labels": Tag,
   "go-stats": TrendingUp,
+  "go-stats-training": TrendingUp,
   "go-learn": GraduationCap,
   "go-training": Dumbbell,
   "go-settings": Settings,

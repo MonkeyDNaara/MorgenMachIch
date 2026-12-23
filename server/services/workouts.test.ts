@@ -377,6 +377,19 @@ describe("progression", () => {
     expect((await me.getProgression(pushups, 2)).map((p) => p.reps)).toEqual([18, 20]);
   });
 
+  it("ignores sets without reps: a skipped exercise is no progress (#574)", async () => {
+    const squat = six[0].id;
+    await completed("2026-12-01", [
+      newSet(squat, { weightKg: 14, reps: 12 }),
+      newSet(squat, { round: 2, weightKg: 20, reps: null }),
+    ]);
+    // Start fills in the weight, so a skipped exercise has one too.
+    await completed("2026-12-08", [newSet(squat, { weightKg: 20, reps: null })]);
+    expect((await me.getProgression(squat)).map((p) => [p.date, p.weightKg])).toEqual([
+      ["2026-12-01", 14],
+    ]);
+  });
+
   it("refuses a bad limit and another user's exercise", async () => {
     await expect(me.getProgression(six[0].id, 0)).rejects.toThrow(ValidationError);
     await expect(me.getProgression(six[0].id, 51)).rejects.toThrow(ValidationError);

@@ -87,6 +87,7 @@ export function fakeApi({
     "GET /api/v1/trainings": () => answer(200, { data: trainings }),
     "GET /api/v1/exercises": () => answer(200, { data: exercises }),
     "GET /api/v1/trainings/t1/workouts": () => answer(200, { data: sessions }),
+    "GET /api/v1/workouts?status=completed": () => answer(200, { data: sessions }),
     "POST /api/v1/trainings": (body) => answer(201, { data: training(body as object) }),
     "PATCH /api/v1/trainings/t1": (body) => answer(200, { data: training(body as object) }),
     "DELETE /api/v1/trainings/t1": () => answer(204),

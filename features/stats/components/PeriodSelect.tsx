@@ -1,29 +1,27 @@
 "use client";
 
-import type { StatsPeriod } from "@/features/stats/lib/stats";
 import { useRadioGroupKeys } from "@/hooks/useRadioGroupKeys";
 
-const OPTIONS: { value: StatsPeriod; label: string }[] = [
-  { value: "7d", label: "7 days" },
-  { value: "30d", label: "30 days" },
-  { value: "all", label: "All" },
-];
-
-type PeriodSelectProps = {
-  value: StatsPeriod;
-  onChange: (period: StatsPeriod) => void;
+type PeriodSelectProps<T extends string> = {
+  options: readonly { value: T; label: string }[];
+  value: T;
+  onChange: (period: T) => void;
 };
 
 /**
- * Segmented 7 days / 30 days / All switch (#217). One instance on /stats
- * drives both the bar chart and the label breakdown (#218). Keyboard: one
+ * Segmented period switch (#217), e.g. 7 days / 30 days / All. One instance drives several
+ * cards: chart and label breakdown (#218), or all training stats (#574). Keyboard: one
  * tab stop, arrow keys and Home/End change the period (#272).
  */
-export default function PeriodSelect({ value, onChange }: PeriodSelectProps) {
+export default function PeriodSelect<T extends string>({
+  options,
+  value,
+  onChange,
+}: PeriodSelectProps<T>) {
   const radios = useRadioGroupKeys({
-    count: OPTIONS.length,
-    selectedIndex: OPTIONS.findIndex((option) => option.value === value),
-    onSelect: (index) => onChange(OPTIONS[index].value),
+    count: options.length,
+    selectedIndex: options.findIndex((option) => option.value === value),
+    onSelect: (index) => onChange(options[index].value),
   });
 
   return (
@@ -33,7 +31,7 @@ export default function PeriodSelect({ value, onChange }: PeriodSelectProps) {
       {...radios.groupProps}
       className="inline-flex rounded-full surface-sunken p-0.5"
     >
-      {OPTIONS.map((option, index) => (
+      {options.map((option, index) => (
         <button
           key={option.value}
           {...radios.itemProps(index)}

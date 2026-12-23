@@ -9,6 +9,7 @@ import { useCommandPalette } from "@/features/command-palette/components/Command
 import { useOpenTodayCount } from "@/features/tasks/hooks/useOpenTodayCount";
 import {
   NAV_ITEMS,
+  TASKS_GROUP,
   isActive,
   isGroup,
   isGroupActive,
@@ -86,7 +87,8 @@ function TabMenu({
 /**
  * Mobile navigation below md (#235, #568): a bar fixed to the bottom with
  * Dashboard, Tasks, Training (owner only), Stats and More. Tasks opens a menu
- * with Today and its open-task count, All Tasks, Calendar and Labels; More one with
+ * with Today and its open-task count, All Tasks, Calendar and Labels; Stats one with a page
+ * per feature (#574, Training for the owner only); More one with
  * Learn (owner only), Settings, About (#83), Search, the theme toggle (#266)
  * and the account (sign in / sign out, #445). Only one of them is open at a time.
  */
@@ -130,16 +132,17 @@ export default function BottomTabBar({ isOwner = false }: { isOwner?: boolean })
       <ul className="flex items-stretch gap-1">
         {mobileTabs(isOwner).map((entry) => {
           if (isGroup(entry)) {
+            const id = `${entry.label.toLowerCase()}-menu`;
             return (
               <TabMenu
                 key={entry.label}
-                id="tasks-menu"
+                id={id}
                 label={entry.label}
                 icon={entry.icon}
                 active={isGroupActive(pathname, entry)}
-                open={openMenu === "tasks"}
-                onOpenChange={(open) => setOpenMenu(open ? "tasks" : null)}
-                position="left-11"
+                open={openMenu === id}
+                onOpenChange={(open) => setOpenMenu(open ? id : null)}
+                position={entry === TASKS_GROUP ? "left-11" : "right-2"}
               >
                 {entry.items.map(menuLink)}
               </TabMenu>
@@ -168,8 +171,8 @@ export default function BottomTabBar({ isOwner = false }: { isOwner?: boolean })
           label="More"
           icon={Ellipsis}
           active={moreItems.some((item) => isActive(pathname, item.href))}
-          open={openMenu === "more"}
-          onOpenChange={(open) => setOpenMenu(open ? "more" : null)}
+          open={openMenu === "more-menu"}
+          onOpenChange={(open) => setOpenMenu(open ? "more-menu" : null)}
           position="right-2"
         >
           {moreItems.map(menuLink)}

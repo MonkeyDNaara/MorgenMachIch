@@ -20,7 +20,7 @@ describe("ThisWeekCard (#425)", () => {
   it("renders the heading and the stats link while loading", () => {
     render(<ThisWeekCard summary={undefined} />);
     expect(screen.getByRole("heading", { name: "This week" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Stats →" }).getAttribute("href")).toBe("/stats");
+    expect(screen.getByRole("link", { name: "Stats →" }).getAttribute("href")).toBe("/stats/tasks");
     expect(screen.queryByRole("img")).toBeNull();
   });
 

@@ -264,6 +264,10 @@ describe("delete", () => {
   it("discards the open session, and a new training with the name takes the completed ones over", async () => {
     const training = await me.createTraining(newTraining({ exercises: [plan(squat, 10)] }));
     const first = await me.startTraining(training.id, { date: "2026-12-21" });
+    // Only sets with reps are progress (#574).
+    await me.updateWorkout(first.workout.id, {
+      sets: first.workout.sets.map((set) => ({ ...set, reps: 10 })),
+    });
     const done = await me.completeWorkout(first.workout.id);
     const { workout: open } = await me.startTraining(training.id, { date: "2026-12-22" });
     at("2026-12-22T09:00:00Z");

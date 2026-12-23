@@ -205,6 +205,7 @@ workS, restS, rounds, sourceWorkoutId, sets }` with `reps: null` and `lastReps` 
   by `id`.
 - **Progression** is the top set (heaviest, then most reps) of each of the last `limit`
   completed workouts with that exercise, oldest first: `{ workoutId, date, weightKg, reps }`.
+  Sets without reps don't count, so a skipped exercise is no point (#574).
 
 `Training` (#571) is an own training that sessions are started from: `{ id, name, format, workS,
 restS, rounds, exercises, openWorkoutId, createdAt, updatedAt }` with `exercises` in order:

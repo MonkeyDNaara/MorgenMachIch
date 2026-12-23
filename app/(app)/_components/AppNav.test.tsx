@@ -66,7 +66,7 @@ describe("Tasks group in the sidebar and rail (#568)", () => {
 
   it("Enter and Space toggle it from the keyboard", async () => {
     const user = userEvent.setup();
-    setup("/stats");
+    setup("/settings");
     group().focus();
     await user.keyboard("{Enter}");
     expect(expanded()).toBe("true");
@@ -89,7 +89,7 @@ describe("Tasks group in the sidebar and rail (#568)", () => {
     await user.click(group());
     goTo("/calendar");
     expect(expanded()).toBe("true");
-    goTo("/stats");
+    goTo("/settings");
     expect(expanded()).toBe("true");
   });
 
@@ -107,6 +107,36 @@ describe("Tasks group in the sidebar and rail (#568)", () => {
     setup("/dashboard", false);
     expect(screen.queryByRole("link", { name: "Learn" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Training" })).toBeNull();
-    expect(screen.getByRole("link", { name: "Stats" })).toBeTruthy();
+  });
+});
+
+describe("Stats group (#574)", () => {
+  const stats = () => screen.getByRole("button", { name: "Stats" });
+  const pages = () =>
+    within(screen.getByRole("list", { name: "Stats" }))
+      .getAllByRole("link")
+      .map((link) => [link.getAttribute("aria-label"), link.getAttribute("href")]);
+
+  it("has one page per feature and is open on them", () => {
+    setup("/stats/training");
+    expect(stats().getAttribute("aria-expanded")).toBe("true");
+    expect(pages()).toEqual([
+      ["Tasks stats", "/stats/tasks"],
+      ["Training stats", "/stats/training"],
+    ]);
+    expect(current().map((link) => link.getAttribute("href"))).toEqual(["/stats/training"]);
+  });
+
+  it("expands for other users too, with the task stats only", async () => {
+    const user = userEvent.setup();
+    setup("/dashboard", false);
+    await user.click(stats());
+    expect(pages()).toEqual([["Tasks stats", "/stats/tasks"]]);
+  });
+
+  it("doesn't carry the open-task count", async () => {
+    setup("/dashboard");
+    expect(await within(group()).findByText("2")).toBeTruthy();
+    expect(within(stats()).queryByText("2")).toBeNull();
   });
 });

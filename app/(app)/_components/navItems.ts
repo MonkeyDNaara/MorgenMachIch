@@ -16,6 +16,8 @@ import {
 export type NavItem = {
   href: string;
   label: string;
+  /** Accessible name and tooltip where `label` alone is not unique, e.g. on the icon rail. */
+  name?: string;
   icon: LucideIcon;
 };
 
@@ -38,7 +40,14 @@ export const NAV_ITEMS = {
   tasks: { href: "/tasks", label: "All Tasks", icon: List },
   calendar: { href: "/calendar", label: "Calendar", icon: Calendar },
   labels: { href: "/labels", label: "Labels", icon: Tag },
-  stats: { href: "/stats", label: "Stats", icon: TrendingUp },
+  statsTasks: { href: "/stats/tasks", label: "Tasks", name: "Tasks stats", icon: LayoutList },
+  // Owner only (#574), like Training itself.
+  statsTraining: {
+    href: "/stats/training",
+    label: "Training",
+    name: "Training stats",
+    icon: Dumbbell,
+  },
   // Owner only (#469): the layout decides on the server whether it is listed.
   learn: { href: "/learn", label: "Learn", icon: GraduationCap },
   // Owner only too (#510), the same owner as Learn (decision 12 of #506).
@@ -56,6 +65,15 @@ export const TASKS_GROUP: NavGroup = {
   items: [NAV_ITEMS.today, NAV_ITEMS.tasks, NAV_ITEMS.calendar, NAV_ITEMS.labels],
 };
 
+/** The stats pages, one per feature (#574); training stats are listed for the owner only. */
+function statsGroup(isOwner: boolean): NavGroup {
+  return {
+    label: "Stats",
+    icon: TrendingUp,
+    items: [NAV_ITEMS.statsTasks, ...(isOwner ? [NAV_ITEMS.statsTraining] : [])],
+  };
+}
+
 /**
  * The sidebar / rail entries in order; About and Settings sit apart at the bottom.
  * Learn (#469) and Training (#510) are listed for the owner only.
@@ -65,7 +83,7 @@ export function mainNav(isOwner: boolean): NavEntry[] {
     NAV_ITEMS.dashboard,
     TASKS_GROUP,
     ...(isOwner ? [NAV_ITEMS.learn, NAV_ITEMS.training] : []),
-    NAV_ITEMS.stats,
+    statsGroup(isOwner),
   ];
 }
 
@@ -75,7 +93,7 @@ export function mobileTabs(isOwner: boolean): NavEntry[] {
     NAV_ITEMS.dashboard,
     TASKS_GROUP,
     ...(isOwner ? [NAV_ITEMS.training] : []),
-    NAV_ITEMS.stats,
+    statsGroup(isOwner),
   ];
 }
 
