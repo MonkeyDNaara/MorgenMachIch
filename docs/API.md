@@ -56,6 +56,12 @@ contract, body parsing, CSRF checks), the request schemas in `lib/types/api.ts`.
 | `POST`   | `/api/v1/workouts/{id}/complete`            | session     | optional `{ date }`                                                                       | `200 { data: Workout }`                                              | #509  |
 | `POST`   | `/api/v1/workouts/{id}/reopen`              | session     | —                                                                                         | `200 { data: Workout }`                                              | #433  |
 | `GET`    | `/api/v1/workouts/{id}/template`            | health:read | —                                                                                         | `200 { data: WorkoutTemplate }`                                      | #509  |
+| `GET`    | `/api/v1/trainings`                         | session     | —                                                                                         | `200 { data: Training[] }`                                           | #571  |
+| `POST`   | `/api/v1/trainings`                         | session     | `{ name, format, workS?, restS?, rounds?, exercises? }`                                   | `201 { data: Training }` + `Location`                                | #571  |
+| `PATCH`  | `/api/v1/trainings/{id}`                    | session     | any of the create fields (at least one); `exercises` replace the list                     | `200 { data: Training }`                                             | #571  |
+| `DELETE` | `/api/v1/trainings/{id}`                    | delete      | —                                                                                         | `204`                                                                | #571  |
+| `POST`   | `/api/v1/trainings/{id}/start`              | session     | `{ date }`                                                                                | `201 { data: Workout }` + `Location`, or `200` with the open session | #571  |
+| `GET`    | `/api/v1/trainings/{id}/workouts?limit=`    | session     | — (`limit` 1–50, default 10)                                                              | `200 { data: Workout[] }` (completed, newest first)                  | #571  |
 | `GET`    | `/api/v1/api-keys`                          | session     | —                                                                                         | `200 { data: ApiKey[] }` (not revoked, newest first)                 | #315  |
 | `POST`   | `/api/v1/api-keys`                          | session     | `{ name, scopes: Scope[], source: "n8n" \| "claude", expiresInDays?: 90 \| 365 \| null }` | `201 { data: { key: ApiKey, secret } }`                              | #315  |
 | `DELETE` | `/api/v1/api-keys/{id}`                     | session     | —                                                                                         | `200 { data: ApiKey }` (revoked; again → unchanged)                  | #315  |
@@ -153,7 +159,7 @@ so `curl … > file` and `PUT` round-trip.
   account**, only a signed-in session. A `read` key may export.
 
 **Owner-only routes (#508).** Training belongs to one person: `/api/v1/exercises` (and the
-workout routes of #509) answer everyone but the owner — the user id in `LEARNING_OWNER_ID`,
+workout routes of #509 and the training routes of #571) answer everyone but the owner — the user id in `LEARNING_OWNER_ID`,
 the same as Learn today — with the `404 not_found` of an unknown path, byte for byte. Without
 an owner configured they are `404` for everyone. The owner check runs before the query and the
 body are read, so a stranger never sees a `422`. The shared request checks of every write
@@ -197,6 +203,23 @@ workS, restS, rounds, sourceWorkoutId, sets }` with `reps: null` and `lastReps` 
 - **Progression** is the top set (heaviest, then most reps) of each of the last `limit`
   completed workouts with that exercise, oldest first: `{ workoutId, date, weightKg, reps }`.
 
+`Training` (#571) is an own training that sessions are started from: `{ id, name, format, workS,
+restS, rounds, exercises, openWorkoutId, createdAt, updatedAt }` with `exercises` in order:
+`{ exerciseId, reps, weightKg }`, the same values for every round. `openWorkoutId` is the session
+that was started and not finished, or `null`. Session only, also for reading: an API key reads
+completed workouts, never the trainings. Lists are oldest first.
+
+- **Create** needs `name` and `format`. The name is unique per user (trimmed, case ignored; `422`,
+  path `name`), at most 50 exercises and 500 sets (rounds × exercises). Completed workouts with
+  that title that belong to no training yet are assigned to it.
+- **Patch** changes only future sessions; a session is a copy. A new name also assigns workouts.
+- **Delete** is a soft delete: its sessions stay, without a training.
+- **Start** creates a draft on the local day `date`: a set per round and exercise, `reps: null`, the
+  heaviest weight of the training's last completed session, or the training's weight for an
+  exercise that wasn't in it. While a session is open, it is returned with `200` and `date` is
+  ignored. The session is a `Workout`: edit, complete or delete it with the workout routes.
+- **Workouts** are the last `limit` completed sessions of the training.
+
 ## Conventions
 
 ### Authentication
@@ -221,7 +244,7 @@ another:
 | `write`       | `write`         | creating and changing tasks, labels, settings       |
 | `health:read` | `health:read`   | reading exercises, workouts, progression, templates |
 | `delete`      | — (never a key) | every `DELETE` on data, the backup import           |
-| `session`     | — (never a key) | training writes, the key management                 |
+| `session`     | — (never a key) | own trainings, training writes, the key management  |
 
 `health:write` and `dashboard:write` can be granted already; their routes (health metrics,
 dashboard entries) come with the Today Dashboard epic. Health scopes are granted only to the
