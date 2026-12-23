@@ -109,8 +109,17 @@ describe("edit training (#572)", () => {
     await edit();
     click("Remove One-arm row");
     expect(rows()).toEqual(["Goblet squat"]);
+    expect(screen.getByText("One-arm row removed")).toBeTruthy();
     await add("One-arm row");
     expect(rows()).toEqual(["Goblet squat", "One-arm row"]);
+  });
+
+  it("keeps the focus in the list when an exercise is removed", async () => {
+    await edit();
+    click("Remove Goblet squat");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Remove One-arm row" }));
+    click("Remove One-arm row");
+    expect(document.activeElement).toBe(screen.getByLabelText("Add exercise"));
   });
 
   it("keeps everything typed when the server cannot be reached", async () => {
@@ -148,7 +157,89 @@ describe("edit training (#572)", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(
       'A training named "Legs" already exists.',
     );
-    expect(screen.getByLabelText("Name").getAttribute("aria-invalid")).toBe("true");
+    const name = screen.getByLabelText("Name");
+    expect(name.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(name);
+    // Right below the field, not down at the Save button.
+    expect(name.closest("label")?.nextElementSibling).toBe(screen.getByRole("alert"));
+  });
+
+  it.each([
+    ["Rounds", "101", "Rounds: enter a number from 1 to 100, or leave it empty."],
+    ["Rounds", "0", "Rounds: enter a number from 1 to 100, or leave it empty."],
+    [
+      "Weight Goblet squat",
+      "1000",
+      "Weight Goblet squat: enter a number from 0 to 999,99, or leave it empty.",
+    ],
+    [
+      "Reps Goblet squat",
+      "12-15",
+      "Reps Goblet squat: enter a number from 0 to 1000, or leave it empty.",
+    ],
+  ])("does not save %s %s as another number", async (label, text, message) => {
+    const api = await edit();
+    const field = screen.getByLabelText(label) as HTMLInputElement;
+    // Typed key by key: every valid beginning ("100") is taken over on the way.
+    for (let i = 1; i <= text.length; i++) type(label, text.slice(0, i));
+    fireEvent.blur(field); // the mouse goes to Save
+    click("Save");
+    expect(screen.getByRole("alert").textContent).toBe(message);
+    expect(field.value).toBe(text);
+    expect(document.activeElement).toBe(field);
+    expect(writes(api)).toEqual([]);
+    type(label, "9");
+    click("Save");
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/training"));
+  });
+
+  it("does not forget an exercise that is typed but not added", async () => {
+    const api = await edit();
+    type("Add exercise", "Lunge");
+    click("Save");
+    expect(screen.getByRole("alert").textContent).toContain("“Lunge” is not added yet");
+    expect(writes(api)).toEqual([]);
+    await add("Lunge");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("locks the form while saving and gives the focus back after an error", async () => {
+    let answerNow: (response: Response) => void = () => {};
+    await edit({
+      "PATCH /api/v1/trainings/t1": () => new Promise((resolve) => (answerNow = resolve)),
+    });
+    const name = screen.getByLabelText("Name");
+    name.focus();
+    fireEvent.submit(name);
+    await screen.findByRole("button", { name: "Saving…" });
+    expect(name.matches(":disabled")).toBe(true);
+    await act(async () => answerNow(answer(503, {})));
+    expect(name.matches(":disabled")).toBe(false);
+    expect(document.activeElement).toBe(name);
+  });
+
+  it("names an exercise that was deleted elsewhere, and no longer offers it", async () => {
+    await edit({
+      "PATCH /api/v1/trainings/t1": () =>
+        answer(422, {
+          error: {
+            code: "validation",
+            message: "Invalid training",
+            details: { issues: [{ path: "exercises", message: "Unknown exercise row" }] },
+          },
+        }),
+    });
+    click("Save");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "“One-arm row” was deleted elsewhere",
+    );
+    click("Remove One-arm row");
+    expect(screen.queryByRole("alert")).toBeNull();
+    type("Add exercise", "One-arm row");
+    const offered = within(screen.getByRole("listbox"));
+    expect(offered.getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Create “One-arm row”",
+    ]);
   });
 
   it("says when the training does not exist", async () => {

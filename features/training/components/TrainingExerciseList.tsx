@@ -16,6 +16,7 @@ import { createListAnnouncements } from "@/features/dnd/lib/announcements";
 import NumberField from "@/features/training/components/NumberField";
 import { formatWeight, parseReps, parseWeight } from "@/features/training/lib/numberInput";
 import type { DraftExercise } from "@/features/training/lib/trainingDraft";
+import { REPS_MAX } from "@/lib/types/training";
 import { REDUCED_MOTION, useMediaQuery } from "@/hooks/useMediaQuery";
 
 type TrainingExerciseListProps = {
@@ -24,6 +25,8 @@ type TrainingExerciseListProps = {
   onMove: (from: number, to: number) => void;
   onChange: (key: string, patch: Partial<Pick<DraftExercise, "reps" | "weightKg">>) => void;
   onRemove: (key: string) => void;
+  /** Read out by the editor's live region, which stays when the last row goes. */
+  onAnnounce: (text: string) => void;
 };
 
 /**
@@ -36,12 +39,12 @@ export default function TrainingExerciseList({
   onMove,
   onChange,
   onRemove,
+  onAnnounce,
 }: TrainingExerciseListProps) {
   const dndId = useId();
   const sensors = useAppSensors({ coordinateGetter: sortableKeyboardCoordinates });
   const reducedMotion = useMediaQuery(REDUCED_MOTION);
   const [activeKey, setActiveKey] = useState<string | null>(null);
-  const [moved, setMoved] = useState("");
   const keys = exercises.map((exercise) => exercise.key);
   const titleOf = (key: string | number) => {
     const exercise = exercises.find((e) => e.key === key);
@@ -51,7 +54,7 @@ export default function TrainingExerciseList({
   function step(from: number, to: number) {
     if (to < 0 || to >= exercises.length) return;
     onMove(from, to);
-    setMoved(`${nameOf(exercises[from].exerciseId)}: position ${to + 1} of ${exercises.length}`);
+    onAnnounce(`${nameOf(exercises[from].exerciseId)}: position ${to + 1} of ${exercises.length}`);
   }
 
   return (
@@ -84,9 +87,6 @@ export default function TrainingExerciseList({
           ))}
         </ul>
       </SortableContext>
-      <p role="status" className="sr-only">
-        {moved}
-      </p>
       <DragOverlay dropAnimation={reducedMotion ? null : undefined}>
         {activeKey && (
           <div className="flex min-h-14 drag-lifted items-center gap-2 rounded-box bg-base-300 px-3">
@@ -150,6 +150,7 @@ function ExerciseRow({
         <button
           type="button"
           aria-label={`Remove ${name}`}
+          data-remove
           className={`${ICON_BUTTON} text-error`}
           onClick={onRemove}
         >
@@ -164,6 +165,7 @@ function ExerciseRow({
             value={exercise.reps}
             inputMode="numeric"
             parse={parseReps}
+            limits={`0 to ${REPS_MAX}`}
             placeholder="–"
             onCommit={(reps) => onChange({ reps })}
             className="w-14! px-1 text-base-content"
@@ -176,6 +178,7 @@ function ExerciseRow({
             value={exercise.weightKg}
             inputMode="decimal"
             parse={parseWeight}
+            limits="0 to 999,99"
             format={formatWeight}
             placeholder="–"
             onCommit={(weightKg) => onChange({ weightKg })}
