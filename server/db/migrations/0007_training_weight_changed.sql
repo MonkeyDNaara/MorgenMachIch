@@ -1,0 +1,1 @@
+ALTER TABLE "training_exercises" ADD COLUMN "weight_changed_at" timestamp with time zone;

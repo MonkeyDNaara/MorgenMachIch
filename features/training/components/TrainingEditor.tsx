@@ -210,7 +210,11 @@ export default function TrainingEditor({ training, exercises, fetchImpl }: Train
           Format
           <select
             value={draft.format}
-            onChange={(event) => change({ format: event.target.value as WorkoutFormat })}
+            onChange={(event) => {
+              // The message may be about the rest field, which EMOM doesn't have.
+              if (problem?.place === "timer") setProblem(null);
+              change({ format: event.target.value as WorkoutFormat });
+            }}
             className="select min-h-11 w-full text-base"
           >
             {WorkoutFormatSchema.options.map((format) => (
@@ -247,19 +251,22 @@ export default function TrainingEditor({ training, exercises, fetchImpl }: Train
               className="w-full"
             />
           </label>
-          <label className="flex flex-col gap-1 text-sm">
-            Rest (s)
-            <NumberField
-              label="Rest seconds"
-              value={draft.restS}
-              inputMode="numeric"
-              parse={parseRestS}
-              limits={`0 to ${REST_S_MAX}`}
-              placeholder="–"
-              onCommit={(restS) => change({ restS })}
-              className="w-full"
-            />
-          </label>
+          {/* EMOM has no rest: the next interval starts at once (#573). */}
+          {draft.format !== "emom" && (
+            <label className="flex flex-col gap-1 text-sm">
+              Rest (s)
+              <NumberField
+                label="Rest seconds"
+                value={draft.restS}
+                inputMode="numeric"
+                parse={parseRestS}
+                limits={`0 to ${REST_S_MAX}`}
+                placeholder="–"
+                onCommit={(restS) => change({ restS })}
+                className="w-full"
+              />
+            </label>
+          )}
         </div>
         {problemAt("timer")}
 

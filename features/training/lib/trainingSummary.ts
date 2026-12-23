@@ -33,7 +33,9 @@ export function workoutTitle(workout: Workout): string {
 
 /** A training's card: "6 exercises · 3 rounds · 40 s work / 20 s rest". */
 export function trainingSummary(training: Training): string {
-  const { exercises, rounds, workS, restS } = training;
+  const { exercises, rounds, workS } = training;
+  // EMOM has no rest: the timer goes straight to the next exercise.
+  const restS = training.format === "emom" ? null : training.restS;
   const parts = [plural(exercises.length, "exercise")];
   if (rounds !== null) parts.push(plural(rounds, "round"));
   if (workS === null) parts.push(FORMAT_NAME[training.format]);

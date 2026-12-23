@@ -47,4 +47,10 @@ describe("training draft (#572)", () => {
     expect(body.exercises).toEqual([{ exerciseId: "a", reps: null, weightKg: null }]);
     expect(NewTrainingSchema.safeParse(body).success).toBe(true);
   });
+
+  it("sends no rest for EMOM, which has none (#573)", () => {
+    const draft = draftWith("a");
+    expect(toTraining(draft).restS).toBe(20);
+    expect(toTraining({ ...draft, format: "emom" }).restS).toBeNull();
+  });
 });

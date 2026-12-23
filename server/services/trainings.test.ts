@@ -1,10 +1,10 @@
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Exercise, NewWorkout } from "@/lib/types/training";
-import { workouts } from "@/server/db/schema";
+import { trainingExercises, workouts } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
 import { services, type Services } from "@/server/services";
-import { NotFoundError, ValidationError } from "@/server/services/errors";
+import { ConflictError, NotFoundError, ValidationError } from "@/server/services/errors";
 import { createTestDb, createTestUser } from "@/server/test/db";
 import { newSet, newTraining, newWorkout } from "@/server/test/fixtures";
 
@@ -46,6 +46,18 @@ async function completed(overrides: Partial<NewWorkout> = {}) {
   const { id } = await me.createWorkout(newWorkout({ title: "Full body", ...overrides }));
   return me.completeWorkout(id);
 }
+
+/** Starts a session, does a squat with each weight, and completes it at `iso`. */
+async function finishWith(trainingId: string, iso: string, weights: number[]) {
+  at(iso);
+  const { workout } = await me.startTraining(trainingId, { date: iso.slice(0, 10) });
+  const sets = weights.map((weightKg, i) => newSet(squat.id, { round: i + 1, weightKg }));
+  await me.updateWorkout(workout.id, { rounds: weights.length, sets });
+  await me.completeWorkout(workout.id);
+}
+
+const startWeights = async (trainingId: string) =>
+  (await me.startTraining(trainingId, { date: "2026-12-22" })).workout.sets.map((s) => s.weightKg);
 
 /** The error of a refused call, to check its paths. */
 async function refused(promise: Promise<unknown>): Promise<ValidationError> {
@@ -314,6 +326,23 @@ describe("start", () => {
     ]);
   });
 
+  it("refuses the undo of a session while the next one is open (#573)", async () => {
+    const training = await me.createTraining(newTraining());
+    const first = await me.startTraining(training.id, { date: "2026-12-22" });
+    await me.completeWorkout(first.workout.id);
+    const second = await me.startTraining(training.id, { date: "2026-12-22" });
+    await expect(me.reopenWorkout(first.workout.id)).rejects.toThrow(ConflictError);
+    expect(await me.reopenWorkout(second.workout.id)).toEqual(second.workout);
+    expect((await me.getWorkout(first.workout.id))?.status).toBe("completed");
+    // Another training's open session is no reason to refuse.
+    const other = await me.createTraining(newTraining({ name: "Other" }));
+    await me.startTraining(other.id, { date: "2026-12-22" });
+    await me.deleteWorkout(second.workout.id);
+    expect((await me.reopenWorkout(first.workout.id)).status).toBe("draft");
+    const reopened = (await me.getTrainings()).find((t) => t.id === training.id);
+    expect(reopened?.openWorkoutId).toBe(first.workout.id);
+  });
+
   it("starts a new one after the open session was discarded", async () => {
     const training = await me.createTraining(newTraining());
     const first = await me.startTraining(training.id, { date: "2026-12-22" });
@@ -325,20 +354,92 @@ describe("start", () => {
   });
 
   it("takes the heaviest weight of the last session, and the plan for an added exercise", async () => {
-    await completed({ date: "2026-12-20", sets: [newSet(squat.id, { weightKg: 30 })] });
-    await completed({
-      date: "2026-12-21",
-      sets: [
-        newSet(squat.id, { round: 1, weightKg: 12 }),
-        newSet(squat.id, { round: 2, weightKg: 16 }),
-        newSet(squat.id, { round: 3, weightKg: 14 }),
-      ],
-    });
     const training = await me.createTraining(
-      newTraining({ rounds: 1, exercises: [plan(squat, 10), plan(row, 20)] }),
+      newTraining({ rounds: 1, exercises: [plan(squat, 10)] }),
     );
-    const { workout } = await me.startTraining(training.id, { date: "2026-12-22" });
-    expect(workout.sets.map((s) => s.weightKg)).toEqual([16, 20]);
+    await finishWith(training.id, "2026-12-22T09:00:00Z", [30]);
+    await finishWith(training.id, "2026-12-22T10:00:00Z", [12, 16, 14]);
+    at("2026-12-22T11:00:00Z");
+    await me.updateTraining(training.id, { exercises: [plan(squat, 10), plan(row, 20)] });
+    expect(await startWeights(training.id)).toEqual([16, 20]);
+  });
+
+  describe("the newer weight counts (#573)", () => {
+    const withSquat = (weightKg: number | null) => ({ exercises: [plan(squat, weightKg)] });
+    async function afterSession() {
+      const training = await me.createTraining(newTraining({ rounds: 1, ...withSquat(10) }));
+      await finishWith(training.id, "2026-12-22T09:00:00Z", [14]);
+      at("2026-12-22T10:00:00Z");
+      return training.id;
+    }
+
+    it("a weight changed in the training after the last session wins", async () => {
+      const id = await afterSession();
+      await me.updateTraining(id, withSquat(16));
+      expect(await startWeights(id)).toEqual([16]);
+    });
+
+    it("other changes to the training keep the last session's weight", async () => {
+      const id = await afterSession();
+      await me.updateTraining(id, { name: "Renamed" });
+      await me.updateTraining(id, { exercises: [{ ...plan(squat, 10), reps: 8 }] });
+      expect(await startWeights(id)).toEqual([14]);
+    });
+
+    it("the next session wins again, also after an unrelated change", async () => {
+      const id = await afterSession();
+      await me.updateTraining(id, withSquat(16));
+      await finishWith(id, "2026-12-22T11:00:00Z", [18]);
+      at("2026-12-22T12:00:00Z");
+      await me.updateTraining(id, { exercises: [plan(row, 5), plan(squat, 16)] });
+      expect(await startWeights(id)).toEqual([5, 18]);
+    });
+
+    it("a weight that was removed from the training doesn't clear the last one", async () => {
+      const id = await afterSession();
+      await me.updateTraining(id, withSquat(null));
+      expect(await startWeights(id)).toEqual([14]);
+    });
+
+    it("a weight changed during the session counts for the next one", async () => {
+      const id = await afterSession();
+      const { workout } = await me.startTraining(id, { date: "2026-12-22" });
+      at("2026-12-22T10:30:00Z");
+      await me.updateTraining(id, withSquat(16));
+      at("2026-12-22T11:00:00Z");
+      await me.completeWorkout(workout.id);
+      expect(await startWeights(id)).toEqual([16]);
+    });
+
+    it("undoing and finishing the last session again keeps the change", async () => {
+      const id = await afterSession();
+      await me.updateTraining(id, withSquat(16));
+      at("2026-12-22T11:00:00Z");
+      const [last] = await me.getTrainingWorkouts(id);
+      await me.reopenWorkout(last.id);
+      await me.completeWorkout(last.id);
+      expect(await startWeights(id)).toEqual([16]);
+    });
+
+    it("a change in the same moment as the start leaves the last session's weight", async () => {
+      const training = await me.createTraining(newTraining({ rounds: 1, ...withSquat(10) }));
+      await finishWith(training.id, "2026-12-22T08:00:00Z", [14]);
+      expect(await startWeights(training.id)).toEqual([14]);
+    });
+
+    it("a new training starts with its own weight, not that of older sessions it takes over", async () => {
+      await completed({ sets: [newSet(squat.id, { weightKg: 30 })] });
+      at("2026-12-22T09:00:00Z");
+      const training = await me.createTraining(newTraining({ rounds: 1, ...withSquat(10) }));
+      expect(await me.getTrainingWorkouts(training.id)).toHaveLength(1);
+      expect(await startWeights(training.id)).toEqual([10]);
+    });
+
+    it("trainings from before the column take the last session's weight", async () => {
+      const id = await afterSession();
+      await db.update(trainingExercises).set({ weightChangedAt: null });
+      expect(await startWeights(id)).toEqual([14]);
+    });
   });
 
   it("still starts when one of its exercises was deleted", async () => {

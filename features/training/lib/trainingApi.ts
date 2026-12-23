@@ -179,6 +179,18 @@ export function reopenWorkout(id: string, fetchImpl: typeof fetch = fetch): Prom
   return request(fetchImpl, WorkoutSchema, `${workoutPath(id)}/reopen`, { method: "POST" });
 }
 
+/**
+ * "Discard" (#573): deletes the open session. The server refuses one that was finished meanwhile,
+ * e.g. on the phone (409). One that is already gone counts as discarded.
+ */
+export async function discardWorkout(id: string, fetchImpl: typeof fetch = fetch): Promise<void> {
+  try {
+    await send(fetchImpl, `${workoutPath(id)}?status=draft`, { method: "DELETE" });
+  } catch (error) {
+    if (!(error instanceof TrainingRequestError && error.status === 404)) throw error;
+  }
+}
+
 /** The owner's exercises, for the picker. */
 export function listExercises(fetchImpl: typeof fetch = fetch): Promise<Exercise[]> {
   return request(fetchImpl, z.array(ExerciseSchema), "/api/v1/exercises");

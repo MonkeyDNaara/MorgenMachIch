@@ -16,7 +16,7 @@ import { exercises, workoutSets, workouts } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
 import { pagedChanges, type Changes, type FeedPageInput } from "@/server/services/changes";
 import type { ServiceContext } from "@/server/services/context";
-import { NotFoundError, ValidationError } from "@/server/services/errors";
+import { ConflictError, NotFoundError, ValidationError } from "@/server/services/errors";
 import {
   parseRows,
   rowToWorkout,
@@ -24,7 +24,7 @@ import {
   workoutToRow,
   type WorkoutRow,
 } from "@/server/services/mappers";
-import { checkExerciseIds, isUuid } from "@/server/services/shared";
+import { checkExerciseIds, isUuid, lockUserScope } from "@/server/services/shared";
 
 /** The rows as workouts with their sets, in the order given. */
 export async function withSets(tx: Database, rows: WorkoutRow[]): Promise<Workout[]> {
@@ -215,11 +215,30 @@ export function workoutServices(ctx: ServiceContext) {
   /**
    * Undo of "Mark as completed" (#433): a completed workout becomes a draft again, with no
    * completion time. A draft is returned unchanged. The feed shows the change like any other.
+   * Refused while another session of its training is open (#573): a training has one open session.
    */
   async function reopenWorkout(id: string): Promise<Workout> {
     return db.transaction(async (tx) => {
+      // The same lock as "Start", so the two can't open a session each at the same time.
+      await lockUserScope(tx, "trainings", userId);
       const current = await findWorkout(tx, id);
       if (current.status === "draft") return current;
+      const [{ trainingId }] = await tx
+        .select({ trainingId: workouts.trainingId })
+        .from(workouts)
+        .where(eq(workouts.id, id));
+      if (trainingId !== null) {
+        const open = await tx
+          .select({ id: workouts.id })
+          .from(workouts)
+          .where(and(live, eq(workouts.status, "draft"), eq(workouts.trainingId, trainingId)))
+          .limit(1);
+        if (open.length > 0) {
+          throw new ConflictError(
+            "Another session of this training is open. Finish or discard it first.",
+          );
+        }
+      }
       const now = new Date();
       const updated = await tx
         .update(workouts)
@@ -231,15 +250,21 @@ export function workoutServices(ctx: ServiceContext) {
     });
   }
 
-  async function deleteWorkout(id: string): Promise<void> {
+  /** Soft delete; with `draftOnly` ("Discard", #573) a completed workout is refused and stays. */
+  async function deleteWorkout(id: string, { draftOnly = false } = {}): Promise<void> {
     if (!isUuid(id)) throw new NotFoundError("workout", id);
     const now = new Date();
     const deleted = await db
       .update(workouts)
       .set({ deletedAt: now, updatedAt: now })
-      .where(and(live, eq(workouts.id, id)))
+      .where(and(live, eq(workouts.id, id), draftOnly ? eq(workouts.status, "draft") : undefined))
       .returning({ id: workouts.id });
-    if (deleted.length === 0) throw new NotFoundError("workout", id);
+    if (deleted.length > 0) return;
+    if (draftOnly) {
+      await findWorkout(db, id); // gone → not found
+      throw new ConflictError("This session is already finished, so it stays.");
+    }
+    throw new NotFoundError("workout", id);
   }
 
   /** "Repeat last training": an unsaved draft shape built from workout `id`. */

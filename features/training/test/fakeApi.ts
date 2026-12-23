@@ -94,6 +94,7 @@ export function fakeApi({
       answer(201, {
         data: { ...session("w-new", "2026-12-23"), status: "draft", completedAt: null },
       }),
+    "DELETE /api/v1/workouts/w9?status=draft": () => answer(204),
     "POST /api/v1/exercises/ensure": (body) => {
       const [name] = (body as { names: string[] }).names;
       const created = exercise("new", name);

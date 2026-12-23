@@ -1,4 +1,10 @@
-import { DURATION_MIN_MAX, type Workout, type WorkoutSet } from "@/lib/types/training";
+import {
+  DURATION_MIN_MAX,
+  ROUNDS_MAX,
+  WORKOUT_SETS_MAX,
+  type Workout,
+  type WorkoutSet,
+} from "@/lib/types/training";
 
 /**
  * The session view's model (#433), pure: a workout is a lineup of exercises (one per
@@ -115,9 +121,14 @@ export function withWeight(
   };
 }
 
+/** Whether another exercise fits: more sets than the server takes could not be saved (#573). */
+export function canAddExercise(workout: Workout): boolean {
+  return (lineupOf(workout).length + 1) * roundCount(workout) <= WORKOUT_SETS_MAX;
+}
+
 export function addExercise(workout: Workout, exerciseId: string): Workout {
   const lineup = lineupOf(workout);
-  if (lineup.includes(exerciseId)) return workout;
+  if (lineup.includes(exerciseId) || !canAddExercise(workout)) return workout;
   return normalized(workout, [...lineup, exerciseId], roundCount(workout));
 }
 
@@ -140,9 +151,14 @@ export function moveExercise(workout: Workout, position: number, direction: -1 |
   return { ...workout, sets: sets.sort(bySlot) };
 }
 
+/** Most rounds a session can have with its exercises: what the server accepts (#573). */
+export function maxRounds(workout: Workout): number {
+  return Math.min(ROUNDS_MAX, Math.floor(WORKOUT_SETS_MAX / Math.max(1, lineupOf(workout).length)));
+}
+
 /** Sets the number of rounds; new rounds start empty with the last weights, removed ones go. */
 export function withRounds(workout: Workout, rounds: number): Workout {
-  const count = Math.max(1, Math.min(rounds, 20));
+  const count = Math.max(1, Math.min(rounds, maxRounds(workout)));
   const kept = { ...workout, sets: workout.sets.filter((set) => set.round <= count) };
   return normalized(kept, lineupOf(workout), count);
 }

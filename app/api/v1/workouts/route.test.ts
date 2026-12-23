@@ -337,6 +337,19 @@ describe("workouts for the owner (#509)", () => {
     ]);
   });
 
+  it("status=draft (Discard) keeps a completed workout: 409 (#573)", async () => {
+    const created = await createWorkout();
+    await completeWorkout(created.id);
+    const discard = (query: string) =>
+      one.DELETE(send("DELETE", `${BASE}/${created.id}${query}`), withId(created.id));
+    const refused = await discard("?status=draft");
+    expect(refused.status).toBe(409);
+    expect((await refused.json()).error.code).toBe("conflict");
+    expect((await discard("?status=completed")).status).toBe(422);
+    await reopen.POST(send("POST", `${BASE}/${created.id}/reopen`), withId(created.id));
+    expect((await discard("?status=draft")).status).toBe(204);
+  });
+
   it("template is an unsaved draft with the same exercises, weights and timer", async () => {
     const created = await createWorkout();
     await completeWorkout(created.id);

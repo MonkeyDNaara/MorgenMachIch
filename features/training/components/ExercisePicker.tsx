@@ -12,6 +12,8 @@ type ExercisePickerProps = {
   onPick: (exercise: Exercise) => void;
   /** "Create “…”": the exercise for a new name (created on the server). */
   onCreate: (name: string) => Promise<Exercise>;
+  /** Why nothing can be added right now; shown when the user tries, and nothing is created. */
+  refusal?: string | null;
 };
 
 /**
@@ -24,6 +26,7 @@ export default function ExercisePicker({
   taken,
   onPick,
   onCreate,
+  refusal = null,
 }: ExercisePickerProps) {
   const listId = useId();
   const [query, setQuery] = useState("");
@@ -49,7 +52,8 @@ export default function ExercisePicker({
   async function choose(index: number) {
     const option = options[index];
     if (!option || busy) return;
-    setError(null);
+    setError(refusal);
+    if (refusal) return;
     if (option.kind === "pick") {
       onPick(option.exercise);
       setQuery("");
@@ -85,6 +89,7 @@ export default function ExercisePicker({
           onChange={(event) => {
             setQuery(event.target.value);
             setActive(0);
+            setError(null);
           }}
           onKeyDown={(event) => {
             if (event.key === "ArrowDown" && open) {

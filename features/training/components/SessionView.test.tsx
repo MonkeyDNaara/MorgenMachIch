@@ -59,6 +59,9 @@ function fakeServer() {
   const server = {
     workout: draft(),
     failSaves: false,
+    refuseReopen: false,
+    failDiscard: false,
+    deleted: false,
     calls: [] as string[],
     fetch: vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
       const path = String(url);
@@ -87,7 +90,15 @@ function fakeServer() {
         };
         return answer(200, { data: server.workout });
       }
+      if (path === `/api/v1/workouts/${ID}?status=draft` && method === "DELETE") {
+        if (server.failDiscard) return answer(503, {});
+        server.deleted = true;
+        return new Response(null, { status: 204 });
+      }
       if (path.endsWith("/reopen")) {
+        if (server.refuseReopen) {
+          return answer(409, { error: { code: "conflict", message: "Another session is open." } });
+        }
         server.workout = { ...server.workout, status: "draft", completedAt: null };
         return answer(200, { data: server.workout });
       }
@@ -111,6 +122,12 @@ async function openSession(server: ReturnType<typeof fakeServer>) {
   await screen.findByRole("heading", { name: "Circuit 40/20" });
   return view;
 }
+
+/** By its heading: jsdom has no showModal, and a closed dialog has no accessible name. */
+const finishDialog = () =>
+  screen
+    .getByRole("heading", { name: "Finish training?", hidden: true })
+    .closest("dialog") as HTMLDialogElement;
 
 describe("SessionView (#433)", () => {
   it("keeps the reps entered for round 2 after a reload", async () => {
@@ -156,7 +173,7 @@ describe("SessionView (#433)", () => {
       target: { value: "16" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Finish training" }));
-    const sheet = screen.getByRole("dialog", { hidden: true });
+    const sheet = finishDialog();
     expect(
       within(sheet).getByRole("heading", { name: "Finish training?", hidden: true }),
     ).toBeTruthy();
@@ -178,6 +195,104 @@ describe("SessionView (#433)", () => {
     await options?.action?.onAction();
     expect(server.workout.status).toBe("draft");
     expect(push).toHaveBeenLastCalledWith(`/training/${ID}`);
+  });
+
+  it("says why when the Undo is refused, and stays on the page (#573)", async () => {
+    const server = fakeServer();
+    server.refuseReopen = true;
+    await openSession(server);
+    fireEvent.click(screen.getByRole("button", { name: "Finish training" }));
+    fireEvent.click(screen.getByRole("button", { name: "Mark as completed", hidden: true }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/training"));
+    await notify.mock.calls[0][1]?.action?.onAction();
+    expect(notify).toHaveBeenLastCalledWith("Another session is open.");
+    expect(push).toHaveBeenCalledTimes(1);
+  });
+
+  it("discards after a confirmation and doesn't save the last change any more (#573)", async () => {
+    const server = fakeServer();
+    const view = await openSession(server);
+    fireEvent.change(screen.getByRole("textbox", { name: "Reps Goblet squat, round 1" }), {
+      target: { value: "16" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Discard session" }));
+    expect(server.deleted).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Discard", hidden: true }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/training"));
+    expect(server.deleted).toBe(true);
+    view.unmount();
+    expect(server.calls.filter((call) => call.startsWith("PATCH"))).toEqual([]);
+  });
+
+  it("accepts as many rounds as the server, and hides the rest for EMOM (#573)", async () => {
+    const server = fakeServer();
+    server.workout = { ...server.workout, rounds: 50 };
+    await openSession(server);
+    const rounds = screen.getByLabelText("Rounds", { selector: "input" }) as HTMLInputElement;
+    expect(rounds.value).toBe("50");
+    expect(rounds.getAttribute("aria-invalid")).toBeNull();
+    fireEvent.change(rounds, { target: { value: "101" } });
+    expect(rounds.getAttribute("aria-invalid")).toBe("true");
+    fireEvent.blur(rounds);
+    expect(notify).toHaveBeenLastCalledWith("Rounds: enter a number from 1 to 100.");
+    expect(rounds.value).toBe("50");
+    fireEvent.change(rounds, { target: { value: "100" } });
+    fireEvent.blur(rounds);
+    expect(screen.getByText("Round 1 / 100")).toBeTruthy();
+    expect(screen.getByLabelText("Rest seconds")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Format"), { target: { value: "emom" } });
+    expect(screen.queryByLabelText("Rest seconds")).toBeNull();
+  });
+
+  it("typing 12 rounds keeps the reps of round 2, though 12 begins with 1 (#573)", async () => {
+    const server = fakeServer();
+    server.workout.sets[2].reps = 15; // round 2, squat
+    await openSession(server);
+    const rounds = screen.getByLabelText("Rounds", { selector: "input" });
+    fireEvent.change(rounds, { target: { value: "1" } });
+    fireEvent.change(rounds, { target: { value: "12" } });
+    expect(screen.getByText("Round 1 / 2")).toBeTruthy();
+    fireEvent.keyDown(rounds, { key: "Enter" });
+    expect(screen.getByText("Round 1 / 12")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Next round" }));
+    const reps = screen.getByRole("textbox", { name: "Reps Goblet squat, round 2" });
+    expect((reps as HTMLInputElement).value).toBe("15");
+  });
+
+  it("a failed discard keeps what was entered and saves it (#573)", async () => {
+    const server = fakeServer();
+    server.failDiscard = true;
+    await openSession(server);
+    fireEvent.change(screen.getByRole("textbox", { name: "Reps Goblet squat, round 1" }), {
+      target: { value: "16" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Discard session" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard", hidden: true }));
+    expect(await screen.findByText(/could not be discarded/)).toBeTruthy();
+    await waitFor(() => expect(server.workout.sets[0].reps).toBe(16));
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("refuses an exercise that would exceed the server's 500 sets (#573)", async () => {
+    const server = fakeServer();
+    // 100 rounds × 5 exercises; the picker still offers the row.
+    const sets = Array.from({ length: 500 }, (_, i) =>
+      emptySet(i % 5 === 0 ? SQUAT : `other-${i % 5}`, Math.floor(i / 5) + 1, i % 5),
+    );
+    server.workout = { ...server.workout, rounds: 100, sets };
+    await openSession(server);
+    const input = screen.getByRole("combobox", { name: "Add exercise" });
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "row" } });
+    fireEvent.click(screen.getByRole("option", { name: /One-arm row/ }));
+    expect(screen.getByRole("alert").textContent).toMatch(/^Too many sets/);
+    // A new one is not even created on the server.
+    fireEvent.change(input, { target: { value: "Burpees" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getByRole("option", { name: "Create “Burpees”" }));
+    expect(screen.getByRole("alert").textContent).toMatch(/^Too many sets/);
+    expect(server.calls.some((call) => call.includes("ensure"))).toBe(false);
+    expect(screen.queryByRole("textbox", { name: "Reps One-arm row, round 1" })).toBeNull();
   });
 
   /** Only `Date` is faked, so `waitFor` and the autosave keep running. */
@@ -221,7 +336,7 @@ describe("SessionView (#433)", () => {
     await openSession(server);
     fireEvent.click(screen.getByRole("button", { name: "Finish training" }));
     // jsdom has no showModal, and nothing inside a closed dialog can take the focus.
-    screen.getByRole("dialog", { hidden: true }).setAttribute("open", "");
+    finishDialog().setAttribute("open", "");
     const date = screen.getByRole("textbox", { name: "Training date", hidden: true });
     fireEvent.focus(date);
     fireEvent.change(date, { target: { value: "32.12." } });

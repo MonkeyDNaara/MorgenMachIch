@@ -16,6 +16,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { useToast } from "@/components/ui/ToastProvider";
+import DiscardSessionDialog from "@/features/training/components/DiscardSessionDialog";
 import ExercisePicker from "@/features/training/components/ExercisePicker";
 import FinishSheet from "@/features/training/components/FinishSheet";
 import NumberField from "@/features/training/components/NumberField";
@@ -31,7 +32,9 @@ import {
 } from "@/features/training/lib/numberInput";
 import {
   addExercise,
+  canAddExercise,
   lineupOf,
+  maxRounds,
   sessionMinutes,
   moveExercise,
   removeExercise,
@@ -41,9 +44,11 @@ import {
   withRounds,
   withWeight,
 } from "@/features/training/lib/sessionModel";
+import { TrainingRequestError } from "@/features/training/lib/trainingApi";
 import { workoutTitle } from "@/features/training/lib/trainingSummary";
 import {
   REST_S_MAX,
+  WORKOUT_SETS_MAX,
   WORK_S_MAX,
   WORKOUT_TITLE_MAX,
   WorkoutFormatSchema,
@@ -90,6 +95,7 @@ export default function SessionView({ id, fetchImpl }: SessionViewProps) {
   const [round, setRound] = useState(1);
   const [editing, setEditing] = useState(false);
   const [finishing, setFinishing] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
   const [soundOn, setSoundOn] = useState(true);
   const [tint, setTint] = useState<PhaseKind | null>(null);
   // The exercise the timer is on (round + position), highlighted in that round.
@@ -155,6 +161,8 @@ export default function SessionView({ id, fetchImpl }: SessionViewProps) {
   const nameOf = (exerciseId: string) =>
     exercises.find((e) => e.id === exerciseId)?.name ?? "Exercise";
   const completed = workout.status === "completed";
+  // EMOM has no rest: the next interval starts at once, so the field would do nothing.
+  const emom = workout.format === "emom";
   // The timer's first start is the real start; without the timer, the draft's creation.
   const durationMin =
     workout.durationMin ??
@@ -167,7 +175,17 @@ export default function SessionView({ id, fetchImpl }: SessionViewProps) {
       action: {
         label: "Undo",
         onAction: async () => {
-          await session.reopen(done.id);
+          try {
+            await session.reopen(done.id);
+          } catch (error) {
+            // e.g. the next session of this training is already open (#573).
+            notify(
+              error instanceof TrainingRequestError
+                ? error.message
+                : "Undo failed. Check the connection.",
+            );
+            return;
+          }
           router.push(`/training/${done.id}`);
         },
       },
@@ -202,8 +220,11 @@ export default function SessionView({ id, fetchImpl }: SessionViewProps) {
       <details className={`${COLUMN} group`}>
         <summary className="flex min-h-11 cursor-pointer items-center text-sm text-subtle outline-none! focus-visible:shadow-focus">
           Settings: {FORMAT_LABEL[workout.format]}
-          {workout.workS !== null && ` · ${workout.workS} s / ${workout.restS ?? 0} s`} · {rounds}{" "}
-          rounds
+          {workout.workS !== null &&
+            (emom
+              ? ` · ${workout.workS} s`
+              : ` · ${workout.workS} s / ${workout.restS ?? 0} s`)}{" "}
+          · {rounds} rounds
         </summary>
         <div className="mt-2 grid grid-cols-2 gap-3 surface-panel p-4 sm:grid-cols-4">
           <label className="col-span-2 flex flex-col gap-1 text-sm">
@@ -244,9 +265,13 @@ export default function SessionView({ id, fetchImpl }: SessionViewProps) {
               inputMode="numeric"
               parse={(text) => {
                 const n = parseReps(text);
-                return n === null || (n !== undefined && (n < 1 || n > 20)) ? undefined : n;
+                return n === null || (n !== undefined && (n < 1 || n > maxRounds(workout)))
+                  ? undefined
+                  : n;
               }}
+              commitOnBlur
               onCommit={(n) => n !== null && session.edit((w) => withRounds(w, n))}
+              onInvalid={() => notify(`Rounds: enter a number from 1 to ${maxRounds(workout)}.`)}
               className="w-full"
             />
           </label>
@@ -264,17 +289,19 @@ export default function SessionView({ id, fetchImpl }: SessionViewProps) {
               className="w-full"
             />
           </label>
-          <label className="flex flex-col gap-1 text-sm">
-            Rest (s)
-            <NumberField
-              label="Rest seconds"
-              value={workout.restS}
-              inputMode="numeric"
-              parse={parseRestS}
-              onCommit={(restS) => session.edit((w) => ({ ...w, restS }))}
-              className="w-full"
-            />
-          </label>
+          {!emom && (
+            <label className="flex flex-col gap-1 text-sm">
+              Rest (s)
+              <NumberField
+                label="Rest seconds"
+                value={workout.restS}
+                inputMode="numeric"
+                parse={parseRestS}
+                onCommit={(restS) => session.edit((w) => ({ ...w, restS }))}
+                className="w-full"
+              />
+            </label>
+          )}
         </div>
       </details>
 
@@ -429,17 +456,33 @@ export default function SessionView({ id, fetchImpl }: SessionViewProps) {
           taken={lineup}
           onPick={(exercise) => session.edit((w) => addExercise(w, exercise.id))}
           onCreate={session.ensure}
+          refusal={
+            canAddExercise(workout)
+              ? null
+              : `Too many sets for another exercise. The limit is ${WORKOUT_SETS_MAX}.`
+          }
         />
-        {lineup.length > 0 && (
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm min-h-11 self-start"
-            aria-pressed={editing}
-            onClick={() => setEditing((on) => !on)}
-          >
-            {editing ? "Done editing" : "Reorder or remove exercises"}
-          </button>
-        )}
+        <div className="flex flex-wrap justify-between gap-2">
+          {lineup.length > 0 && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm min-h-11"
+              aria-pressed={editing}
+              onClick={() => setEditing((on) => !on)}
+            >
+              {editing ? "Done editing" : "Reorder or remove exercises"}
+            </button>
+          )}
+          {!completed && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm min-h-11 text-error"
+              onClick={() => setDiscarding(true)}
+            >
+              Discard session
+            </button>
+          )}
+        </div>
       </section>
 
       {!completed && (
@@ -464,6 +507,15 @@ export default function SessionView({ id, fetchImpl }: SessionViewProps) {
         durationMin={durationMin}
         onComplete={finish}
         onClose={() => setFinishing(false)}
+      />
+      <DiscardSessionDialog
+        open={discarding}
+        name={workoutTitle(workout)}
+        onDiscard={async () => {
+          await session.discard();
+          router.push("/training");
+        }}
+        onClose={() => setDiscarding(false)}
       />
     </div>
   );

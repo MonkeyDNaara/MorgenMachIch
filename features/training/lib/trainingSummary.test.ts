@@ -70,6 +70,10 @@ describe("training summary (#510)", () => {
     expect(trainingSummary({ ...training, restS: null })).toBe(
       "2 exercises · 3 rounds · 40 s work",
     );
+    // The timer has no rest in EMOM (#573).
+    expect(trainingSummary({ ...training, format: "emom", workS: 60, restS: 5 })).toBe(
+      "2 exercises · 3 rounds · 60 s work",
+    );
     expect(
       trainingSummary({
         ...training,

@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Exercise } from "@/lib/types/training";
 import type { Database } from "@/server/db/types";
-import { NotFoundError, ValidationError } from "@/server/services/errors";
+import { ConflictError, NotFoundError, ValidationError } from "@/server/services/errors";
 import { exerciseServices } from "@/server/services/exercises";
 import { workoutServices } from "@/server/services/workouts";
 import { createTestDb, createTestUser } from "@/server/test/db";
@@ -259,6 +259,13 @@ describe("reopen (#433)", () => {
     expect(await me.reopenWorkout(created.id)).toEqual(reopened);
   });
 
+  it("other open workouts are no reason to refuse one without a training (#573)", async () => {
+    const created = await me.createWorkout(newWorkout());
+    await me.completeWorkout(created.id);
+    await me.createWorkout(newWorkout());
+    expect((await me.reopenWorkout(created.id)).status).toBe("draft");
+  });
+
   it("never reopens another user's workout", async () => {
     const created = await me.createWorkout(newWorkout());
     await me.completeWorkout(created.id);
@@ -275,6 +282,22 @@ describe("delete", () => {
     const feed = await me.listWorkoutChanges("2026-12-10T08:30:00Z");
     expect(feed.deleted).toEqual([{ id: created.id, deletedAt: "2026-12-10T09:00:00.000Z" }]);
     await expect(me.deleteWorkout(created.id)).rejects.toThrow(NotFoundError);
+  });
+});
+
+describe("discard (#573)", () => {
+  it("deletes an open workout, but never a completed one", async () => {
+    const created = await me.createWorkout(newWorkout());
+    await me.completeWorkout(created.id);
+    await expect(me.deleteWorkout(created.id, { draftOnly: true })).rejects.toThrow(ConflictError);
+    expect(await me.getWorkouts()).toHaveLength(1);
+    await me.reopenWorkout(created.id);
+    await expect(other.deleteWorkout(created.id, { draftOnly: true })).rejects.toThrow(
+      NotFoundError,
+    );
+    await me.deleteWorkout(created.id, { draftOnly: true });
+    expect(await me.getWorkouts()).toEqual([]);
+    await expect(me.deleteWorkout(created.id, { draftOnly: true })).rejects.toThrow(NotFoundError);
   });
 });
 

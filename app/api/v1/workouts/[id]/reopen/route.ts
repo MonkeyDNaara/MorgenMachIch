@@ -8,7 +8,8 @@ type Params = { id: string };
 
 /**
  * `POST /api/v1/workouts/{id}/reopen` (#433, owner only): the Undo of "Mark as completed" —
- * the workout is a draft again. Idempotent; no body.
+ * the workout is a draft again, or 409 while its training has another open session (#573).
+ * Idempotent; no body.
  */
 export const POST = handle<Params>({ access: "session" }, async ({ api, request, params }) => {
   requireOwner(getOwnerId(), api.ctx.userId);

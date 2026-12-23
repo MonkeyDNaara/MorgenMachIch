@@ -64,6 +64,24 @@ describe("new training (#572)", () => {
     });
   });
 
+  it("has no rest field for EMOM (#573)", async () => {
+    render(<TrainingEditorView fetchImpl={fakeApi({})} />);
+    await screen.findByLabelText("Rest seconds");
+    fireEvent.change(screen.getByLabelText("Format"), { target: { value: "emom" } });
+    expect(screen.queryByLabelText("Rest seconds")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Format"), { target: { value: "circuit" } });
+    expect((screen.getByLabelText("Rest seconds") as HTMLInputElement).value).toBe("20");
+  });
+
+  it("drops the message about the rest when EMOM hides the field (#573)", async () => {
+    render(<TrainingEditorView fetchImpl={fakeApi({})} />);
+    fireEvent.change(await screen.findByLabelText("Rest seconds"), { target: { value: "9999" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByText(/^Rest seconds: enter a number/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Format"), { target: { value: "emom" } });
+    expect(screen.queryByText(/^Rest seconds: enter a number/)).toBeNull();
+  });
+
   it("asks for a name and an exercise before anything is sent", async () => {
     const api = fakeApi({});
     render(<TrainingEditorView fetchImpl={api} />);
@@ -280,6 +298,14 @@ describe("delete training (#572)", () => {
     await press("Cancel");
     expect(writes(api)).toEqual([]);
     expect(push).not.toHaveBeenCalled();
+  });
+
+  it("a second tap while the page changes doesn't delete again (#573)", async () => {
+    const { api, press } = await openDialog({ trainings: [training()] });
+    await press("Delete");
+    await press("Deleting…");
+    expect(writes(api)).toHaveLength(1);
+    expect(push).toHaveBeenCalledTimes(1);
   });
 
   it("shows an error and stays when deleting fails; an already deleted one is fine", async () => {
