@@ -26,7 +26,7 @@ export default function ThisWeekCard({ summary }: ThisWeekCardProps) {
     <DashboardCard
       title="This week"
       meta={
-        <Link href="/stats" className="text-accent hover:underline">
+        <Link href="/stats/tasks" className="text-accent hover:underline">
           Stats →
         </Link>
       }

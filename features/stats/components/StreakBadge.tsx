@@ -6,7 +6,7 @@ import { useSettings, useTasks } from "@/hooks/useServerData";
 import { applyStatsStart, completionsByDay, streakSummary } from "@/features/stats/lib/stats";
 
 /**
- * Small streak pill in the /today header (#219), linking to /stats.
+ * Small streak pill in the /today header (#219), linking to /stats/tasks.
  * Three states from streakSummary: an active streak (something done
  * today), a streak at risk (alive only thanks to yesterday — dashed, with
  * a nudge), and no streak. The shared task cache (#553) keeps it current when
@@ -48,7 +48,7 @@ export default function StreakBadge() {
 
   return (
     <Link
-      href="/stats"
+      href="/stats/tasks"
       aria-label={label}
       title="Open stats"
       className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium whitespace-nowrap outline-none! transition-colors focus-visible:shadow-focus ${className}`}

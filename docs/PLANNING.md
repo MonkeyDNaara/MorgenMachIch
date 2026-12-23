@@ -97,7 +97,8 @@
 - `/tasks` — full card-view list, all tasks
 - `/calendar` — month view with due dates
 - `/labels` — manage labels
-- `/stats` — streaks, year heatmap, completions chart, label breakdown, on-time rate
+- `/stats/tasks` — streaks, year heatmap, completions chart, label breakdown, on-time rate (`/stats` redirects here, #574)
+- `/stats/training` — owner only (#574): sessions per week, duration, sets, reps and the progress per exercise for 4 weeks, 12 weeks or all; built from the finished sessions, only sets with reps count
 - `/training` — own trainings: Start / Continue / Discard, last 10 sessions; Start takes the newer weight: last session or training (#573); `/training/new` and `/training/edit/[id]` (owner only, others get the not-found page; #510, #572)
 - `/training/[id]` — one training: timer settings, reps per round with autosave, interval timer, finish sheet, discard (owner only; #433, #512, #573)
 - `/learn` — Learn today: Explanation → Quiz → Result, slots New and Review via `?slot=review` (owner only, others get the not-found page; #467, #481)

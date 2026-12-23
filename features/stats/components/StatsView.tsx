@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { patchSettings } from "@/lib/api/data";
 import { firstLoadError, queryKeys } from "@/lib/api/queries";
@@ -25,15 +25,30 @@ import StreakHero from "@/features/stats/components/StreakHero";
 import StatCard from "@/features/stats/components/StatCard";
 import YearHeatmap from "@/features/stats/components/YearHeatmap";
 import PeriodSelect from "@/features/stats/components/PeriodSelect";
-import CompletionBarChart from "@/features/stats/components/CompletionBarChart";
+import PeriodBarChart from "@/features/stats/components/PeriodBarChart";
 import LabelBreakdown from "@/features/stats/components/LabelBreakdown";
 import PageHeader from "@/components/ui/PageHeader";
 import OnTimeRate from "@/features/stats/components/OnTimeRate";
 
 const PERIOD_CAPTIONS = { "7d": "last 7 days", "30d": "last 30 days", all: "all time" } as const;
 
+const PERIODS = [
+  { value: "7d", label: "7 days" },
+  { value: "30d", label: "30 days" },
+  { value: "all", label: "All" },
+] as const;
+
+const COLUMN = "mx-auto flex w-full max-w-5xl flex-col gap-5 p-6";
+
+/** The title stays while the numbers load or can't be loaded (#574). */
+function Header({ meta }: { meta: ReactNode }) {
+  return <PageHeader className="pt-2 pb-2" title="Stats / Tasks" meta={meta} />;
+}
+
+const DEFAULT_META = "Built from the tasks you've completed.";
+
 /**
- * /stats (#215): streak hero + best streak / this week / this month, then
+ * /stats/tasks (#215, #574): streak hero + best streak / this week / this month, then
  * the year heatmap (#216), the completions bar chart with its period
  * switch (#217) and, next to it, the label breakdown and on-time rate
  * (#218), which follow the same period. Reads the server's tasks, labels and
@@ -59,10 +74,15 @@ export default function StatsView() {
 
   if (tasks === undefined || settings === undefined) {
     const failed = firstLoadError(tasksQuery, settingsQuery);
-    return failed ? (
-      <LoadError message={failed.message} onRetry={failed.retry} />
-    ) : (
-      <p className="p-8 text-center text-faint">Loading…</p>
+    return (
+      <div className={COLUMN}>
+        <Header meta={DEFAULT_META} />
+        {failed ? (
+          <LoadError message={failed.message} onRetry={failed.retry} />
+        ) : (
+          <p className="p-8 text-center text-faint">Loading…</p>
+        )}
+      </div>
     );
   }
 
@@ -94,10 +114,8 @@ export default function StatsView() {
   const onTime = onTimeRate(counted, since);
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 p-6">
-      <PageHeader
-        className="pt-2 pb-2"
-        title="Stats"
+    <div className={COLUMN}>
+      <Header
         meta={
           <>
             {statsSince ? (
@@ -118,7 +136,7 @@ export default function StatsView() {
                 </button>
               </>
             ) : (
-              "Built from the tasks you've completed."
+              DEFAULT_META
             )}
           </>
         }
@@ -149,13 +167,19 @@ export default function StatsView() {
         <section className="surface-panel p-4">
           <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold">Completed per {unit}</h2>
-            <PeriodSelect value={period} onChange={setPeriod} />
+            <PeriodSelect options={PERIODS} value={period} onChange={setPeriod} />
           </div>
           <p className="mb-3 text-xs text-faint">
             {seriesTotal} completed · {(seriesTotal / series.length).toFixed(1)} per {unit}
             {period === "all" && " · last 12 months"}
           </p>
-          <CompletionBarChart key={period} series={series} unit={unit} />
+          <PeriodBarChart
+            key={period}
+            series={series}
+            unit={unit}
+            label={`Completed tasks per ${unit}`}
+            formatValue={(count) => `${count} ${count === 1 ? "task" : "tasks"}`}
+          />
         </section>
 
         <section className="flex flex-col gap-4 surface-panel p-4">

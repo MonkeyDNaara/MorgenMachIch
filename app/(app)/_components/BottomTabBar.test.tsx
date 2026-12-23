@@ -34,7 +34,7 @@ describe("phone tab bar (#568)", () => {
   it("Tasks opens a menu with the four task pages; a tap on Today closes it", async () => {
     const user = userEvent.setup();
     setup("/dashboard");
-    expect(hrefs()).toEqual(["/dashboard", "/training", "/stats"]);
+    expect(hrefs()).toEqual(["/dashboard", "/training"]);
     await user.click(button("Tasks"));
     expect(button("Tasks").getAttribute("aria-expanded")).toBe("true");
     for (const href of ["/today", "/tasks", "/calendar", "/labels"])
@@ -84,5 +84,24 @@ describe("phone tab bar (#568)", () => {
     expect(hrefs()).toContain("/settings");
     expect(hrefs()).not.toContain("/learn");
     expect(hrefs()).not.toContain("/training");
+  });
+
+  it("Stats opens a menu with one page per feature (#574)", async () => {
+    const user = userEvent.setup();
+    setup("/stats/training");
+    expect(button("Stats").getAttribute("aria-current")).toBe("true");
+    await user.click(button("Tasks"));
+    await user.click(button("Stats"));
+    expect(button("Tasks").getAttribute("aria-expanded")).toBe("false");
+    expect(hrefs()).toEqual(["/dashboard", "/training", "/stats/tasks", "/stats/training"]);
+    await user.click(screen.getByRole("link", { name: "Tasks" }));
+    expect(button("Stats").getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("other users get the Stats menu with the task stats only (#574)", async () => {
+    const user = userEvent.setup();
+    setup("/dashboard", false);
+    await user.click(button("Stats"));
+    expect(hrefs()).toEqual(["/dashboard", "/stats/tasks"]);
   });
 });

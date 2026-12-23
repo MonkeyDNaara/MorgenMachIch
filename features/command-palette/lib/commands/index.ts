@@ -43,7 +43,19 @@ export const COMMANDS: readonly Command[] = [
   goTo("go-tasks", "Tasks", "/tasks", ["list", "all", "backlog", "recurring", "series"]),
   goTo("go-calendar", "Calendar", "/calendar", ["month", "schedule", "dates", "plan"]),
   goTo("go-labels", "Labels", "/labels", ["tags", "categories"]),
-  goTo("go-stats", "Stats", "/stats", ["streak", "statistics", "progress", "heatmap"]),
+  goTo("go-stats", "Stats / Tasks", "/stats/tasks", [
+    "streak",
+    "statistics",
+    "progress",
+    "heatmap",
+  ]),
+  goTo(
+    "go-stats-training",
+    "Stats / Training",
+    "/stats/training",
+    ["statistics", "progress", "workout", "exercise", "sessions"],
+    true,
+  ),
   goTo("go-learn", "Learn", "/learn", ["learning", "quiz", "topic", "daily", "study"], true),
   goTo("go-training", "Training", "/training", ["workout", "exercise", "timer", "sets"], true),
   goTo("go-settings", "Settings", "/settings", [

@@ -1,18 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { Exercise, Training } from "@/lib/types/training";
+import type { Exercise } from "@/lib/types/training";
 import {
   listExercises,
+  listFinishedWorkouts,
   listTrainings,
   TrainingRequestError,
   type TrainingApiError,
 } from "@/features/training/lib/trainingApi";
 
-export type TrainingsState =
-  | { phase: "loading" }
-  | { phase: "ready"; trainings: Training[]; exercises: Exercise[] }
-  | { phase: "error"; error: TrainingApiError };
+export type LoadState<T> =
+  { phase: "loading" } | ({ phase: "ready" } & T) | { phase: "error"; error: TrainingApiError };
 
 const UNKNOWN: TrainingApiError = {
   code: "unknown",
@@ -20,18 +19,21 @@ const UNKNOWN: TrainingApiError = {
 };
 
 /**
- * The owner's trainings and exercises (#572), straight from the server on every visit — no
- * local cache (decision 13 of #506). `reload` is the error state's "Try again".
+ * Loads straight from the server on every visit — no local cache (decision 13 of #506).
+ * `load` must be stable (a module function); `reload` is the error state's "Try again".
  */
-export function useTrainings(fetchImpl?: typeof fetch) {
-  const [state, setState] = useState<TrainingsState>({ phase: "loading" });
+function useLoad<T extends object>(
+  load: (fetchImpl?: typeof fetch) => Promise<T>,
+  fetchImpl?: typeof fetch,
+) {
+  const [state, setState] = useState<LoadState<T>>({ phase: "loading" });
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let current = true;
-    Promise.all([listTrainings(fetchImpl), listExercises(fetchImpl)]).then(
-      ([trainings, exercises]) => {
-        if (current) setState({ phase: "ready", trainings, exercises });
+    load(fetchImpl).then(
+      (data) => {
+        if (current) setState({ phase: "ready", ...data });
       },
       (error: unknown) => {
         if (!current) return;
@@ -44,7 +46,7 @@ export function useTrainings(fetchImpl?: typeof fetch) {
     return () => {
       current = false;
     };
-  }, [fetchImpl, attempt]);
+  }, [load, fetchImpl, attempt]);
 
   const reload = useCallback(() => {
     setState({ phase: "loading" });
@@ -52,6 +54,32 @@ export function useTrainings(fetchImpl?: typeof fetch) {
   }, []);
 
   return { state, reload };
+}
+
+async function loadTrainings(fetchImpl?: typeof fetch) {
+  const [trainings, exercises] = await Promise.all([
+    listTrainings(fetchImpl),
+    listExercises(fetchImpl),
+  ]);
+  return { trainings, exercises };
+}
+
+/** The owner's trainings and exercises (#572). */
+export function useTrainings(fetchImpl?: typeof fetch) {
+  return useLoad(loadTrainings, fetchImpl);
+}
+
+async function loadHistory(fetchImpl?: typeof fetch) {
+  const [workouts, exercises] = await Promise.all([
+    listFinishedWorkouts(fetchImpl),
+    listExercises(fetchImpl),
+  ]);
+  return { workouts, exercises };
+}
+
+/** Every finished session and the exercises, for the training stats (#574). */
+export function useTrainingHistory(fetchImpl?: typeof fetch) {
+  return useLoad(loadHistory, fetchImpl);
 }
 
 /** Names by id; an exercise that was deleted since is no longer in the list. */

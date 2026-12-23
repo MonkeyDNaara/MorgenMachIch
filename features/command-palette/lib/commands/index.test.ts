@@ -21,6 +21,7 @@ describe("command registry (#196)", () => {
       "go-calendar",
       "go-labels",
       "go-stats",
+      "go-stats-training",
       "go-learn",
       "go-training",
       "go-settings",
@@ -56,7 +57,8 @@ describe("command registry (#196)", () => {
       "/tasks",
       "/calendar",
       "/labels",
-      "/stats",
+      "/stats/tasks",
+      "/stats/training",
       "/learn",
       "/training",
       "/settings",
@@ -72,6 +74,7 @@ describe("command registry (#196)", () => {
 
   it("marks Learn and Training as owner only and finds them by keyword (#469, #568)", () => {
     expect(COMMANDS.filter((c) => c.ownerOnly).map((c) => c.id)).toEqual([
+      "go-stats-training",
       "go-learn",
       "go-training",
     ]);

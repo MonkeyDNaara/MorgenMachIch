@@ -13,6 +13,7 @@ import AccountNavEntry from "@/features/auth/components/AccountNavEntry";
 import {
   mainNav,
   NAV_ITEMS,
+  TASKS_GROUP,
   isActive,
   isGroup,
   isGroupActive,
@@ -39,9 +40,9 @@ function NavLink({ item, active, count, nested = false }: NavLinkProps) {
   return (
     <Link
       href={item.href}
-      aria-label={item.label}
+      aria-label={item.name ?? item.label}
       aria-current={active ? "page" : undefined}
-      title={item.label}
+      title={item.name ?? item.label}
       className={itemClasses(active, nested ? "h-9 w-9" : undefined)}
     >
       <Icon
@@ -56,10 +57,10 @@ function NavLink({ item, active, count, nested = false }: NavLinkProps) {
 }
 
 /**
- * The expandable "Tasks" entry (#568): the button only opens and closes the list, it never
+ * An expandable entry, Tasks (#568) or Stats (#574): the button only opens and closes the list, it never
  * navigates. The list opens by itself whenever one of its pages is reached and stays as it is
  * otherwise. While it is closed, the button stands in for its pages: it is highlighted on them
- * and carries the count of Today.
+ * and, for Tasks, carries the count of Today.
  */
 function NavGroupEntry({
   group,
@@ -134,7 +135,7 @@ function NavGroupEntry({
  * App navigation from md up (#235): a 64 px icon rail at md that grows
  * into a text sidebar at lg — the same markup, labels are just hidden
  * below lg. Below md the BottomTabBar takes over. The task pages sit in
- * the expandable Tasks group (#568); Today shows how many open tasks are
+ * the expandable Tasks group (#568), the stats pages in the Stats group (#574); Today shows how many open tasks are
  * due today or overdue. The account entry (#445) sits above Settings.
  * In a low window it scrolls inside itself (#583); the rail hides the scrollbar, which would
  * take the room of the icons. It lies above the page content, so the account menu does too.
@@ -166,7 +167,11 @@ export default function AppNav({ isOwner = false }: { isOwner?: boolean }) {
         {mainNav(isOwner).map((entry) => (
           <li key={entry.label}>
             {isGroup(entry) ? (
-              <NavGroupEntry group={entry} pathname={pathname} todayCount={todayCount} />
+              <NavGroupEntry
+                group={entry}
+                pathname={pathname}
+                todayCount={entry === TASKS_GROUP ? todayCount : undefined}
+              />
             ) : (
               <NavLink item={entry} active={isActive(pathname, entry.href)} />
             )}

@@ -1,10 +1,6 @@
-import type { Metadata } from "next";
-import StatsView from "@/features/stats/components/StatsView";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = {
-  title: "Stats",
-};
-
+/** The address before the stats got one page per feature (#574); old links lead to the task stats. */
 export default function StatsPage() {
-  return <StatsView />;
+  redirect("/stats/tasks");
 }

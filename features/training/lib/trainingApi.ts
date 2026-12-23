@@ -102,6 +102,11 @@ export function listWorkouts(fetchImpl: typeof fetch = fetch): Promise<Workout[]
   return request(fetchImpl, z.array(WorkoutSchema), "/api/v1/workouts");
 }
 
+/** The finished workouts, also those of deleted trainings, newest day first (#574). */
+export function listFinishedWorkouts(fetchImpl: typeof fetch = fetch): Promise<Workout[]> {
+  return request(fetchImpl, z.array(WorkoutSchema), "/api/v1/workouts?status=completed");
+}
+
 const TRAININGS = "/api/v1/trainings";
 const trainingPath = (id: string) => `${TRAININGS}/${encodeURIComponent(id)}`;
 

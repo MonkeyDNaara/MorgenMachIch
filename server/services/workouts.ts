@@ -1,5 +1,6 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, isNull, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, type SQL } from "drizzle-orm";
+import { isBetterSet } from "@/lib/domain/bestSet";
 import {
   NewWorkoutSchema,
   WorkoutSchema,
@@ -299,7 +300,7 @@ export function workoutServices(ctx: ServiceContext) {
 
   /**
    * Top set per completed workout for one exercise (max weight, then max reps), oldest first,
-   * the last `limit` workouts. Another user's or an unknown exercise is not found.
+   * the last `limit` workouts. Sets without reps don't count (#574). Another user's or an unknown exercise is not found.
    */
   async function getProgression(exerciseId: string, limit = 10): Promise<ProgressionPoint[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > PROGRESSION_LIMIT_MAX) {
@@ -324,12 +325,20 @@ export function workoutServices(ctx: ServiceContext) {
       })
       .from(workoutSets)
       .innerJoin(workouts, eq(workouts.id, workoutSets.workoutId))
-      .where(and(live, eq(workouts.status, "completed"), eq(workoutSets.exerciseId, exerciseId)));
+      .where(
+        and(
+          live,
+          eq(workouts.status, "completed"),
+          eq(workoutSets.exerciseId, exerciseId),
+          // Start fills in the weight, so a skipped set has a weight but no reps (#574).
+          isNotNull(workoutSets.reps),
+        ),
+      );
 
     const top = new Map<string, ProgressionPoint & { completedAt: Date | null }>();
     for (const row of rows) {
       const best = top.get(row.workoutId);
-      if (!best || isBetter(row, best)) {
+      if (!best || isBetterSet(row, best)) {
         top.set(row.workoutId, { ...row });
       }
     }
@@ -364,17 +373,6 @@ function statusWhere(filter: WorkoutFilter): SQL | undefined {
   if (!parsed.success)
     throw new ValidationError("workout", [{ path: "status", message: "Unknown status" }]);
   return eq(workouts.status, parsed.data);
-}
-
-/** Heavier wins; at equal weight (or both without weight) more reps win. */
-function isBetter(
-  a: { weightKg: number | null; reps: number | null },
-  b: { weightKg: number | null; reps: number | null },
-): boolean {
-  const weightA = a.weightKg ?? 0;
-  const weightB = b.weightKg ?? 0;
-  if (weightA !== weightB) return weightA > weightB;
-  return (a.reps ?? 0) > (b.reps ?? 0);
 }
 
 /** `{ title: undefined }` must not overwrite a field (it would fail validation as "required"). */
