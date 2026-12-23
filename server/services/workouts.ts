@@ -250,15 +250,21 @@ export function workoutServices(ctx: ServiceContext) {
     });
   }
 
-  async function deleteWorkout(id: string): Promise<void> {
+  /** Soft delete; with `draftOnly` ("Discard", #573) a completed workout is refused and stays. */
+  async function deleteWorkout(id: string, { draftOnly = false } = {}): Promise<void> {
     if (!isUuid(id)) throw new NotFoundError("workout", id);
     const now = new Date();
     const deleted = await db
       .update(workouts)
       .set({ deletedAt: now, updatedAt: now })
-      .where(and(live, eq(workouts.id, id)))
+      .where(and(live, eq(workouts.id, id), draftOnly ? eq(workouts.status, "draft") : undefined))
       .returning({ id: workouts.id });
-    if (deleted.length === 0) throw new NotFoundError("workout", id);
+    if (deleted.length > 0) return;
+    if (draftOnly) {
+      await findWorkout(db, id); // gone → not found
+      throw new ConflictError("This session is already finished, so it stays.");
+    }
+    throw new NotFoundError("workout", id);
   }
 
   /** "Repeat last training": an unsaved draft shape built from workout `id`. */

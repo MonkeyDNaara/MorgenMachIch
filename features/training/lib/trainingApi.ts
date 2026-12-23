@@ -180,19 +180,12 @@ export function reopenWorkout(id: string, fetchImpl: typeof fetch = fetch): Prom
 }
 
 /**
- * "Discard" (#573): deletes the session unless it was finished meanwhile, e.g. on the phone
- * while this page still showed it as open. One that is already gone counts as discarded.
+ * "Discard" (#573): deletes the open session. The server refuses one that was finished meanwhile,
+ * e.g. on the phone (409). One that is already gone counts as discarded.
  */
 export async function discardWorkout(id: string, fetchImpl: typeof fetch = fetch): Promise<void> {
   try {
-    const { status } = await getWorkout(id, fetchImpl);
-    if (status === "completed") {
-      throw new TrainingRequestError(409, {
-        code: "conflict",
-        message: "This session is already finished, so it stays. Reload the page to see it.",
-      });
-    }
-    await send(fetchImpl, workoutPath(id), { method: "DELETE" });
+    await send(fetchImpl, `${workoutPath(id)}?status=draft`, { method: "DELETE" });
   } catch (error) {
     if (!(error instanceof TrainingRequestError && error.status === 404)) throw error;
   }

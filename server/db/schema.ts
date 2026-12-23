@@ -279,7 +279,7 @@ export const trainingExercises = pgTable(
     position: integer("position").notNull(),
     reps: integer("reps"),
     weightKg: numeric("weight_kg", { precision: 6, scale: 2, mode: "number" }),
-    /** When the weight was last changed here: newer than the last session, it wins (#573). */
+    /** When the weight was last changed here: after the last session's start, it wins (#573). */
     weightChangedAt: timestamp("weight_changed_at", { withTimezone: true }),
   },
   (t) => [

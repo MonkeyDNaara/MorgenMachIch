@@ -60,6 +60,7 @@ function fakeServer() {
     workout: draft(),
     failSaves: false,
     refuseReopen: false,
+    failDiscard: false,
     deleted: false,
     calls: [] as string[],
     fetch: vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
@@ -89,7 +90,8 @@ function fakeServer() {
         };
         return answer(200, { data: server.workout });
       }
-      if (path === `/api/v1/workouts/${ID}` && method === "DELETE") {
+      if (path === `/api/v1/workouts/${ID}?status=draft` && method === "DELETE") {
+        if (server.failDiscard) return answer(503, {});
         server.deleted = true;
         return new Response(null, { status: 204 });
       }
@@ -231,9 +233,44 @@ describe("SessionView (#433)", () => {
     expect(rounds.getAttribute("aria-invalid")).toBeNull();
     fireEvent.change(rounds, { target: { value: "101" } });
     expect(rounds.getAttribute("aria-invalid")).toBe("true");
+    fireEvent.blur(rounds);
+    expect(notify).toHaveBeenLastCalledWith("Rounds: enter a number from 1 to 100.");
+    expect(rounds.value).toBe("50");
+    fireEvent.change(rounds, { target: { value: "100" } });
+    fireEvent.blur(rounds);
+    expect(screen.getByText("Round 1 / 100")).toBeTruthy();
     expect(screen.getByLabelText("Rest seconds")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Format"), { target: { value: "emom" } });
     expect(screen.queryByLabelText("Rest seconds")).toBeNull();
+  });
+
+  it("typing 12 rounds keeps the reps of round 2, though 12 begins with 1 (#573)", async () => {
+    const server = fakeServer();
+    server.workout.sets[2].reps = 15; // round 2, squat
+    await openSession(server);
+    const rounds = screen.getByLabelText("Rounds", { selector: "input" });
+    fireEvent.change(rounds, { target: { value: "1" } });
+    fireEvent.change(rounds, { target: { value: "12" } });
+    expect(screen.getByText("Round 1 / 2")).toBeTruthy();
+    fireEvent.keyDown(rounds, { key: "Enter" });
+    expect(screen.getByText("Round 1 / 12")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Next round" }));
+    const reps = screen.getByRole("textbox", { name: "Reps Goblet squat, round 2" });
+    expect((reps as HTMLInputElement).value).toBe("15");
+  });
+
+  it("a failed discard keeps what was entered and saves it (#573)", async () => {
+    const server = fakeServer();
+    server.failDiscard = true;
+    await openSession(server);
+    fireEvent.change(screen.getByRole("textbox", { name: "Reps Goblet squat, round 1" }), {
+      target: { value: "16" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Discard session" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard", hidden: true }));
+    expect(await screen.findByText(/could not be discarded/)).toBeTruthy();
+    await waitFor(() => expect(server.workout.sets[0].reps).toBe(16));
+    expect(push).not.toHaveBeenCalled();
   });
 
   it("refuses an exercise that would exceed the server's 500 sets (#573)", async () => {
@@ -248,7 +285,13 @@ describe("SessionView (#433)", () => {
     fireEvent.focus(input);
     fireEvent.change(input, { target: { value: "row" } });
     fireEvent.click(screen.getByRole("option", { name: /One-arm row/ }));
-    expect(notify).toHaveBeenCalledWith(expect.stringContaining("Too many sets"));
+    expect(screen.getByRole("alert").textContent).toMatch(/^Too many sets/);
+    // A new one is not even created on the server.
+    fireEvent.change(input, { target: { value: "Burpees" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getByRole("option", { name: "Create “Burpees”" }));
+    expect(screen.getByRole("alert").textContent).toMatch(/^Too many sets/);
+    expect(server.calls.some((call) => call.includes("ensure"))).toBe(false);
     expect(screen.queryByRole("textbox", { name: "Reps One-arm row, round 1" })).toBeNull();
   });
 

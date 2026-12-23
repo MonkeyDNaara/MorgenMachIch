@@ -4,7 +4,7 @@ import { noContent, ok, readJson } from "@/server/api/json";
 import { readQuery } from "@/server/api/query";
 import { getOwnerId } from "@/server/auth/isOwner";
 import { requireOwner } from "@/server/auth/owner";
-import { NotFoundError } from "@/server/services/errors";
+import { NotFoundError, ValidationError } from "@/server/services/errors";
 
 type Params = { id: string };
 
@@ -25,10 +25,16 @@ export const PATCH = handle<Params>({ access: "session" }, async ({ api, request
   return ok(await api.updateWorkout(params.id, patch));
 });
 
-/** `DELETE /api/v1/workouts/{id}`: soft delete; shows up in the feed's `deleted` (204). */
+/**
+ * `DELETE /api/v1/workouts/{id}`: soft delete; shows up in the feed's `deleted` (204).
+ * `?status=draft` ("Discard", #573) deletes only an open session; a completed one is a 409.
+ */
 export const DELETE = handle<Params>({ access: "delete" }, async ({ api, request, params }) => {
   requireOwner(getOwnerId(), api.ctx.userId);
-  readQuery(request, []);
-  await api.deleteWorkout(params.id);
+  const { status } = readQuery(request, ["status"]);
+  if (status !== undefined && status !== "draft") {
+    throw new ValidationError("query", [{ path: "status", message: "Must be draft" }]);
+  }
+  await api.deleteWorkout(params.id, { draftOnly: status === "draft" });
   return noContent();
 });

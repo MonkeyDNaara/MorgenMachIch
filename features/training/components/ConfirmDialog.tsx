@@ -44,9 +44,9 @@ export default function ConfirmDialog({
     setError(null);
     try {
       await onConfirm();
+      // Stays busy: the page is on its way, and a second tap must not do it again.
     } catch (cause) {
       setError(errorText(cause));
-    } finally {
       setBusy(false);
     }
   }
@@ -58,6 +58,7 @@ export default function ConfirmDialog({
       aria-describedby={`${id}-text`}
       onClose={() => {
         setError(null);
+        setBusy(false);
         onClose();
       }}
       onCancel={(event) => {

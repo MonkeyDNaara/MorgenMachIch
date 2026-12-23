@@ -128,10 +128,17 @@ export function useTrainingSession(id: string, fetchImpl?: typeof fetch) {
     [fetchImpl],
   );
 
-  /** Discards the session; a change that still waits to be saved goes with it (#573). */
+  /** Discards the session with what still waits to be saved; if it fails, that is saved (#573). */
   const discard = useCallback(async () => {
-    await discardWorkout(id, fetchImpl);
-    autosave.current?.drop();
+    const saver = autosave.current;
+    await saver?.pause();
+    try {
+      await discardWorkout(id, fetchImpl);
+    } catch (error) {
+      saver?.resume();
+      throw error;
+    }
+    saver?.drop();
   }, [id, fetchImpl]);
 
   return {

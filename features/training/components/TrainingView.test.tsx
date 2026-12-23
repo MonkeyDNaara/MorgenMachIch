@@ -3,14 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import TrainingView from "@/features/training/components/TrainingView";
 import { localDay } from "@/features/training/lib/trainingSummary";
-import {
-  answer,
-  fakeApi,
-  openSession,
-  SQUAT,
-  session,
-  training,
-} from "@/features/training/test/fakeApi";
+import { answer, fakeApi, SQUAT, session, training } from "@/features/training/test/fakeApi";
 
 const push = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
@@ -119,22 +112,20 @@ describe("discard the open session (#573)", () => {
     expect(screen.getByRole("link", { name: "Continue Legs" })).toBeTruthy();
   });
 
-  it("never deletes a session that was finished on another device", async () => {
-    const { dialog, press, deleted } = await openDialog({
-      "GET /api/v1/workouts/w9": () =>
-        answer(200, {
-          data: { ...openSession, status: "completed", completedAt: openSession.date },
-        }),
+  it("says when the server kept a session that was finished on another device", async () => {
+    const message = "This session is already finished, so it stays.";
+    const { dialog, press } = await openDialog({
+      "DELETE /api/v1/workouts/w9?status=draft": () =>
+        answer(409, { error: { code: "conflict", message } }),
     });
     await press("Discard");
-    expect(deleted()).toBe(0);
     expect(dialog.getByText(/already finished, so it stays/)).toBeTruthy();
   });
 
   it("says when it failed; one that is already gone counts as discarded", async () => {
     let status = 503;
     const { dialog, press } = await openDialog({
-      "DELETE /api/v1/workouts/w9": () => answer(status, {}),
+      "DELETE /api/v1/workouts/w9?status=draft": () => answer(status, {}),
     });
     await press("Discard");
     expect(dialog.getByText(/could not be discarded/)).toBeTruthy();

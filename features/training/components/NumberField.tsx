@@ -16,13 +16,19 @@ type NumberFieldProps = {
    */
   limits?: string;
   placeholder?: string;
+  /** Commits when the field is left or on Enter, not on every key. */
+  commitOnBlur?: boolean;
+  /** Left with a value that is not valid. */
+  onInvalid?: () => void;
   className?: string;
 };
 
 /**
  * A number input for the session rows (#433): 44 px high and 16 px text (no zoom on iPhone),
  * the phone's number keyboard, and the text stays as typed while it is not a valid number
- * yet ("14," on the way to "14,5"). Valid values are committed at once (autosave).
+ * yet ("14," on the way to "14,5"). Valid values are committed at once (autosave), or with
+ * `commitOnBlur` when the field is left or Enter is pressed: for a value where a beginning does
+ * harm, such as the "1" of "12" rounds (#573). `onInvalid` then says why a value was not taken.
  */
 export default function NumberField({
   label,
@@ -33,6 +39,8 @@ export default function NumberField({
   inputMode,
   limits,
   placeholder,
+  commitOnBlur = false,
+  onInvalid,
   className = "",
 }: NumberFieldProps) {
   const shown = value === null ? "" : format(value);
@@ -45,6 +53,23 @@ export default function NumberField({
   }
   const invalid = parse(text) === undefined;
 
+  function commit(next: string) {
+    const parsed = parse(next);
+    if (parsed === undefined) return;
+    setSynced(parsed === null ? "" : format(parsed));
+    onCommit(parsed);
+  }
+
+  /** The user is done with the field. */
+  function finish() {
+    if (invalid) {
+      onInvalid?.();
+      if (limits === undefined) setText(shown);
+    } else if (commitOnBlur && text !== shown) {
+      commit(text);
+    }
+  }
+
   return (
     <input
       type="text"
@@ -56,17 +81,13 @@ export default function NumberField({
       placeholder={placeholder}
       value={text}
       onChange={(event) => {
-        const next = event.target.value;
-        setText(next);
-        const parsed = parse(next);
-        if (parsed !== undefined) {
-          setSynced(parsed === null ? "" : format(parsed));
-          onCommit(parsed);
-        }
+        setText(event.target.value);
+        if (!commitOnBlur) commit(event.target.value);
       }}
-      onBlur={() => {
-        if (invalid && limits === undefined) setText(shown);
+      onKeyDown={(event) => {
+        if (commitOnBlur && event.key === "Enter") finish();
       }}
+      onBlur={finish}
       className={`input min-h-11 w-20 text-center text-base tabular-nums ${
         invalid ? "input-error" : ""
       } ${className}`}

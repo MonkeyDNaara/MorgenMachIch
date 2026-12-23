@@ -108,6 +108,12 @@ describe("session model (#433)", () => {
     expect(withRounds(w, 101).rounds).toBe(100);
     const ten = workout({ sets: Array.from({ length: 10 }, (_, i) => set(`e${i}`, 1, i)) });
     expect(withRounds(ten, 100).sets).toHaveLength(500);
+    const six = workout({ sets: Array.from({ length: 6 }, (_, i) => set(`e${i}`, 1, i)) });
+    expect(withRounds(six, 100).rounds).toBe(83);
+    // The limit also holds for an exercise that is added to it.
+    const full = withRounds(ten, 50);
+    expect(addExercise(full, "new")).toBe(full);
+    expect(lineupOf(addExercise(withRounds(ten, 45), "new"))).toHaveLength(11);
   });
 
   it("the lineup survives from the saved sets (a reload)", () => {

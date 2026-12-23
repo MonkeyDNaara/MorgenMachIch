@@ -332,6 +332,7 @@ describe("start", () => {
     await me.completeWorkout(first.workout.id);
     const second = await me.startTraining(training.id, { date: "2026-12-22" });
     await expect(me.reopenWorkout(first.workout.id)).rejects.toThrow(ConflictError);
+    expect(await me.reopenWorkout(second.workout.id)).toEqual(second.workout);
     expect((await me.getWorkout(first.workout.id))?.status).toBe("completed");
     // Another training's open session is no reason to refuse.
     const other = await me.createTraining(newTraining({ name: "Other" }));
@@ -398,6 +399,40 @@ describe("start", () => {
       const id = await afterSession();
       await me.updateTraining(id, withSquat(null));
       expect(await startWeights(id)).toEqual([14]);
+    });
+
+    it("a weight changed during the session counts for the next one", async () => {
+      const id = await afterSession();
+      const { workout } = await me.startTraining(id, { date: "2026-12-22" });
+      at("2026-12-22T10:30:00Z");
+      await me.updateTraining(id, withSquat(16));
+      at("2026-12-22T11:00:00Z");
+      await me.completeWorkout(workout.id);
+      expect(await startWeights(id)).toEqual([16]);
+    });
+
+    it("undoing and finishing the last session again keeps the change", async () => {
+      const id = await afterSession();
+      await me.updateTraining(id, withSquat(16));
+      at("2026-12-22T11:00:00Z");
+      const [last] = await me.getTrainingWorkouts(id);
+      await me.reopenWorkout(last.id);
+      await me.completeWorkout(last.id);
+      expect(await startWeights(id)).toEqual([16]);
+    });
+
+    it("a change in the same moment as the start leaves the last session's weight", async () => {
+      const training = await me.createTraining(newTraining({ rounds: 1, ...withSquat(10) }));
+      await finishWith(training.id, "2026-12-22T08:00:00Z", [14]);
+      expect(await startWeights(training.id)).toEqual([14]);
+    });
+
+    it("a new training starts with its own weight, not that of older sessions it takes over", async () => {
+      await completed({ sets: [newSet(squat.id, { weightKg: 30 })] });
+      at("2026-12-22T09:00:00Z");
+      const training = await me.createTraining(newTraining({ rounds: 1, ...withSquat(10) }));
+      expect(await me.getTrainingWorkouts(training.id)).toHaveLength(1);
+      expect(await startWeights(training.id)).toEqual([10]);
     });
 
     it("trainings from before the column take the last session's weight", async () => {

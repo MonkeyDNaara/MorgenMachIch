@@ -89,6 +89,39 @@ describe("autosave (#433)", () => {
     expect(save).toHaveBeenCalledWith(5);
   });
 
+  it("pause() holds changes back until resume() saves them (#573)", async () => {
+    const save = vi.fn(async () => {});
+    const { autosave } = setup(save);
+    autosave.schedule(5);
+    await autosave.pause();
+    autosave.saveNow();
+    autosave.schedule(6);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(save).not.toHaveBeenCalled();
+    autosave.resume();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(save.mock.calls).toEqual([[6]]);
+  });
+
+  it("pause() waits for a running save; drop() forgets it when it failed (#573)", async () => {
+    let fail = () => {};
+    const save = vi.fn(() => new Promise<void>((_, reject) => (fail = () => reject(new Error()))));
+    const { autosave, statuses } = setup(save);
+    autosave.schedule(5);
+    await vi.advanceTimersByTimeAsync(1000);
+    let paused = false;
+    const pausing = autosave.pause().then(() => (paused = true));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(paused).toBe(false);
+    fail();
+    await pausing;
+    autosave.drop();
+    autosave.dispose();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(statuses.at(-1)).toBe("saved");
+  });
+
   it("drop() forgets a waiting change, also when the page is left (#573)", async () => {
     const save = vi.fn(async () => {});
     const { autosave } = setup(save);

@@ -32,6 +32,7 @@ import {
 } from "@/features/training/lib/numberInput";
 import {
   addExercise,
+  canAddExercise,
   lineupOf,
   maxRounds,
   sessionMinutes,
@@ -268,7 +269,9 @@ export default function SessionView({ id, fetchImpl }: SessionViewProps) {
                   ? undefined
                   : n;
               }}
+              commitOnBlur
               onCommit={(n) => n !== null && session.edit((w) => withRounds(w, n))}
+              onInvalid={() => notify(`Rounds: enter a number from 1 to ${maxRounds(workout)}.`)}
               className="w-full"
             />
           </label>
@@ -451,15 +454,13 @@ export default function SessionView({ id, fetchImpl }: SessionViewProps) {
         <ExercisePicker
           exercises={exercises}
           taken={lineup}
-          onPick={(exercise) => {
-            // More sets than the server takes would leave the session unsaved (#573).
-            if (rounds > maxRounds(addExercise(workout, exercise.id))) {
-              notify(`Too many sets for another exercise. The limit is ${WORKOUT_SETS_MAX}.`);
-              return;
-            }
-            session.edit((w) => addExercise(w, exercise.id));
-          }}
+          onPick={(exercise) => session.edit((w) => addExercise(w, exercise.id))}
           onCreate={session.ensure}
+          refusal={
+            canAddExercise(workout)
+              ? null
+              : `Too many sets for another exercise. The limit is ${WORKOUT_SETS_MAX}.`
+          }
         />
         <div className="flex flex-wrap justify-between gap-2">
           {lineup.length > 0 && (

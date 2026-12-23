@@ -272,7 +272,7 @@ export function trainingServices(ctx: ServiceContext) {
    * Starts a session on the local day `date`, or returns the open one (`created: false`).
    * The session is a copy: a set per round and exercise with the heaviest weight of the last
    * completed session, or the training's weight when the exercise wasn't in it or its weight was
-   * changed in the training since (#573). Reps start empty: only entered reps count as done.
+   * changed in the training since that session was started (#573). Reps start empty: only entered reps count as done.
    */
   async function startTraining(
     id: string,
@@ -360,10 +360,11 @@ function startSets(
       weightKg !== null && (heaviest === null || weightKg > heaviest) ? weightKg : heaviest,
     );
   }
-  // A weight changed in the training after the last session is newer than what was lifted then.
-  const lastDone = last?.completedAt ? new Date(last.completedAt) : null;
+  // A weight changed in the training since the last session was started is newer. Not since it was
+  // finished: a change made during the session would be lost, and so would one before an undo.
+  const lastStart = last ? new Date(last.createdAt) : null;
   for (const { exerciseId, weightKg, weightChangedAt } of planned) {
-    if (weightKg !== null && weightChangedAt && lastDone && weightChangedAt > lastDone) {
+    if (weightKg !== null && weightChangedAt && lastStart && weightChangedAt > lastStart) {
       lastWeights.delete(exerciseId);
     }
   }

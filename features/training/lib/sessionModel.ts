@@ -121,9 +121,14 @@ export function withWeight(
   };
 }
 
+/** Whether another exercise fits: more sets than the server takes could not be saved (#573). */
+export function canAddExercise(workout: Workout): boolean {
+  return (lineupOf(workout).length + 1) * roundCount(workout) <= WORKOUT_SETS_MAX;
+}
+
 export function addExercise(workout: Workout, exerciseId: string): Workout {
   const lineup = lineupOf(workout);
-  if (lineup.includes(exerciseId)) return workout;
+  if (lineup.includes(exerciseId) || !canAddExercise(workout)) return workout;
   return normalized(workout, [...lineup, exerciseId], roundCount(workout));
 }
 

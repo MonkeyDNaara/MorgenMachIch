@@ -52,7 +52,7 @@ contract, body parsing, CSRF checks), the request schemas in `lib/types/api.ts`.
 | `POST`   | `/api/v1/workouts`                          | session     | `{ date, format, title?, workS?, restS?, rounds?, durationMin?, notes?, sets? }`          | `201 { data: Workout }`                                              | #509  |
 | `GET`    | `/api/v1/workouts/{id}`                     | health:read | —                                                                                         | `200 { data: Workout }`                                              | #509  |
 | `PATCH`  | `/api/v1/workouts/{id}`                     | session     | any of the create fields (at least one); `sets` replace all sets                          | `200 { data: Workout }`                                              | #509  |
-| `DELETE` | `/api/v1/workouts/{id}`                     | delete      | —                                                                                         | `204`                                                                | #509  |
+| `DELETE` | `/api/v1/workouts/{id}?status=`             | delete      | —                                                                                         | `204`                                                                | #509  |
 | `POST`   | `/api/v1/workouts/{id}/complete`            | session     | optional `{ date }`                                                                       | `200 { data: Workout }`                                              | #509  |
 | `POST`   | `/api/v1/workouts/{id}/reopen`              | session     | —                                                                                         | `200 { data: Workout }`                                              | #433  |
 | `GET`    | `/api/v1/workouts/{id}/template`            | health:read | —                                                                                         | `200 { data: WorkoutTemplate }`                                      | #509  |
@@ -195,6 +195,8 @@ position 0-based, `weightKg` at most two decimals). Workout routes are owner-onl
   draft stays as it is. While another session of the same training is open, it is a `409 conflict`
   (#573). Reopen takes no body. Like every `POST`, both need
   `Content-Type: application/json` (else `415`), also without a body.
+- **Delete** is a soft delete. `?status=draft` ("Discard", #573) deletes only an open session: a
+  completed one stays and is a `409 conflict`.
 - **Template** ("Repeat last training") is an unsaved draft from that workout: `{ title, format,
 workS, restS, rounds, sourceWorkoutId, sets }` with `reps: null` and `lastReps` as the hint.
   Nothing is stored; `POST` it when the training starts.
@@ -218,7 +220,8 @@ completed workouts, never the trainings. Lists are oldest first.
   deleted with it.
 - **Start** creates a draft on the local day `date`: a set per round and exercise, `reps: null`, the
   heaviest weight of the training's last completed session, or the training's weight for an
-  exercise that wasn't in it or whose weight was changed in the training since (#573). While a session is open, it is returned with `200` and `date` is
+  exercise that wasn't in it or whose weight was changed in the training after that session was
+  started (#573). A weight removed from the training doesn't count as changed. While a session is open, it is returned with `200` and `date` is
   ignored. The session is a `Workout`: edit, complete or delete it with the workout routes.
 - **Workouts** are the last `limit` completed sessions of the training.
 
@@ -286,7 +289,7 @@ Every error has the same shape:
 | 403    | `forbidden`              | The record belongs to someone else, or the credential may not do it                                                             |
 | 403    | `forbidden_origin`       | A write with cookies from another site (see below)                                                                              |
 | 404    | `not_found`              | The record doesn't exist (for this user), or the path is unknown                                                                |
-| 409    | `conflict`               | A limit or a unique name among API keys (10 active keys)                                                                        |
+| 409    | `conflict`               | A limit or a taken name among API keys (10 active), or a workout's state (reopen, delete with `status=draft`)                   |
 | 413    | `payload_too_large`      | The body is larger than 1 MB (backup import: 5 MB)                                                                              |
 | 415    | `unsupported_media_type` | `POST` / `PUT` / `PATCH` without `Content-Type: application/json`                                                               |
 | 422    | `validation`             | The body fails the schema or a business rule; `details.issues` lists `{ path, message }`                                        |
