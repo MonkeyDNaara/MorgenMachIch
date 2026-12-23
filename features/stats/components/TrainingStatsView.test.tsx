@@ -58,7 +58,7 @@ describe("TrainingStatsView (#574)", () => {
     expect(section("Sets").textContent).toContain("105.0 per session");
     expect(section("Reps").textContent).toContain("10653 per session");
     expect(
-      await within(section("Reps")).findByRole("listitem", { name: "53 reps · week of 21 Dec" }),
+      await within(section("Reps")).findByRole("listitem", { name: "53 reps · 21–27 Dec" }),
     ).toBeTruthy();
   });
 

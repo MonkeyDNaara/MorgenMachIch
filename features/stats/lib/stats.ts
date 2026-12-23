@@ -29,6 +29,16 @@ export function addLocalDays(date: Date, days: number): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
 }
 
+/** The week from `monday` to Sunday: "14–20 Dec", over a month change "30 Nov–6 Dec" (#594). */
+export function formatWeek(monday: Date): string {
+  const sunday = addLocalDays(monday, 6);
+  const dayAndMonth = (date: Date) =>
+    date.toLocaleDateString(APP_LOCALE, { day: "numeric", month: "short" });
+  const start =
+    monday.getMonth() === sunday.getMonth() ? String(monday.getDate()) : dayAndMonth(monday);
+  return `${start}–${dayAndMonth(sunday)}`;
+}
+
 /** Monday of the local week containing `date`. */
 export function startOfLocalWeek(date: Date): Date {
   return addLocalDays(startOfLocalDay(date), -((date.getDay() + 6) % 7));
