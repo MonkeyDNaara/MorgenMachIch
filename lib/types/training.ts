@@ -141,6 +141,60 @@ export const WorkoutTemplateSchema = z.object({
 });
 export type WorkoutTemplate = z.infer<typeof WorkoutTemplateSchema>;
 
+/** Assumption: 50 exercises are enough for one training. */
+export const TRAINING_EXERCISES_MAX = 50;
+
+/** One exercise of a training: planned reps and weight, the same for every round. */
+export const TrainingExerciseSchema = z.object({
+  exerciseId: z.string(),
+  reps: WorkoutSetSchema.shape.reps,
+  weightKg: WorkoutSetSchema.shape.weightKg,
+});
+export type TrainingExercise = z.infer<typeof TrainingExerciseSchema>;
+
+/** The fields without the cross-field rule, so `NewTrainingSchema` can omit from it (Zod 4). */
+const TrainingFieldsSchema = z.object({
+  id: z.string(),
+  /** Unique per user by `normalizeTrainingName` — checked by the service. */
+  name: z.string().trim().min(1).max(WORKOUT_TITLE_MAX),
+  format: WorkoutFormatSchema,
+  workS: WorkoutFieldsSchema.shape.workS,
+  restS: WorkoutFieldsSchema.shape.restS,
+  rounds: WorkoutFieldsSchema.shape.rounds,
+  /** In training order. */
+  exercises: z.array(TrainingExerciseSchema).max(TRAINING_EXERCISES_MAX),
+  /** The session that was started and not finished yet ("Continue"), derived. */
+  openWorkoutId: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+const fitsSets = (t: { rounds: number | null; exercises: unknown[] }) =>
+  (t.rounds ?? 1) * t.exercises.length <= WORKOUT_SETS_MAX;
+const FITS_SETS_MESSAGE = {
+  path: ["exercises"],
+  message: `Rounds times exercises must not exceed ${WORKOUT_SETS_MAX} sets`,
+};
+
+/**
+ * The owner's own training (#570): what a session is started from. A session copies it, so
+ * changing a training never changes a session.
+ */
+export const TrainingSchema = TrainingFieldsSchema.refine(fitsSets, FITS_SETS_MESSAGE);
+export type Training = z.infer<typeof TrainingSchema>;
+
+/** What a client sends to create a training; the server sets ids and times. */
+export const NewTrainingSchema = TrainingFieldsSchema.omit({
+  id: true,
+  openWorkoutId: true,
+  createdAt: true,
+  updatedAt: true,
+}).refine(fitsSets, FITS_SETS_MESSAGE);
+export type NewTraining = z.infer<typeof NewTrainingSchema>;
+
+/** A change to a training; `exercises`, when given, replaces the whole list. */
+export type TrainingPatch = Partial<NewTraining>;
+
 /** One point of an exercise's progression: the top set of one completed workout. */
 export type ProgressionPoint = {
   workoutId: string;

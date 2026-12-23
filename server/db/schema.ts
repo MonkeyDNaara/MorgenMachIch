@@ -237,6 +237,60 @@ export const exercises = pgTable(
 );
 
 /**
+ * An own training (#570): the plan a session is started from. A session copies it, so editing
+ * or deleting a training never touches past sessions.
+ */
+export const trainings = pgTable(
+  "trainings",
+  {
+    id: uuid("id").primaryKey(),
+    userId: owner(),
+    /** Unique per user by `normalizeTrainingName` — checked by the service, like exercises. */
+    name: text("name").notNull(),
+    format: workoutFormat("format").notNull(),
+    workS: integer("work_s"),
+    restS: integer("rest_s"),
+    rounds: integer("rounds"),
+    ...lifecycle,
+  },
+  (t) => [
+    index("trainings_user_idx")
+      .on(t.userId)
+      .where(sql`${t.deletedAt} is null`),
+    check(
+      "trainings_numbers_positive",
+      sql`coalesce(${t.workS}, 1) > 0 and coalesce(${t.restS}, 0) >= 0 and coalesce(${t.rounds}, 1) > 0`,
+    ),
+  ],
+);
+
+/** The exercises of a training in order; reps and weight count for every round. */
+export const trainingExercises = pgTable(
+  "training_exercises",
+  {
+    id: uuid("id").primaryKey(),
+    trainingId: uuid("training_id")
+      .notNull()
+      .references(() => trainings.id, { onDelete: "cascade" }),
+    exerciseId: uuid("exercise_id")
+      .notNull()
+      // `cascade` for the same reason as in `workout_sets`.
+      .references(() => exercises.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    reps: integer("reps"),
+    weightKg: numeric("weight_kg", { precision: 6, scale: 2, mode: "number" }),
+  },
+  (t) => [
+    uniqueIndex("training_exercises_position_uq").on(t.trainingId, t.position),
+    index("training_exercises_exercise_idx").on(t.exerciseId),
+    check(
+      "training_exercises_numbers_valid",
+      sql`${t.position} >= 0 and coalesce(${t.reps}, 0) >= 0 and coalesce(${t.weightKg}, 0) >= 0`,
+    ),
+  ],
+);
+
+/**
  * A training session. `draft` while it is logged (autosave), `completed` once finished;
  * timer settings live here, the per-round results in `workout_sets`.
  */
@@ -245,6 +299,8 @@ export const workouts = pgTable(
   {
     id: uuid("id").primaryKey(),
     userId: owner(),
+    /** The training it was started from or assigned to by name (#570); none for older ones. */
+    trainingId: uuid("training_id").references(() => trainings.id, { onDelete: "set null" }),
     /** The local day the training happened on. */
     date: date("date", { mode: "string" }).notNull(),
     title: text("title"),
@@ -263,6 +319,7 @@ export const workouts = pgTable(
       .on(t.userId, t.date)
       .where(sql`${t.deletedAt} is null`),
     index("workouts_user_updated_idx").on(t.userId, t.updatedAt),
+    index("workouts_training_idx").on(t.trainingId),
     check(
       "workouts_completed_has_time",
       sql`(${t.status} = 'completed') = (${t.completedAt} is not null)`,

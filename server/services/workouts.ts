@@ -24,7 +24,38 @@ import {
   workoutToRow,
   type WorkoutRow,
 } from "@/server/services/mappers";
-import { isUuid } from "@/server/services/shared";
+import { checkExerciseIds, isUuid } from "@/server/services/shared";
+
+/** The rows as workouts with their sets, in the order given. */
+export async function withSets(tx: Database, rows: WorkoutRow[]): Promise<Workout[]> {
+  if (rows.length === 0) return [];
+  const setRows = await tx
+    .select()
+    .from(workoutSets)
+    .where(
+      inArray(
+        workoutSets.workoutId,
+        rows.map((row) => row.id),
+      ),
+    )
+    .orderBy(asc(workoutSets.round), asc(workoutSets.position));
+  const mapped = rows.map((row) =>
+    rowToWorkout(
+      row,
+      setRows.filter((set) => set.workoutId === row.id),
+    ),
+  );
+  return parseRows(WorkoutSchema, "workout", mapped);
+}
+
+export async function insertSets(
+  tx: Database,
+  workoutId: string,
+  sets: WorkoutSet[],
+): Promise<void> {
+  if (sets.length === 0) return;
+  await tx.insert(workoutSets).values(sets.map((set) => workoutSetToRow(workoutId, set)));
+}
 
 export type WorkoutFilter = { status?: WorkoutStatus };
 
@@ -46,27 +77,6 @@ export function workoutServices(ctx: ServiceContext) {
     return withSets(tx, rows);
   }
 
-  async function withSets(tx: Database, rows: WorkoutRow[]): Promise<Workout[]> {
-    if (rows.length === 0) return [];
-    const setRows = await tx
-      .select()
-      .from(workoutSets)
-      .where(
-        inArray(
-          workoutSets.workoutId,
-          rows.map((row) => row.id),
-        ),
-      )
-      .orderBy(asc(workoutSets.round), asc(workoutSets.position));
-    const mapped = rows.map((row) =>
-      rowToWorkout(
-        row,
-        setRows.filter((set) => set.workoutId === row.id),
-      ),
-    );
-    return parseRows(WorkoutSchema, "workout", mapped);
-  }
-
   async function findWorkout(tx: Database, id: string): Promise<Workout> {
     if (!isUuid(id)) throw new NotFoundError("workout", id);
     const [workout] = await selectWorkouts(tx, eq(workouts.id, id));
@@ -74,37 +84,8 @@ export function workoutServices(ctx: ServiceContext) {
     return workout;
   }
 
-  /**
-   * Sets may only use the user's own exercises. A deleted exercise is allowed only where the
-   * workout already used it, so an old training stays editable after its exercise was removed.
-   */
-  async function checkExerciseIds(
-    tx: Database,
-    sets: WorkoutSet[],
-    alreadyUsed: ReadonlySet<string> = new Set(),
-  ): Promise<void> {
-    const ids = [...new Set(sets.map((set) => set.exerciseId))];
-    if (ids.length === 0) return;
-    const invalid = (id: string): never => {
-      throw new ValidationError("workout", [{ path: "sets", message: `Unknown exercise ${id}` }]);
-    };
-    const malformed = ids.find((id) => !isUuid(id));
-    if (malformed !== undefined) invalid(malformed);
-    const owned = await tx
-      .select({ id: exercises.id, deletedAt: exercises.deletedAt })
-      .from(exercises)
-      .where(and(eq(exercises.userId, userId), inArray(exercises.id, ids)));
-    const byId = new Map(owned.map((row) => [row.id, row]));
-    for (const id of ids) {
-      const row = byId.get(id);
-      if (!row || (row.deletedAt !== null && !alreadyUsed.has(id))) invalid(id);
-    }
-  }
-
-  async function insertSets(tx: Database, workoutId: string, sets: WorkoutSet[]): Promise<void> {
-    if (sets.length === 0) return;
-    await tx.insert(workoutSets).values(sets.map((set) => workoutSetToRow(workoutId, set)));
-  }
+  const checkWorkoutExercises = (tx: Database, sets: WorkoutSet[], before: WorkoutSet[] = []) =>
+    checkExerciseIds(tx, userId, sets, { entity: "workout", path: "sets", alreadyUsed: before });
 
   /** Validates the whole workout as it will be stored; a failure names the field. */
   function parseWorkout(candidate: unknown): Workout {
@@ -156,7 +137,7 @@ export function workoutServices(ctx: ServiceContext) {
       updatedAt: now,
     });
     return db.transaction(async (tx) => {
-      await checkExerciseIds(tx, workout.sets);
+      await checkWorkoutExercises(tx, workout.sets);
       await tx.insert(workouts).values(workoutToRow(workout, { userId, source }));
       await insertSets(tx, workout.id, workout.sets);
       return workout;
@@ -177,7 +158,7 @@ export function workoutServices(ctx: ServiceContext) {
         updatedAt: new Date().toISOString(),
       });
       if (patch.sets !== undefined) {
-        await checkExerciseIds(tx, next.sets, new Set(current.sets.map((s) => s.exerciseId)));
+        await checkWorkoutExercises(tx, next.sets, current.sets);
       }
       const row = workoutToRow(next, { userId, source });
       const updated = await tx

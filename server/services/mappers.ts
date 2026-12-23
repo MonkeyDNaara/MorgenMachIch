@@ -2,7 +2,13 @@ import "server-only";
 import type { ZodType } from "zod";
 import { keysBetween } from "@/lib/domain/orderKey";
 import type { AppSettings, Label, Subtask, Task, TaskSeries } from "@/lib/types";
-import type { Exercise, Workout, WorkoutSet } from "@/lib/types/training";
+import type {
+  Exercise,
+  Training,
+  TrainingExercise,
+  Workout,
+  WorkoutSet,
+} from "@/lib/types/training";
 import type {
   appSettings,
   exercises,
@@ -10,6 +16,8 @@ import type {
   subtasks,
   taskSeries,
   tasks,
+  trainingExercises,
+  trainings,
   workoutSets,
   workouts,
 } from "@/server/db/schema";
@@ -228,6 +236,63 @@ export function workoutToRow(
 
 export function workoutSetToRow(workoutId: string, set: WorkoutSet): WorkoutSetInsert {
   return { id: crypto.randomUUID(), workoutId, ...set };
+}
+
+/* ── Trainings (#570) ── */
+
+export type TrainingRow = typeof trainings.$inferSelect;
+export type TrainingInsert = typeof trainings.$inferInsert;
+export type TrainingExerciseRow = typeof trainingExercises.$inferSelect;
+export type TrainingExerciseInsert = typeof trainingExercises.$inferInsert;
+
+/** `exerciseRows` = this training's exercises, already in order. */
+export function rowToTraining(
+  row: TrainingRow,
+  exerciseRows: TrainingExerciseRow[],
+  openWorkoutId: string | null,
+): Training {
+  return {
+    id: row.id,
+    name: row.name,
+    format: row.format,
+    workS: row.workS,
+    restS: row.restS,
+    rounds: row.rounds,
+    exercises: exerciseRows.map(({ exerciseId, reps, weightKg }) => ({
+      exerciseId,
+      reps,
+      weightKg,
+    })),
+    openWorkoutId,
+    createdAt: iso(row.createdAt),
+    updatedAt: iso(row.updatedAt),
+  };
+}
+
+export function trainingToRow(
+  training: Training,
+  owner: { userId: string; source: TrainingInsert["source"] },
+): TrainingInsert {
+  return {
+    id: training.id,
+    userId: owner.userId,
+    name: training.name,
+    format: training.format,
+    workS: training.workS,
+    restS: training.restS,
+    rounds: training.rounds,
+    createdAt: new Date(training.createdAt),
+    updatedAt: new Date(training.updatedAt),
+    source: owner.source,
+  };
+}
+
+export function trainingExerciseToRow(
+  trainingId: string,
+  position: number,
+  { exerciseId, reps, weightKg }: TrainingExercise,
+): TrainingExerciseInsert {
+  return { id: crypto.randomUUID(), trainingId, exerciseId, position, reps, weightKg };
 }
 
 /* ── Series ── */

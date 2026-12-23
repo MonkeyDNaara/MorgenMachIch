@@ -29,6 +29,8 @@ describe("PGlite test database", () => {
       "task_labels",
       "task_series",
       "tasks",
+      "training_exercises",
+      "trainings",
       "workout_sets",
       "workouts",
     ]);

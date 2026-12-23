@@ -1,0 +1,386 @@
+import { eq } from "drizzle-orm";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Exercise, NewWorkout } from "@/lib/types/training";
+import { workouts } from "@/server/db/schema";
+import type { Database } from "@/server/db/types";
+import { services, type Services } from "@/server/services";
+import { NotFoundError, ValidationError } from "@/server/services/errors";
+import { createTestDb, createTestUser } from "@/server/test/db";
+import { newSet, newTraining, newWorkout } from "@/server/test/fixtures";
+
+let db: Database;
+let close: () => Promise<void>;
+let me: Services;
+let other: Services;
+let squat: Exercise;
+let row: Exercise;
+let bug: Exercise;
+
+/** Only `Date` is faked, so PGlite's own timers keep running. */
+const at = (iso: string) => vi.setSystemTime(new Date(iso));
+
+beforeAll(async () => {
+  ({ db, close } = await createTestDb());
+});
+afterAll(() => close());
+
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  at("2026-12-22T08:00:00Z");
+  me = services({ db, userId: await createTestUser(db, "Me"), source: "ui" });
+  other = services({ db, userId: await createTestUser(db, "Other"), source: "ui" });
+  [squat, row, bug] = (
+    await me.ensureExercises(["Goblet squat", "One-arm row", "Dead bug"])
+  ).exercises;
+});
+afterEach(() => vi.useRealTimers());
+
+const plan = (exercise: Exercise, weightKg: number | null = null, reps: number | null = 12) => ({
+  exerciseId: exercise.id,
+  reps,
+  weightKg,
+});
+
+/** A completed session without a training, as they were logged before #570. */
+async function completed(overrides: Partial<NewWorkout> = {}) {
+  const { id } = await me.createWorkout(newWorkout({ title: "Full body", ...overrides }));
+  return me.completeWorkout(id);
+}
+
+/** The error of a refused call, to check its paths. */
+async function refused(promise: Promise<unknown>): Promise<ValidationError> {
+  const error = await promise.catch((e: unknown) => e);
+  expect(error).toBeInstanceOf(ValidationError);
+  return error as ValidationError;
+}
+
+/**
+ * The database, but workout `id` becomes completed between the start's lookup of the open
+ * session (which selects two columns) and its second read (which selects whole rows).
+ */
+function completingAfterLookup(id: string): Database {
+  const intercept = (tx: Database): Database =>
+    new Proxy(tx, {
+      get(target, key) {
+        if (key !== "select") return Reflect.get(target, key, target);
+        return (fields?: Record<string, unknown>) => {
+          const query = fields ? target.select(fields as never) : target.select();
+          if (!fields || !("trainingId" in fields)) return query;
+          return {
+            from: (table: never) => ({
+              where: (where: never) => ({
+                orderBy: async (...order: never[]) => {
+                  const rows = await query
+                    .from(table)
+                    .where(where)
+                    .orderBy(...order);
+                  await target
+                    .update(workouts)
+                    .set({ status: "completed", completedAt: new Date() })
+                    .where(eq(workouts.id, id));
+                  return rows;
+                },
+              }),
+            }),
+          };
+        };
+      },
+    });
+  return new Proxy(db, {
+    get(target, key) {
+      if (key !== "transaction") return Reflect.get(target, key, target);
+      return (run: (tx: Database) => Promise<unknown>) =>
+        target.transaction((tx) => run(intercept(tx)));
+    },
+  });
+}
+
+describe("create and list", () => {
+  it("round-trips a training with its exercises in order", async () => {
+    const created = await me.createTraining(
+      newTraining({
+        name: " Full body ",
+        exercises: [plan(row, 12.5), plan(squat, 14), plan(bug)],
+      }),
+    );
+    expect(created).toMatchObject({ name: "Full body", workS: 40, rounds: 3, openWorkoutId: null });
+    expect(created.exercises.map((e) => e.exerciseId)).toEqual([row.id, squat.id, bug.id]);
+    expect(await me.getTrainings()).toEqual([created]);
+  });
+
+  it("shows nobody else's trainings", async () => {
+    const mine = await me.createTraining(newTraining());
+    expect(await other.getTrainings()).toEqual([]);
+    await expect(other.updateTraining(mine.id, { name: "X" })).rejects.toThrow(NotFoundError);
+    await expect(other.deleteTraining(mine.id)).rejects.toThrow(NotFoundError);
+    await expect(other.startTraining(mine.id, { date: "2026-12-22" })).rejects.toThrow(
+      NotFoundError,
+    );
+    await expect(other.getTrainingWorkouts(mine.id)).rejects.toThrow(NotFoundError);
+  });
+
+  it("refuses a name that is taken (trimmed, case ignored) and saves nothing", async () => {
+    await me.createTraining(newTraining());
+    const error = await refused(me.createTraining(newTraining({ name: " FULL Body " })));
+    expect(error.issues[0].path).toBe("name");
+    expect(await me.getTrainings()).toHaveLength(1);
+    await expect(other.createTraining(newTraining())).resolves.toBeDefined();
+  });
+
+  it("refuses foreign, deleted and malformed exercises and saves nothing", async () => {
+    const [foreign] = (await other.ensureExercises(["Swing"])).exercises;
+    await me.deleteExercise(bug.id);
+    for (const id of [foreign.id, bug.id, "nope"]) {
+      const error = await refused(
+        me.createTraining(
+          newTraining({ exercises: [{ exerciseId: id, reps: null, weightKg: null }] }),
+        ),
+      );
+      expect(error.issues[0].path).toBe("exercises");
+    }
+    expect(await me.getTrainings()).toEqual([]);
+  });
+
+  it("refuses more sets than a session can hold", async () => {
+    const exercises = Array.from({ length: 6 }, () => plan(squat));
+    const error = await refused(me.createTraining(newTraining({ rounds: 100, exercises })));
+    expect(error.issues[0].path).toBe("exercises");
+  });
+
+  it("treats a malformed id like a missing training", async () => {
+    await expect(me.updateTraining("nope", {})).rejects.toThrow(NotFoundError);
+    await expect(me.deleteTraining("nope")).rejects.toThrow(NotFoundError);
+    await expect(me.startTraining("nope", { date: "2026-12-22" })).rejects.toThrow(NotFoundError);
+  });
+});
+
+describe("completed sessions with the same name", () => {
+  it("join a new training, trimmed and case ignored; others stay as they are", async () => {
+    const same = await completed({ title: "full BODY" });
+    const different = await completed({ title: "Legs" });
+    const untitled = await completed({ title: null });
+    const draft = await me.createWorkout(newWorkout({ title: "Full body" }));
+    const training = await me.createTraining(newTraining());
+    expect((await me.getTrainingWorkouts(training.id)).map((w) => w.id)).toEqual([same.id]);
+    expect(training.openWorkoutId).toBeNull();
+    expect((await me.getTrainings())[0].openWorkoutId).toBeNull();
+    const kept = await me.getWorkouts();
+    expect(kept).toHaveLength(4);
+    for (const workout of [same, different, untitled, draft]) expect(kept).toContainEqual(workout);
+  });
+
+  it("are not touched when they are another user's", async () => {
+    const theirs = await other.createWorkout(newWorkout({ title: "Full body" }));
+    await other.completeWorkout(theirs.id);
+    const training = await me.createTraining(newTraining());
+    expect(await me.getTrainingWorkouts(training.id)).toEqual([]);
+  });
+
+  it("join when a training is renamed to their name", async () => {
+    const legs = await completed({ title: "Legs" });
+    const training = await me.createTraining(newTraining());
+    await me.updateTraining(training.id, { name: "legs" });
+    expect((await me.getTrainingWorkouts(training.id)).map((w) => w.id)).toEqual([legs.id]);
+  });
+
+  it("don't show up in the changes feed again when they are assigned or released", async () => {
+    await completed();
+    at("2026-12-22T09:00:00Z");
+    const training = await me.createTraining(newTraining());
+    await me.deleteTraining(training.id);
+    const feed = await me.listWorkoutChanges("2026-12-22T08:30:00Z", new Date(), {
+      status: "completed",
+    });
+    expect(feed.items).toEqual([]);
+    expect(feed.deleted).toEqual([]);
+  });
+});
+
+describe("update", () => {
+  it("leaves completed sessions unchanged", async () => {
+    const training = await me.createTraining(newTraining({ exercises: [plan(squat, 10)] }));
+    const { workout } = await me.startTraining(training.id, { date: "2026-12-22" });
+    const done = await me.completeWorkout(workout.id);
+    at("2026-12-23T08:00:00Z");
+    const updated = await me.updateTraining(training.id, {
+      name: "Upper body",
+      exercises: [plan(row, 20)],
+    });
+    expect(updated).toMatchObject({ name: "Upper body", updatedAt: "2026-12-23T08:00:00.000Z" });
+    expect(await me.getTrainings()).toEqual([updated]);
+    expect(await me.getTrainingWorkouts(training.id)).toEqual([done]);
+    expect(done).toMatchObject({ title: "Full body", sets: [{ weightKg: 10 }, {}, {}] });
+  });
+
+  it("keeps the exercises when only other fields change, and ignores undefined fields", async () => {
+    const training = await me.createTraining(newTraining({ exercises: [plan(squat, 10)] }));
+    const updated = await me.updateTraining(training.id, { rounds: 4, name: undefined });
+    expect(updated).toMatchObject({ rounds: 4, name: "Full body", exercises: training.exercises });
+  });
+
+  it("keeps an exercise that was deleted meanwhile, but takes no other deleted one", async () => {
+    const training = await me.createTraining(newTraining({ exercises: [plan(squat)] }));
+    await me.deleteExercise(squat.id);
+    await me.deleteExercise(row.id);
+    await expect(
+      me.updateTraining(training.id, { exercises: [plan(squat, 16)] }),
+    ).resolves.toMatchObject({ exercises: [{ weightKg: 16 }] });
+    await refused(me.updateTraining(training.id, { exercises: [plan(row)] }));
+    expect((await me.getTrainings())[0].exercises).toEqual([plan(squat, 16)]);
+  });
+
+  it("finds the training by an id in upper case and doesn't clash with itself", async () => {
+    const training = await me.createTraining(newTraining());
+    const updated = await me.updateTraining(training.id.toUpperCase(), { rounds: 4 });
+    expect(updated).toMatchObject({ id: training.id, rounds: 4 });
+    expect(await me.getTrainings()).toEqual([updated]);
+  });
+
+  it("refuses a taken name, but allows another spelling of its own", async () => {
+    const training = await me.createTraining(newTraining());
+    await me.createTraining(newTraining({ name: "Legs" }));
+    expect((await refused(me.updateTraining(training.id, { name: "LEGS" }))).issues[0].path).toBe(
+      "name",
+    );
+    await expect(me.updateTraining(training.id, { name: "FULL BODY" })).resolves.toMatchObject({
+      name: "FULL BODY",
+    });
+  });
+});
+
+describe("delete", () => {
+  it("keeps the sessions, and a new training with the name takes the completed ones over", async () => {
+    const training = await me.createTraining(newTraining({ exercises: [plan(squat, 10)] }));
+    const first = await me.startTraining(training.id, { date: "2026-12-21" });
+    const done = await me.completeWorkout(first.workout.id);
+    const { workout: open } = await me.startTraining(training.id, { date: "2026-12-22" });
+    await me.deleteTraining(training.id);
+    expect(await me.getTrainings()).toEqual([]);
+    expect(await me.getWorkouts()).toEqual([open, done]);
+    expect(await me.getProgression(squat.id)).toHaveLength(1);
+    await expect(me.deleteTraining(training.id)).rejects.toThrow(NotFoundError);
+    const again = await me.createTraining(newTraining());
+    expect(await me.getTrainingWorkouts(again.id)).toEqual([done]);
+  });
+});
+
+describe("start", () => {
+  it("copies the training into a draft, with empty reps in every round", async () => {
+    const training = await me.createTraining(
+      newTraining({ rounds: 2, exercises: [plan(squat, 14), plan(bug)] }),
+    );
+    const { workout, created } = await me.startTraining(training.id, { date: "2026-12-22" });
+    expect(created).toBe(true);
+    expect(workout).toMatchObject({
+      date: "2026-12-22",
+      title: "Full body",
+      status: "draft",
+      workS: 40,
+      restS: 20,
+      rounds: 2,
+    });
+    expect(workout.sets).toEqual([
+      newSet(squat.id, { round: 1, position: 0, reps: null, weightKg: 14 }),
+      newSet(bug.id, { round: 1, position: 1, reps: null }),
+      newSet(squat.id, { round: 2, position: 0, reps: null, weightKg: 14 }),
+      newSet(bug.id, { round: 2, position: 1, reps: null }),
+    ]);
+    expect(await me.getWorkout(workout.id)).toEqual(workout);
+    expect((await me.getTrainings())[0].openWorkoutId).toBe(workout.id);
+  });
+
+  it("returns the open session instead of a second one", async () => {
+    const training = await me.createTraining(newTraining());
+    const first = await me.startTraining(training.id, { date: "2026-12-21" });
+    const second = await me.startTraining(training.id, { date: "2026-12-22" });
+    expect(second).toEqual({ workout: first.workout, created: false });
+    expect(await me.getWorkouts()).toHaveLength(1);
+  });
+
+  it("starts a new one when the open session is completed in the same moment", async () => {
+    const training = await me.createTraining(newTraining());
+    const first = await me.startTraining(training.id, { date: "2026-12-21" });
+    // PGlite has one connection: complete it right after the start has looked the training up.
+    const racing = services({ ...me.ctx, db: completingAfterLookup(first.workout.id) });
+    const second = await racing.startTraining(training.id, { date: "2026-12-22" });
+    expect(second.created).toBe(true);
+    expect(second.workout).toMatchObject({ status: "draft", date: "2026-12-22" });
+    expect((await me.getTrainingWorkouts(training.id)).map((w) => w.id)).toEqual([
+      first.workout.id,
+    ]);
+  });
+
+  it("starts a new one after the open session was discarded", async () => {
+    const training = await me.createTraining(newTraining());
+    const first = await me.startTraining(training.id, { date: "2026-12-22" });
+    await me.deleteWorkout(first.workout.id);
+    expect((await me.getTrainings())[0].openWorkoutId).toBeNull();
+    const second = await me.startTraining(training.id, { date: "2026-12-22" });
+    expect(second.created).toBe(true);
+    expect(await me.getTrainingWorkouts(training.id)).toEqual([]);
+  });
+
+  it("takes the heaviest weight of the last session, and the plan for an added exercise", async () => {
+    await completed({ date: "2026-12-20", sets: [newSet(squat.id, { weightKg: 30 })] });
+    await completed({
+      date: "2026-12-21",
+      sets: [
+        newSet(squat.id, { round: 1, weightKg: 12 }),
+        newSet(squat.id, { round: 2, weightKg: 16 }),
+        newSet(squat.id, { round: 3, weightKg: 14 }),
+      ],
+    });
+    const training = await me.createTraining(
+      newTraining({ rounds: 1, exercises: [plan(squat, 10), plan(row, 20)] }),
+    );
+    const { workout } = await me.startTraining(training.id, { date: "2026-12-22" });
+    expect(workout.sets.map((s) => s.weightKg)).toEqual([16, 20]);
+  });
+
+  it("still starts when one of its exercises was deleted", async () => {
+    const training = await me.createTraining(newTraining({ rounds: 1, exercises: [plan(squat)] }));
+    await me.deleteExercise(squat.id);
+    const { workout } = await me.startTraining(training.id, { date: "2026-12-22" });
+    expect(workout.sets).toHaveLength(1);
+  });
+
+  it("refuses an invalid day and saves nothing", async () => {
+    const training = await me.createTraining(newTraining());
+    const error = await refused(me.startTraining(training.id, { date: "22.12.2026" }));
+    expect(error.issues[0].path).toBe("date");
+    expect(await me.getWorkouts()).toEqual([]);
+  });
+
+  it("keeps the training when the running session is edited", async () => {
+    const training = await me.createTraining(newTraining({ exercises: [plan(squat, 10)] }));
+    const { workout } = await me.startTraining(training.id, { date: "2026-12-22" });
+    await me.updateWorkout(workout.id, { sets: [newSet(row.id, { weightKg: 50 })] });
+    const [saved] = await db.select().from(workouts).where(eq(workouts.id, workout.id));
+    expect(saved.trainingId).toBe(training.id);
+    expect((await me.getTrainings())[0].exercises).toEqual(training.exercises);
+  });
+});
+
+describe("last sessions", () => {
+  it("returns the 10 newest of 12, newest first, without the open one", async () => {
+    for (let day = 1; day <= 12; day++) {
+      await completed({ date: `2026-12-${String(day).padStart(2, "0")}` });
+    }
+    const training = await me.createTraining(newTraining());
+    await me.startTraining(training.id, { date: "2026-12-22" });
+    const days = (await me.getTrainingWorkouts(training.id)).map((w) => w.date);
+    expect(days).toHaveLength(10);
+    expect(days[0]).toBe("2026-12-12");
+    expect(days[9]).toBe("2026-12-03");
+    expect(await me.getTrainingWorkouts(training.id, 2)).toHaveLength(2);
+  });
+
+  it("refuses a limit outside 1 to 50", async () => {
+    const training = await me.createTraining(newTraining());
+    for (const limit of [0, 51, 1.5]) {
+      expect((await refused(me.getTrainingWorkouts(training.id, limit))).issues[0].path).toBe(
+        "limit",
+      );
+    }
+  });
+});

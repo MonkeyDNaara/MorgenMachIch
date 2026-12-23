@@ -1,8 +1,8 @@
 import "server-only";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { labels } from "@/server/db/schema";
+import { exercises, labels } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
-import { ForbiddenError } from "@/server/services/errors";
+import { ForbiddenError, ValidationError } from "@/server/services/errors";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -44,4 +44,35 @@ export async function checkLabelIds(
   const unknown = unique.find((id) => !byId.has(id));
   if (unknown !== undefined) throw new ForbiddenError(`Unknown label ${unknown}`);
   return unique.filter((id) => byId.get(id)?.deletedAt === null);
+}
+
+/**
+ * Sets and trainings may only use the user's own exercises (#507, #570). A deleted exercise is
+ * allowed only where the record already used it, so an old one stays editable afterwards.
+ */
+export async function checkExerciseIds(
+  tx: Database,
+  userId: string,
+  items: { exerciseId: string }[],
+  options: { entity: string; path: string; alreadyUsed?: { exerciseId: string }[] },
+): Promise<void> {
+  const ids = [...new Set(items.map((item) => item.exerciseId))];
+  if (ids.length === 0) return;
+  const invalid = (id: string): never => {
+    throw new ValidationError(options.entity, [
+      { path: options.path, message: `Unknown exercise ${id}` },
+    ]);
+  };
+  const malformed = ids.find((id) => !isUuid(id));
+  if (malformed !== undefined) invalid(malformed);
+  const owned = await tx
+    .select({ id: exercises.id, deletedAt: exercises.deletedAt })
+    .from(exercises)
+    .where(and(eq(exercises.userId, userId), inArray(exercises.id, ids)));
+  const byId = new Map(owned.map((row) => [row.id, row]));
+  const alreadyUsed = new Set(options.alreadyUsed?.map((item) => item.exerciseId));
+  for (const id of ids) {
+    const row = byId.get(id);
+    if (!row || (row.deletedAt !== null && !alreadyUsed.has(id))) invalid(id);
+  }
 }
