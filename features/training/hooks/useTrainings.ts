@@ -82,6 +82,19 @@ export function useTrainingHistory(fetchImpl?: typeof fetch) {
   return useLoad(loadHistory, fetchImpl);
 }
 
+async function loadOverview(fetchImpl?: typeof fetch) {
+  const [trainings, history] = await Promise.all([
+    listTrainings(fetchImpl),
+    loadHistory(fetchImpl),
+  ]);
+  return { trainings, ...history };
+}
+
+/** The trainings with their open sessions plus the history, for the dashboard card (#434). */
+export function useTrainingOverview(fetchImpl?: typeof fetch) {
+  return useLoad(loadOverview, fetchImpl);
+}
+
 /** Names by id; an exercise that was deleted since is no longer in the list. */
 export function exerciseNames(exercises: Exercise[]): (id: string) => string {
   const names = new Map(exercises.map((exercise) => [exercise.id, exercise.name]));

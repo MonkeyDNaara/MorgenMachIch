@@ -22,3 +22,16 @@ export function niceTicks(min: number, max: number, minStep = 1, maxCount = 4): 
     }
   }
 }
+
+/**
+ * Two sets of axis values with the same number of steps, so both axes share the grid lines
+ * (#434). The shorter one gets more steps at the top.
+ */
+export function alignTicks(a: number[], b: number[]): [number[], number[]] {
+  const count = Math.max(a.length, b.length);
+  const extend = (ticks: number[]) => {
+    const step = ticks[1] - ticks[0];
+    return Array.from({ length: count }, (_, i) => Number((ticks[0] + i * step).toFixed(6)));
+  };
+  return [extend(a), extend(b)];
+}

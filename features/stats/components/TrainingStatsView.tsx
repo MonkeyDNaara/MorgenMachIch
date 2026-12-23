@@ -17,16 +17,11 @@ import {
   finishedSessions,
   formatMinutes,
   trainedExerciseIds,
+  TRAINING_PERIODS,
   trainingPeriodStats,
   type TrainingPeriod,
   type TrainingWeek,
 } from "@/features/stats/lib/trainingStats";
-
-const PERIODS = [
-  { value: "4w", label: "4 weeks" },
-  { value: "12w", label: "12 weeks" },
-  { value: "all", label: "All" },
-] as const;
 
 /** Bars for more weeks than this would be too thin on a phone. */
 const MAX_BARS = 52;
@@ -103,7 +98,7 @@ function TrainingStats({ workouts, exercises }: TrainingStatsProps) {
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <PeriodSelect options={PERIODS} value={period} onChange={setPeriod} />
+        <PeriodSelect options={TRAINING_PERIODS} value={period} onChange={setPeriod} />
         <p className="text-xs text-subtle">Since {since}</p>
       </div>
 

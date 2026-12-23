@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { niceTicks } from "@/lib/charts/niceTicks";
+import { alignTicks, niceTicks } from "@/lib/charts/niceTicks";
 import { scaleY, segmentPath } from "@/lib/charts/scalePoints";
 import { axisDays, formatShortDate } from "@/features/stats/lib/trainingStats";
 
@@ -10,28 +10,43 @@ const TOP = 12;
 const BASELINE = 180;
 const LABEL_Y = 202;
 const RIGHT = 10;
+/** Width of an axis label: its characters plus the gap to the chart. */
+const labelWidth = (labels: string[]) => Math.max(...labels.map((text) => text.length)) * 7 + 10;
 /** Dots closer together than this would melt into the line; only the newest stays. */
 const MIN_DOT_GAP = 11;
 
-export type ChartValue = { key: string; date: Date; value: number; description: string };
+export type ChartPoint = { key: string; date: Date; description: string };
 
-type ExerciseChartProps = {
-  /** Oldest first, at least one. */
-  points: ChartValue[];
-  /** Accessible name that sums up the data. */
-  label: string;
+export type ChartLine = {
+  /** One value per point. */
+  values: number[];
   /** The axis value in words, e.g. "14 kg". */
   formatTick: (value: number) => string;
   /** Smallest step between two axis values. */
   minStep: number;
+  /** Dashed and without the accent color, so two lines differ without color too. */
+  dashed?: boolean;
 };
 
+type ExerciseChartProps = {
+  /** Oldest first, at least one. */
+  points: ChartPoint[];
+  /** One line, or two: the second one has its own axis on the right (#434). */
+  lines: [ChartLine, ChartLine?];
+  /** Accessible name that sums up the data. */
+  label: string;
+};
+
+const DASHES = "5 4";
+const strokeOf = (line: ChartLine) => (line.dashed ? "stroke-base-content/70" : "stroke-accent");
+const fillOf = (line: ChartLine) => (line.dashed ? "fill-base-content" : "fill-accent");
+
 /**
- * The progress of one exercise (#574), hand-built in SVG at the measured width like
+ * Values per training session (#574, #434), hand-built in SVG at the measured width like
  * `PeriodBarChart`. Unlike `Sparkline` the points sit at their date, so a break shows as a gap
  * in time. Hover, tap or ←/→ read a point; the points are one tab stop.
  */
-export default function ExerciseChart({ points, label, formatTick, minStep }: ExerciseChartProps) {
+export default function ExerciseChart({ points, lines, label }: ExerciseChartProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const pointRefs = useRef<(SVGCircleElement | null)[]>([]);
   const [width, setWidth] = useState(0);
@@ -47,21 +62,30 @@ export default function ExerciseChart({ points, label, formatTick, minStep }: Ex
     return () => observer.disconnect();
   }, []);
 
-  const values = points.map((point) => point.value);
-  const ticks = niceTicks(Math.min(...values), Math.max(...values), minStep);
-  const range = { min: ticks[0], max: ticks[ticks.length - 1] };
-  const left = Math.max(...ticks.map((tick) => formatTick(tick).length)) * 7 + 10;
-  const right = width - RIGHT;
+  const [first, second] = lines;
+  const ticksOf = ({ values, minStep }: ChartLine) =>
+    niceTicks(Math.min(...values), Math.max(...values), minStep);
+  const [ticks, secondTicks] = second
+    ? alignTicks(ticksOf(first), ticksOf(second))
+    : [ticksOf(first), []];
+  const left = labelWidth(ticks.map(first.formatTick));
+  const right = width - (second ? labelWidth(secondTicks.map(second.formatTick)) : RIGHT);
   const start = points[0].date.getTime();
   const span = points[last].date.getTime() - start;
   const timeToX = (time: number) =>
     span === 0 ? (left + right) / 2 : left + ((time - start) / span) * (right - left);
-  const valueToY = (value: number) => TOP + scaleY(value, range, BASELINE - TOP);
-  const coordinates = points.map((point) => ({
-    x: timeToX(point.date.getTime()),
-    y: valueToY(point.value),
-  }));
+  const valueToY = (value: number, axis: number[]) =>
+    TOP + scaleY(value, { min: axis[0], max: axis[axis.length - 1] }, BASELINE - TOP);
+  const coordinatesOf = (line: ChartLine, axis: number[]) =>
+    points.map((point, index) => ({
+      x: timeToX(point.date.getTime()),
+      y: valueToY(line.values[index], axis),
+    }));
+  const coordinates = coordinatesOf(first, ticks);
+  const secondCoordinates = second ? coordinatesOf(second, secondTicks) : [];
   const showDots = (right - left) / points.length >= MIN_DOT_GAP;
+  const isVisible = (index: number) => showDots || index === last || index === tooltipIndex;
+  const radiusOf = (index: number) => (index === last || index === tooltipIndex ? 5 : 3.5);
   const dates = axisDays(points[0].date, points[last].date, width < 420 ? 2 : 4);
   const dateAnchor = (index: number) => {
     if (dates.length === 1) return "middle";
@@ -98,22 +122,32 @@ export default function ExerciseChart({ points, label, formatTick, minStep }: Ex
           onPointerDown={showNearest}
           onPointerLeave={() => setTooltipIndex(null)}
         >
-          {ticks.map((tick) => (
+          {ticks.map((tick, index) => (
             <g key={tick} aria-hidden>
               <line
                 x1={left}
                 x2={right}
-                y1={valueToY(tick)}
-                y2={valueToY(tick)}
+                y1={valueToY(tick, ticks)}
+                y2={valueToY(tick, ticks)}
                 className="stroke-line-strong"
               />
               <text
                 x={0}
-                y={valueToY(tick) + 4}
+                y={valueToY(tick, ticks) + 4}
                 className="fill-base-content/60 font-mono text-[11px]"
               >
-                {formatTick(tick)}
+                {first.formatTick(tick)}
               </text>
+              {second && (
+                <text
+                  x={width}
+                  y={valueToY(tick, ticks) + 4}
+                  textAnchor="end"
+                  className="fill-base-content/60 font-mono text-[11px]"
+                >
+                  {second.formatTick(secondTicks[index])}
+                </text>
+              )}
             </g>
           ))}
           {dates.map((date, index) => (
@@ -128,16 +162,41 @@ export default function ExerciseChart({ points, label, formatTick, minStep }: Ex
               {formatShortDate(date, new Date())}
             </text>
           ))}
+          {second && (
+            <g aria-hidden>
+              <path
+                d={segmentPath(secondCoordinates)}
+                fill="none"
+                strokeWidth={2}
+                strokeLinejoin="round"
+                strokeDasharray={second.dashed ? DASHES : undefined}
+                className={strokeOf(second)}
+              />
+              {secondCoordinates.map(
+                ({ x, y }, index) =>
+                  isVisible(index) && (
+                    <circle
+                      key={points[index].key}
+                      cx={x}
+                      cy={y}
+                      r={radiusOf(index)}
+                      strokeWidth={2}
+                      className={`stroke-base-200 ${fillOf(second)}`}
+                    />
+                  ),
+              )}
+            </g>
+          )}
           <path
             d={segmentPath(coordinates)}
             fill="none"
             strokeWidth={2}
             strokeLinejoin="round"
+            strokeDasharray={first.dashed ? DASHES : undefined}
             aria-hidden
-            className="stroke-accent"
+            className={strokeOf(first)}
           />
           {points.map((point, index) => {
-            const visible = showDots || index === last || index === tooltipIndex;
             return (
               <circle
                 key={point.key}
@@ -146,7 +205,7 @@ export default function ExerciseChart({ points, label, formatTick, minStep }: Ex
                 }}
                 cx={coordinates[index].x}
                 cy={coordinates[index].y}
-                r={index === last || index === tooltipIndex ? 5 : 3.5}
+                r={radiusOf(index)}
                 strokeWidth={2}
                 role="listitem"
                 aria-label={point.description}
@@ -167,8 +226,8 @@ export default function ExerciseChart({ points, label, formatTick, minStep }: Ex
                   setTooltipIndex(index);
                 }}
                 onBlur={() => setTooltipIndex(null)}
-                className={`fill-accent stroke-base-200 outline-none focus-visible:stroke-base-content ${
-                  visible ? "" : "opacity-0"
+                className={`stroke-base-200 outline-none focus-visible:stroke-base-content ${fillOf(first)} ${
+                  isVisible(index) ? "" : "opacity-0"
                 }`}
               />
             );

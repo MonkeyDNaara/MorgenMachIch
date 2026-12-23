@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { niceTicks } from "@/lib/charts/niceTicks";
+import { alignTicks, niceTicks } from "@/lib/charts/niceTicks";
 
 describe("niceTicks", () => {
   it("covers the values with few round steps", () => {
@@ -16,5 +16,18 @@ describe("niceTicks", () => {
   it("gives a flat range room on both sides, but never below 0", () => {
     expect(niceTicks(10, 10)).toEqual([9, 10, 11]);
     expect(niceTicks(0, 0)).toEqual([0, 1]);
+  });
+});
+
+describe("alignTicks", () => {
+  it("gives both axes the same number of steps, extra ones at the top", () => {
+    expect(alignTicks([10, 12, 14, 16], [95, 100])).toEqual([
+      [10, 12, 14, 16],
+      [95, 100, 105, 110],
+    ]);
+    expect(alignTicks([14, 14.5], [8, 10, 12])).toEqual([
+      [14, 14.5, 15],
+      [8, 10, 12],
+    ]);
   });
 });
