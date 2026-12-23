@@ -98,7 +98,7 @@
 - `/calendar` — month view with due dates
 - `/labels` — manage labels
 - `/stats` — streaks, year heatmap, completions chart, label breakdown, on-time rate
-- `/training` — training log: list, New training, Repeat last (owner only, others get the not-found page; #510)
+- `/training` — own trainings: Start / Continue, last 10 sessions; `/training/new` and `/training/edit/[id]` (owner only, others get the not-found page; #510, #572)
 - `/training/[id]` — one training: timer settings, reps per round with autosave, interval timer, finish sheet (owner only; #433, #512)
 - `/learn` — Learn today: Explanation → Quiz → Result, slots New and Review via `?slot=review` (owner only, others get the not-found page; #467, #481)
 - `/settings` — account (sign-in state, sign-out), appearance (System / Light / Dark), app install & update, data export/import (JSON backup), reset stats, API keys for n8n and Claude (#524), delete-all-data danger zone, about/version

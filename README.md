@@ -232,7 +232,7 @@ Built epic by epic — every decision is recorded in [PLANNING.md](./docs/PLANNI
 - **Quality:** 1400+ Vitest tests in four time zones, Prettier, ESLint layer rules, CI on every pull request
 - **Accounts:** sign-up with an emailed code, sign-in, password reset, account in the navigation — Neon Auth, rate-limited; every app page needs an account, and your data follows you to every device (#314)
 - **Server layer:** Neon Postgres in Frankfurt, Drizzle schema and migrations, a user-scoped service layer with server-side recurrence, tested against PGlite; `/api/v1` routes for settings, labels, tasks, recurring series, backup export / import and the training data, with changes feeds (`updatedSince`, paged) — documented in [docs/API.md](./docs/API.md)
-- **Training** (owner only for now): `/training` logs home workouts — circuit, EMOM, sets — with "Repeat last", reps per round and autosave, and an interval timer with beeps, full-page phase colours and a wake lock; completed trainings reach the owner's Second Brain through a read-only API key
+- **Training** (owner only for now): `/training` holds your own trainings — circuit, EMOM, sets — to create, start and look back on (last 10 sessions), with reps per round and autosave, and an interval timer with beeps, full-page phase colours and a wake lock; completed trainings reach the owner's Second Brain through a read-only API key
 - **API keys** for n8n and Claude: hashed, scoped (`read`, `write`, `health:read`, …), never allowed to delete, rate-limited and revocable at once; created, shown once and revoked in Settings
 - **Hosting:** Render in Frankfurt on [morgenmachich.de](https://morgenmachich.de)
 

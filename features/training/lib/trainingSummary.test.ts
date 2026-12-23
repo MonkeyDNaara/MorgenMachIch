@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { Workout } from "@/lib/types/training";
+import type { Training, Workout } from "@/lib/types/training";
 import {
-  exerciseCount,
   formatDay,
-  lastCompleted,
   localDay,
-  recentSummary,
-  repeatSummary,
+  sessionExercises,
+  trainingSummary,
   workoutTitle,
 } from "@/features/training/lib/trainingSummary";
 
@@ -52,29 +50,51 @@ describe("training summary (#510)", () => {
     expect(localDay(new Date(2026, 0, 5, 23, 59))).toBe("2026-01-05");
   });
 
-  it("finds the latest completed workout and skips drafts", () => {
-    const draft = workout({ id: "d", status: "draft", completedAt: null, date: "2026-12-10" });
-    const done = workout({ id: "c" });
-    expect(lastCompleted([draft, done])?.id).toBe("c");
-    expect(lastCompleted([draft])).toBeUndefined();
+  it("summarises a training like the mockup", () => {
+    const training: Training = {
+      id: "t",
+      name: "Full body",
+      format: "circuit",
+      workS: 40,
+      restS: 20,
+      rounds: 3,
+      exercises: [
+        { exerciseId: "a", reps: 12, weightKg: 14 },
+        { exerciseId: "b", reps: null, weightKg: null },
+      ],
+      openWorkoutId: null,
+      createdAt: "2026-12-08T18:00:00.000Z",
+      updatedAt: "2026-12-08T18:00:00.000Z",
+    };
+    expect(trainingSummary(training)).toBe("2 exercises · 3 rounds · 40 s work / 20 s rest");
+    expect(trainingSummary({ ...training, restS: null })).toBe(
+      "2 exercises · 3 rounds · 40 s work",
+    );
+    expect(
+      trainingSummary({
+        ...training,
+        format: "sets",
+        workS: null,
+        rounds: null,
+        exercises: training.exercises.slice(0, 1),
+      }),
+    ).toBe("1 exercise · Sets");
   });
 
-  it("summarises the repeat card like the mockup", () => {
-    expect(exerciseCount(workout())).toBe(6);
-    expect(repeatSummary(workout())).toBe(
-      "Tue 08 Dec · 6 exercises · 3 rounds · 40 s work / 20 s rest",
-    );
-    expect(repeatSummary(workout({ rounds: null, workS: null, sets: [set("a", 1, 0)] }))).toBe(
-      "Tue 08 Dec · 1 exercise",
-    );
-  });
-
-  it("summarises a recent row; a draft says when it started", () => {
-    expect(recentSummary(workout())).toBe("Tue 08 Dec · 29 min · 18 sets");
-    expect(recentSummary(workout({ durationMin: null }))).toBe("Tue 08 Dec · 18 sets");
-    expect(recentSummary(workout({ status: "draft", completedAt: null, date: "2026-11-30" }))).toBe(
-      "Draft · started Mon 30 Nov",
-    );
+  it("lists a session's reps per round and the heaviest weight, in order", () => {
+    const sets = [
+      { ...set("b", 2, 1), reps: null, weightKg: 8 },
+      { ...set("a", 2, 0), reps: 11, weightKg: 12.5 },
+      { ...set("a", 1, 0), reps: 12, weightKg: 14 },
+      { ...set("b", 1, 1), reps: 9 },
+      { ...set("c", 1, 3) },
+    ];
+    expect(sessionExercises(workout({ sets }))).toEqual([
+      { exerciseId: "a", reps: [12, 11], weightKg: 14 },
+      { exerciseId: "b", reps: [9, null], weightKg: 8 },
+      { exerciseId: "c", reps: [10], weightKg: null },
+    ]);
+    expect(sessionExercises(workout({ sets: [] }))).toEqual([]);
   });
 
   it("falls back to the format's name for an untitled workout", () => {
