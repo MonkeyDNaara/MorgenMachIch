@@ -1,9 +1,16 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import TrainingView from "@/features/training/components/TrainingView";
 import { localDay } from "@/features/training/lib/trainingSummary";
-import { answer, fakeApi, SQUAT, session, training } from "@/features/training/test/fakeApi";
+import {
+  answer,
+  fakeApi,
+  openSession,
+  SQUAT,
+  session,
+  training,
+} from "@/features/training/test/fakeApi";
 
 const push = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
@@ -79,6 +86,61 @@ describe("TrainingView (#572)", () => {
     expect(await screen.findByText("Try later.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("article", { name: "Legs" })).toBeTruthy();
+  });
+});
+
+describe("discard the open session (#573)", () => {
+  async function openDialog(routes: Parameters<typeof fakeApi>[0] = {}) {
+    const api = fakeApi({ trainings: [training({ openWorkoutId: "w9" })], ...routes });
+    render(<TrainingView fetchImpl={api} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Discard the open session/ }));
+    // jsdom has no showModal, so the dialog's content counts as hidden.
+    const dialog = within(screen.getByRole("dialog", { hidden: true }));
+    const press = (name: string) =>
+      act(async () => void fireEvent.click(dialog.getByRole("button", { name, hidden: true })));
+    const deleted = () => api.mock.calls.filter(([, init]) => init?.method === "DELETE").length;
+    return { dialog, press, deleted };
+  }
+
+  it("asks first, then shows Start again with the focus on it", async () => {
+    const { press, deleted } = await openDialog();
+    expect(deleted()).toBe(0);
+    await press("Discard");
+    expect(deleted()).toBe(1);
+    const start = screen.getByRole("button", { name: "Start Legs" });
+    expect(document.activeElement).toBe(start);
+    expect(screen.queryByText(/not finished yet/)).toBeNull();
+  });
+
+  it("Cancel keeps the session", async () => {
+    const { press, deleted } = await openDialog();
+    await press("Cancel");
+    expect(deleted()).toBe(0);
+    expect(screen.getByRole("link", { name: "Continue Legs" })).toBeTruthy();
+  });
+
+  it("never deletes a session that was finished on another device", async () => {
+    const { dialog, press, deleted } = await openDialog({
+      "GET /api/v1/workouts/w9": () =>
+        answer(200, {
+          data: { ...openSession, status: "completed", completedAt: openSession.date },
+        }),
+    });
+    await press("Discard");
+    expect(deleted()).toBe(0);
+    expect(dialog.getByText(/already finished, so it stays/)).toBeTruthy();
+  });
+
+  it("says when it failed; one that is already gone counts as discarded", async () => {
+    let status = 503;
+    const { dialog, press } = await openDialog({
+      "DELETE /api/v1/workouts/w9": () => answer(status, {}),
+    });
+    await press("Discard");
+    expect(dialog.getByText(/could not be discarded/)).toBeTruthy();
+    status = 404;
+    await press("Discard");
+    expect(screen.getByRole("button", { name: "Start Legs" })).toBeTruthy();
   });
 });
 

@@ -64,6 +64,15 @@ describe("new training (#572)", () => {
     });
   });
 
+  it("has no rest field for EMOM (#573)", async () => {
+    render(<TrainingEditorView fetchImpl={fakeApi({})} />);
+    await screen.findByLabelText("Rest seconds");
+    fireEvent.change(screen.getByLabelText("Format"), { target: { value: "emom" } });
+    expect(screen.queryByLabelText("Rest seconds")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Format"), { target: { value: "circuit" } });
+    expect((screen.getByLabelText("Rest seconds") as HTMLInputElement).value).toBe("20");
+  });
+
   it("asks for a name and an exercise before anything is sent", async () => {
     const api = fakeApi({});
     render(<TrainingEditorView fetchImpl={api} />);

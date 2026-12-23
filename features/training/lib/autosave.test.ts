@@ -88,4 +88,15 @@ describe("autosave (#433)", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(save).toHaveBeenCalledWith(5);
   });
+
+  it("drop() forgets a waiting change, also when the page is left (#573)", async () => {
+    const save = vi.fn(async () => {});
+    const { autosave } = setup(save);
+    autosave.schedule(5);
+    autosave.drop();
+    autosave.saveNow();
+    autosave.dispose();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(save).not.toHaveBeenCalled();
+  });
 });

@@ -98,8 +98,8 @@
 - `/calendar` — month view with due dates
 - `/labels` — manage labels
 - `/stats` — streaks, year heatmap, completions chart, label breakdown, on-time rate
-- `/training` — own trainings: Start / Continue, last 10 sessions; `/training/new` and `/training/edit/[id]` (owner only, others get the not-found page; #510, #572)
-- `/training/[id]` — one training: timer settings, reps per round with autosave, interval timer, finish sheet (owner only; #433, #512)
+- `/training` — own trainings: Start / Continue / Discard, last 10 sessions; Start takes the newer weight: last session or training (#573); `/training/new` and `/training/edit/[id]` (owner only, others get the not-found page; #510, #572)
+- `/training/[id]` — one training: timer settings, reps per round with autosave, interval timer, finish sheet, discard (owner only; #433, #512, #573)
 - `/learn` — Learn today: Explanation → Quiz → Result, slots New and Review via `?slot=review` (owner only, others get the not-found page; #467, #481)
 - `/settings` — account (sign-in state, sign-out), appearance (System / Light / Dark), app install & update, data export/import (JSON backup), reset stats, API keys for n8n and Claude (#524), delete-all-data danger zone, about/version
 - `/offline` — fallback the service worker shows for a page that isn't cached yet (not linked in the nav)

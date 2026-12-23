@@ -6,6 +6,7 @@ import { createAutosave, type Autosave, type SaveStatus } from "@/features/train
 import { lastValues, toPatch, type LastValues } from "@/features/training/lib/sessionModel";
 import {
   completeWorkout,
+  discardWorkout,
   ensureExercise,
   getWorkout,
   listExercises,
@@ -127,6 +128,12 @@ export function useTrainingSession(id: string, fetchImpl?: typeof fetch) {
     [fetchImpl],
   );
 
+  /** Discards the session; a change that still waits to be saved goes with it (#573). */
+  const discard = useCallback(async () => {
+    await discardWorkout(id, fetchImpl);
+    autosave.current?.drop();
+  }, [id, fetchImpl]);
+
   return {
     state,
     saveStatus,
@@ -134,6 +141,7 @@ export function useTrainingSession(id: string, fetchImpl?: typeof fetch) {
     ensure,
     complete,
     reopen,
+    discard,
     retrySave: () => autosave.current?.retry(),
     reload: () => {
       setState({ phase: "loading" });

@@ -1,4 +1,10 @@
-import { DURATION_MIN_MAX, type Workout, type WorkoutSet } from "@/lib/types/training";
+import {
+  DURATION_MIN_MAX,
+  ROUNDS_MAX,
+  WORKOUT_SETS_MAX,
+  type Workout,
+  type WorkoutSet,
+} from "@/lib/types/training";
 
 /**
  * The session view's model (#433), pure: a workout is a lineup of exercises (one per
@@ -140,9 +146,14 @@ export function moveExercise(workout: Workout, position: number, direction: -1 |
   return { ...workout, sets: sets.sort(bySlot) };
 }
 
+/** Most rounds a session can have with its exercises: what the server accepts (#573). */
+export function maxRounds(workout: Workout): number {
+  return Math.min(ROUNDS_MAX, Math.floor(WORKOUT_SETS_MAX / Math.max(1, lineupOf(workout).length)));
+}
+
 /** Sets the number of rounds; new rounds start empty with the last weights, removed ones go. */
 export function withRounds(workout: Workout, rounds: number): Workout {
-  const count = Math.max(1, Math.min(rounds, 20));
+  const count = Math.max(1, Math.min(rounds, maxRounds(workout)));
   const kept = { ...workout, sets: workout.sets.filter((set) => set.round <= count) };
   return normalized(kept, lineupOf(workout), count);
 }

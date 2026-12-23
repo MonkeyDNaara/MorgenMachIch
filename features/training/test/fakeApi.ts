@@ -63,6 +63,14 @@ export function session(id: string, date: string): Workout {
   };
 }
 
+/** The open session `w9`: started, not finished. */
+export const openSession: Workout = {
+  ...session("w9", "2026-12-23"),
+  status: "draft",
+  completedAt: null,
+  durationMin: null,
+};
+
 export const answer = (status: number, body?: unknown) =>
   new Response(body === undefined ? null : JSON.stringify(body), {
     status,
@@ -94,6 +102,8 @@ export function fakeApi({
       answer(201, {
         data: { ...session("w-new", "2026-12-23"), status: "draft", completedAt: null },
       }),
+    "GET /api/v1/workouts/w9": () => answer(200, { data: openSession }),
+    "DELETE /api/v1/workouts/w9": () => answer(204),
     "POST /api/v1/exercises/ensure": (body) => {
       const [name] = (body as { names: string[] }).names;
       const created = exercise("new", name);

@@ -104,6 +104,10 @@ describe("session model (#433)", () => {
     const fewer = withRounds(more, 1);
     expect(fewer.sets).toHaveLength(1);
     expect(withRounds(w, 0).rounds).toBe(1);
+    // As many as the server accepts (#573): 100 rounds, 500 sets.
+    expect(withRounds(w, 101).rounds).toBe(100);
+    const ten = workout({ sets: Array.from({ length: 10 }, (_, i) => set(`e${i}`, 1, i)) });
+    expect(withRounds(ten, 100).sets).toHaveLength(500);
   });
 
   it("the lineup survives from the saved sets (a reload)", () => {

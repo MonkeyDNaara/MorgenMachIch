@@ -5,6 +5,7 @@
  * the value and waits for `retry()` (or the next change). `flush()` saves now and resolves when
  * everything is stored — the finish sheet calls it before completing. `dispose()` (leaving the
  * page) saves a pending change at once instead of dropping it, and only stops the status calls.
+ * `drop()` forgets a waiting change: the session was discarded (#573).
  */
 export type SaveStatus = "saved" | "pending" | "saving" | "error";
 
@@ -15,6 +16,7 @@ export type Autosave<T> = {
   dispose: () => void;
   /** Saves a waiting change without the debounce (the page is being hidden). */
   saveNow: () => void;
+  drop: () => void;
 };
 
 export function createAutosave<T>({
@@ -96,6 +98,10 @@ export function createAutosave<T>({
     },
     saveNow() {
       if (latest && !failed) void start();
+    },
+    drop() {
+      latest = null;
+      clearTimer();
     },
   };
 }

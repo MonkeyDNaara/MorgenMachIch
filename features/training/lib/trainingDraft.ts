@@ -59,11 +59,12 @@ export function draftProblem(
   return null;
 }
 
-/** The request body: without the row keys. */
+/** The request body: without the row keys, and without a rest that EMOM doesn't use (#573). */
 export function toTraining(draft: TrainingDraft): NewTraining {
   return {
     ...draft,
     name: draft.name.trim(),
+    restS: draft.format === "emom" ? null : draft.restS,
     exercises: draft.exercises.map(({ exerciseId, reps, weightKg }) => ({
       exerciseId,
       reps,
