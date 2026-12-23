@@ -3,7 +3,10 @@ import {
   ExerciseKindSchema,
   ExerciseNameSchema,
   NewExerciseSchema,
+  NewTrainingSchema,
   NewWorkoutSchema,
+  TRAINING_EXERCISES_MAX,
+  TrainingExerciseSchema,
   WorkoutSetSchema,
   WorkoutStatusSchema,
   WORKOUT_SETS_MAX,
@@ -318,3 +321,49 @@ export const WorkoutCompleteBodySchema = z.object({ date: workoutField.date.opti
 
 /** `GET /api/v1/workouts?status=` — `draft` or `completed`; a typo is a 422 with the path. */
 export const WorkoutStatusQuerySchema = z.object({ status: WorkoutStatusSchema.optional() });
+
+/** An exercise in a training body: only the exercise is required; the list is the order. */
+const TrainingExerciseBodySchema = z
+  .object({
+    exerciseId: TrainingExerciseSchema.shape.exerciseId,
+    reps: TrainingExerciseSchema.shape.reps.default(null),
+    weightKg: TrainingExerciseSchema.shape.weightKg.default(null),
+  })
+  .strict();
+
+const trainingField = NewTrainingSchema.shape;
+const trainingExercisesField = z.array(TrainingExerciseBodySchema).max(TRAINING_EXERCISES_MAX);
+
+/**
+ * `POST /api/v1/trainings` (#571) — `name` and `format` are required, the rest defaults to
+ * `null` / no exercises. The service refuses a taken name and foreign exercises.
+ */
+export const TrainingCreateBodySchema = z
+  .object({
+    name: trainingField.name,
+    format: trainingField.format,
+    workS: trainingField.workS.default(null),
+    restS: trainingField.restS.default(null),
+    rounds: trainingField.rounds.default(null),
+    exercises: trainingExercisesField.default([]),
+  })
+  .strict();
+export type TrainingCreateBody = z.infer<typeof TrainingCreateBodySchema>;
+
+/** `PATCH /api/v1/trainings/{id}` — any subset, at least one; `exercises` replace the list. */
+export const TrainingPatchBodySchema = z
+  .object({
+    name: trainingField.name,
+    format: trainingField.format,
+    workS: trainingField.workS,
+    restS: trainingField.restS,
+    rounds: trainingField.rounds,
+    exercises: trainingExercisesField,
+  })
+  .partial()
+  .strict()
+  .refine((patch) => Object.keys(patch).length > 0, { message: "Send at least one field" });
+export type TrainingPatchBody = z.infer<typeof TrainingPatchBodySchema>;
+
+/** `POST /api/v1/trainings/{id}/start` — the local day; only the client knows it. */
+export const TrainingStartBodySchema = z.object({ date: workoutField.date }).strict();
