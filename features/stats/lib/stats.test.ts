@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  formatWeek,
   applyStatsStart,
   completionsByDay,
   completionsByLabel,
@@ -141,6 +142,18 @@ describe("periods", () => {
     expect(periodStart("all", NOW)).toBeNull();
     expect(periodStart("7d", NOW)?.getDate()).toBe(3);
     expect(periodStart("30d", NOW)?.toDateString()).toBe(localDate(2026, 9, 10).toDateString());
+  });
+});
+
+describe("formatWeek (#594)", () => {
+  it("names the whole week, with both months when it crosses one", () => {
+    expect(formatWeek(localDate(2026, 12, 14))).toBe("14–20 Dec");
+    expect(formatWeek(localDate(2026, 11, 30))).toBe("30 Nov–6 Dec");
+    expect(formatWeek(localDate(2026, 12, 28))).toBe("28 Dec–3 Jan");
+  });
+
+  it("ends on Sunday over the change to winter time", () => {
+    expect(formatWeek(localDate(2026, 10, 19))).toBe("19–25 Oct");
   });
 });
 

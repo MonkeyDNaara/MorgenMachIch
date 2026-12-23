@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { APP_LOCALE } from "@/lib/constants/locale";
-import type { DayCount } from "@/features/stats/lib/stats";
+import { formatWeek, type DayCount } from "@/features/stats/lib/stats";
 
 /** The full chart with values and axis labels, and the small one inside a stat card. */
 const SIZES = {
@@ -15,8 +15,8 @@ const MIN_BAR = 3;
 const MAX_VALUE_LABELS = 12;
 /** More weeks than this get month names instead of dates on the axis. */
 const MAX_DATED_WEEKS = 26;
-/** Room one date label needs, in px. */
-const DATE_LABEL_WIDTH = 76;
+/** Room one week label ("14–20 Dec") needs, in px. */
+const WEEK_LABEL_WIDTH = 76;
 /** Room one month label needs, in px. */
 const MONTH_LABEL_WIDTH = 34;
 /** The shortest month in weeks. */
@@ -41,7 +41,7 @@ function describe(entry: DayCount, unit: "day" | "week", formatValue: (value: nu
   const value = formatValue(entry.count);
   return unit === "day"
     ? `${value} · ${fmt(entry.date, { weekday: "short", day: "numeric", month: "short" })}`
-    : `${value} · week of ${fmt(entry.date, { day: "numeric", month: "short" })}`;
+    : `${value} · ${formatWeek(entry.date)}`;
 }
 
 /** Axis label under bar `index`, or null to leave it blank (avoids crowding). */
@@ -55,10 +55,8 @@ function axisLabel(
   const isLast = index === series.length - 1;
   if (unit === "week" && series.length <= MAX_DATED_WEEKS) {
     if (isLast) return "This week";
-    const every = Math.max(1, Math.ceil(DATE_LABEL_WIDTH / slot));
-    return (series.length - 1 - index) % every === 0
-      ? fmt(entry.date, { day: "numeric", month: "short" })
-      : null;
+    const every = Math.max(1, Math.ceil(WEEK_LABEL_WIDTH / slot));
+    return (series.length - 1 - index) % every === 0 ? formatWeek(entry.date) : null;
   }
   if (unit === "week") {
     const month = entry.date.getMonth();
