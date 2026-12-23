@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { niceTicks } from "@/lib/charts/niceTicks";
 import { scaleY, segmentPath } from "@/lib/charts/scalePoints";
-import { formatShortDate } from "@/features/stats/lib/trainingStats";
+import { axisDays, formatShortDate } from "@/features/stats/lib/trainingStats";
 
 const HEIGHT = 210;
 const TOP = 12;
@@ -62,15 +62,11 @@ export default function ExerciseChart({ points, label, formatTick, minStep }: Ex
     y: valueToY(point.value),
   }));
   const showDots = (right - left) / points.length >= MIN_DOT_GAP;
-  const parts = width < 420 ? 2 : 4;
-  const dates =
-    span === 0
-      ? [{ time: start, anchor: "middle" as const }]
-      : Array.from({ length: parts + 1 }, (_, i) => ({
-          time: start + (span * i) / parts,
-          anchor:
-            i === 0 ? ("start" as const) : i === parts ? ("end" as const) : ("middle" as const),
-        }));
+  const dates = axisDays(points[0].date, points[last].date, width < 420 ? 2 : 4);
+  const dateAnchor = (index: number) => {
+    if (dates.length === 1) return "middle";
+    return index === 0 ? "start" : index === dates.length - 1 ? "end" : "middle";
+  };
 
   function moveFocus(next: number) {
     const clamped = Math.max(0, Math.min(last, next));
@@ -120,16 +116,16 @@ export default function ExerciseChart({ points, label, formatTick, minStep }: Ex
               </text>
             </g>
           ))}
-          {dates.map(({ time, anchor }) => (
+          {dates.map((date, index) => (
             <text
-              key={time}
-              x={timeToX(time)}
+              key={date.getTime()}
+              x={timeToX(date.getTime())}
               y={LABEL_Y}
-              textAnchor={anchor}
+              textAnchor={dateAnchor(index)}
               aria-hidden
               className="fill-base-content/60 font-mono text-[11px]"
             >
-              {formatShortDate(new Date(time), new Date())}
+              {formatShortDate(date, new Date())}
             </text>
           ))}
           <path

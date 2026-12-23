@@ -146,6 +146,19 @@ export function formatShortDate(date: Date, now: Date): string {
   return date.toLocaleDateString(APP_LOCALE, { day: "numeric", month: "short", year });
 }
 
+/**
+ * Up to `parts` + 1 evenly spread days from `first` to `last`, both included, for a time axis.
+ * Whole days, so a label always sits at the day it names; fewer when the range is short.
+ */
+export function axisDays(first: Date, last: Date, parts: number): Date[] {
+  const days = Math.round((last.getTime() - first.getTime()) / 86_400_000);
+  const count = Math.min(parts, days);
+  if (count === 0) return [first];
+  return Array.from({ length: count + 1 }, (_, i) =>
+    addLocalDays(first, Math.round((days * i) / count)),
+  );
+}
+
 /** `895` → "14 h 55 min", `45` → "45 min", `120` → "2 h". */
 export function formatMinutes(minutes: number): string {
   const hours = Math.floor(minutes / 60);

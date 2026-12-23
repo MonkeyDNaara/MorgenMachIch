@@ -3,6 +3,7 @@ import type { Workout } from "@/lib/types/training";
 import { localDate } from "@/lib/test/factories";
 import { ROW, SQUAT, session } from "@/features/training/test/fakeApi";
 import {
+  axisDays,
   exerciseProgress,
   finishedSessions,
   formatMinutes,
@@ -117,6 +118,31 @@ describe("formatShortDate", () => {
   it("adds the year only when it isn't the current one", () => {
     expect(formatShortDate(localDate(2026, 12, 8), NOW)).toBe("8 Dec");
     expect(formatShortDate(localDate(2025, 12, 8), NOW)).toBe("8 Dec 2025");
+  });
+});
+
+describe("axisDays", () => {
+  const days = (first: Date, last: Date) =>
+    axisDays(first, last, 4).map((day) => formatShortDate(day, NOW));
+
+  it("spreads whole days, also over the change to winter time", () => {
+    expect(days(localDate(2026, 12, 7), localDate(2026, 12, 15))).toEqual([
+      "7 Dec",
+      "9 Dec",
+      "11 Dec",
+      "13 Dec",
+      "15 Dec",
+    ]);
+    expect(days(localDate(2026, 10, 23), localDate(2026, 10, 27))).toHaveLength(5);
+  });
+
+  it("names no day twice in a short range", () => {
+    expect(days(localDate(2026, 12, 7), localDate(2026, 12, 9))).toEqual([
+      "7 Dec",
+      "8 Dec",
+      "9 Dec",
+    ]);
+    expect(days(localDate(2026, 12, 7), localDate(2026, 12, 7))).toEqual(["7 Dec"]);
   });
 });
 
