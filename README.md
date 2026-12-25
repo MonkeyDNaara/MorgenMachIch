@@ -195,7 +195,7 @@ with "Next topic". A topic stays until it is understood: there is no "New topic"
 `/learn`, and once it is understood both say "A new topic comes tomorrow." — the agent switches the
 topic the next day. It checks the owner on the server (`isLearningOwner()` in `server/learning/`) and shows the normal not-found page to
 everyone else, before anything renders and without a request to n8n.
-The menu item "Learn" (under Stats, and in the command palette) uses the same check: the app layout
+The menu item "Learn" (below the Tasks group, and in the command palette) uses the same check: the app layout
 calls `isLearningOwner()` and passes the result to the navigation, which never asks the proxy.
 
 ## Project structure & conventions
@@ -229,13 +229,13 @@ Built epic by epic — every decision is recorded in [PLANNING.md](./docs/PLANNI
 - **Design:** own look ("Dawn Tactile" dark / "Dawn Paper" light, System / Light / Dark), keyboard-correct controls, custom date field
 - **PWA:** installable, own logo, offline app shell, update toast
 - **Landing page** with a live quick-add demo, generated screenshots, Open Graph image, Impressum and privacy notice
-- **Quality:** 1400+ Vitest tests in four time zones, Prettier, ESLint layer rules, CI on every pull request
+- **Quality:** 1900+ Vitest tests in four time zones, Prettier, ESLint layer rules, CI on every pull request
 - **Accounts:** sign-up with an emailed code, sign-in, password reset, account in the navigation — Neon Auth, rate-limited; every app page needs an account, and your data follows you to every device (#314)
 - **Server layer:** Neon Postgres in Frankfurt, Drizzle schema and migrations, a user-scoped service layer with server-side recurrence, tested against PGlite; `/api/v1` routes for settings, labels, tasks, recurring series, backup export / import and the training data, with changes feeds (`updatedSince`, paged) — documented in [docs/API.md](./docs/API.md)
-- **Training** (owner only for now): `/training` holds your own trainings — circuit, EMOM, sets — to create, start and look back on (last 10 sessions), with reps per round and autosave, and an interval timer with beeps, full-page phase colours and a wake lock; completed trainings reach the owner's Second Brain through a read-only API key
+- **Training** (owner only for now): `/training` holds your own trainings — circuit, EMOM, sets — to create, start and look back on (last 10 sessions), with reps per round and autosave, and an interval timer with a 5 second countdown, beeps, full-page phase colours and a wake lock; `/stats/training` shows sessions, volume and the progress per exercise, a dashboard card the weight and reps per session; completed trainings reach the owner's Second Brain through a read-only API key
 - **API keys** for n8n and Claude: hashed, scoped (`read`, `write`, `health:read`, …), never allowed to delete, rate-limited and revocable at once; created, shown once and revoked in Settings
 - **Hosting:** Render in Frankfurt on [morgenmachich.de](https://morgenmachich.de)
 
-**In progress:** Hosted Database & API (#298) — the app now keeps all data in the account (#314); next the import of older browser backups (#313). Today Dashboard phase 2 (#419): entries written by agents, Apple Health and the Training widget.
+**In progress:** Hosted Database & API (#298) — the app keeps all data in the account (#314) and older browser backups are imported (#313); open: the purge of deleted rows (#412) and an OpenAPI spec (#311). Today Dashboard phase 2 (#419): entries written by agents and Apple Health.
 
 **Planned:** automation and a "second brain" with n8n and Claude/Obsidian (#300), feedback & admin (#323), projects with their own backlog (#435).
