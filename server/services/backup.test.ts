@@ -5,13 +5,15 @@ import { LABEL_COLOR_HEXES } from "@/lib/constants/labelColors";
 import { BACKUP_APP_NAME, parseBackup, type BackupData } from "@/lib/domain/backup";
 import { makeLabel, makeSeries, makeTask } from "@/lib/test/factories";
 import { DEFAULT_APP_SETTINGS } from "@/lib/types";
-import { appSettings, tasks } from "@/server/db/schema";
+import { appSettings, exercises, tasks, trainings, workouts } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
 import { backupProblems, backupServices, IMPORT_MAX } from "@/server/services/backup";
 import { NOTES_MAX } from "@/lib/types/api";
 import { ValidationError } from "@/server/services/errors";
 import { labelServices } from "@/server/services/labels";
 import { settingsServices } from "@/server/services/settings";
+import { services } from "@/server/services";
+import { newSet, newTraining, newWorkout } from "@/server/test/fixtures";
 import { taskServices } from "@/server/services/tasks";
 import { createTestDb, createTestUser } from "@/server/test/db";
 
@@ -302,6 +304,53 @@ describe("caps (#544)", () => {
     ]);
     const exact: BackupData = { ...sample(), tasks: [makeTask({ notes: "x".repeat(NOTES_MAX) })] };
     expect(backupProblems(exact)).toEqual([]);
+  });
+});
+
+/** A training with an open session, a completed session with a set, and a deleted session. */
+async function addTrainingData(id: string) {
+  const api = services({ db, userId: id, source: "ui" });
+  const squat = await api.createExercise({ name: "Squat" });
+  const training = await api.createTraining(
+    newTraining({ exercises: [{ exerciseId: squat.id, reps: 10, weightKg: 14 }] }),
+  );
+  await api.startTraining(training.id, { date: "2026-12-25" });
+  const done = await api.createWorkout(newWorkout({ sets: [newSet(squat.id)] }));
+  await api.completeWorkout(done.id);
+  await api.deleteWorkout((await api.createWorkout(newWorkout())).id);
+}
+
+const trainingRows = async (id: string) =>
+  Promise.all(
+    [trainings, workouts, exercises].map(
+      async (table) => (await db.select().from(table).where(eq(table.userId, id))).length,
+    ),
+  );
+
+describe("training data (#597)", () => {
+  it("is counted apart, without deleted rows", async () => {
+    await addTrainingData(userId);
+    expect(await backup.getTrainingCounts()).toEqual({ trainings: 1, workouts: 2, exercises: 1 });
+    expect(await backup.getDataCounts()).toEqual({ tasks: 0, taskSeries: 0, labels: 0 });
+  });
+
+  it("is deleted with all data, deleted rows included; another user's stays", async () => {
+    const other = await newUser("Other");
+    await addTrainingData(userId);
+    await addTrainingData(other.id);
+    await backup.deleteAllData();
+    expect(await trainingRows(userId)).toEqual([0, 0, 0]);
+    expect(await trainingRows(other.id)).toEqual([1, 3, 1]);
+  });
+
+  it("stays unchanged when a backup is imported", async () => {
+    await addTrainingData(userId);
+    const api = services({ db, userId, source: "ui" });
+    const before = [await api.getTrainings(), await api.getWorkouts(), await api.getExercises()];
+    await backup.importAll(sample(), now);
+    expect([await api.getTrainings(), await api.getWorkouts(), await api.getExercises()]).toEqual(
+      before,
+    );
   });
 });
 

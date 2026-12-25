@@ -13,6 +13,10 @@ export const DataCountsSchema = z.object({
   tasks: z.number().int(),
   taskSeries: z.number().int(),
   labels: z.number().int(),
+  /** Training data, only for the owner (#597). */
+  trainings: z.number().int().optional(),
+  workouts: z.number().int().optional(),
+  exercises: z.number().int().optional(),
 });
 export type DataCounts = z.infer<typeof DataCountsSchema>;
 

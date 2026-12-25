@@ -149,7 +149,8 @@ export default function ImportSection() {
       <div className="flex flex-col gap-1">
         <h2 className="font-mono text-eyebrow text-muted uppercase">Restore from backup</h2>
         <p className="text-xs text-subtle">
-          Import a backup file exported from this app. It replaces all data in your account.
+          Import a backup file exported from this app. It replaces all tasks, recurring series and
+          labels in your account.
         </p>
       </div>
 

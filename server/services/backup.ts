@@ -6,12 +6,15 @@ import { localDayIn } from "@/lib/domain/occurrencePlan";
 import { IsoDateTimeSchema, type Task } from "@/lib/types";
 import {
   appSettings,
+  exercises,
   labels,
   seriesLabels,
   subtasks,
   taskLabels,
   taskSeries,
   tasks,
+  trainings,
+  workouts,
 } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
 import type { ServiceContext } from "@/server/services/context";
@@ -32,6 +35,7 @@ import { taskServices } from "@/server/services/tasks";
 import { loggableError } from "@/server/db/loggableError";
 
 export type DataCounts = { tasks: number; taskSeries: number; labels: number };
+export type TrainingCounts = { trainings: number; workouts: number; exercises: number };
 
 /** Postgres allows 65,535 bind parameters per statement — tasks have ~16 columns. */
 const CHUNK = 500;
@@ -136,15 +140,24 @@ export function backupServices(ctx: ServiceContext) {
     );
   }
 
+  type CountedTable =
+    | typeof tasks
+    | typeof taskSeries
+    | typeof labels
+    | typeof trainings
+    | typeof workouts
+    | typeof exercises;
+
+  async function countLive(table: CountedTable): Promise<number> {
+    const [{ value }] = await db
+      .select({ value: count() })
+      .from(table)
+      .where(and(eq(table.userId, userId), isNull(table.deletedAt)));
+    return value;
+  }
+
   /** Counts of what the user sees (soft-deleted rows don't count). */
   async function getDataCounts(): Promise<DataCounts> {
-    const countLive = async (table: typeof tasks | typeof taskSeries | typeof labels) => {
-      const [{ value }] = await db
-        .select({ value: count() })
-        .from(table)
-        .where(and(eq(table.userId, userId), isNull(table.deletedAt)));
-      return value;
-    };
     const [taskCount, seriesCount, labelCount] = await Promise.all([
       countLive(tasks),
       countLive(taskSeries),
@@ -153,7 +166,20 @@ export function backupServices(ctx: ServiceContext) {
     return { tasks: taskCount, taskSeries: seriesCount, labels: labelCount };
   }
 
-  /** Hard delete of the user's rows (tombstones included); subtasks and links cascade. */
+  /** The same for the training data (#597), which the backup doesn't contain. */
+  async function getTrainingCounts(): Promise<TrainingCounts> {
+    const [trainingCount, workoutCount, exerciseCount] = await Promise.all([
+      countLive(trainings),
+      countLive(workouts),
+      countLive(exercises),
+    ]);
+    return { trainings: trainingCount, workouts: workoutCount, exercises: exerciseCount };
+  }
+
+  /**
+   * Hard delete of what a backup contains (tombstones included); subtasks and links cascade.
+   * The import uses it too, so training data must not be deleted here (#597).
+   */
   async function wipe(tx: Database, statsSince: Date | null) {
     await tx.delete(tasks).where(eq(tasks.userId, userId));
     await tx.delete(taskSeries).where(eq(taskSeries.userId, userId));
@@ -165,17 +191,23 @@ export function backupServices(ctx: ServiceContext) {
   }
 
   /**
-   * Wipes every task, series and label of the user — a **hard** delete, the one exception
-   * to soft delete (the user asked for it to be gone). The settings row stays with its
-   * time zone; the stats start date is reset (#226).
+   * Wipes every task, series, label, training, session and exercise of the user (#597) — a
+   * **hard** delete, the one exception to soft delete (the user asked for it to be gone). The
+   * settings row stays with its time zone; the stats start date is reset (#226).
    */
   async function deleteAllData(): Promise<void> {
-    await db.transaction((tx) => wipe(tx, null));
+    await db.transaction(async (tx) => {
+      await wipe(tx, null);
+      // Sets and the exercises of a training cascade.
+      await tx.delete(workouts).where(eq(workouts.userId, userId));
+      await tx.delete(trainings).where(eq(trainings.userId, userId));
+      await tx.delete(exercises).where(eq(exercises.userId, userId));
+    });
   }
 
   /**
-   * Replaces all of the user's data with a backup, atomically: a failure leaves the old
-   * data exactly as it was.
+   * Replaces the user's tasks, series and labels with a backup, atomically: a failure leaves
+   * the old data exactly as it was. Training data isn't part of a backup, so it stays (#597).
    *
    * - `data` must come from `parseBackup` (rows, references) — the route parses the body once
    *   and hands the result over (#544); here only `backupProblems` (dates, caps) runs.
@@ -292,5 +324,5 @@ export function backupServices(ctx: ServiceContext) {
     }
   }
 
-  return { exportAll, getDataCounts, importAll, deleteAllData };
+  return { exportAll, getDataCounts, getTrainingCounts, importAll, deleteAllData };
 }

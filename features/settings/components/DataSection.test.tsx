@@ -37,6 +37,18 @@ describe("DataSection on the API (#553)", () => {
     expect(screen.getByText(/stored in your account/)).toBeTruthy();
   });
 
+  it("tells only the owner that training data is not in the backup (#597)", async () => {
+    setup();
+    await screen.findByText("1 task · 0 recurring series · 1 label");
+    expect(screen.queryByText(/not part of the backup/)).toBeNull();
+    cleanup();
+    api.training = { trainings: 1, workouts: 0, exercises: 0 };
+    setup();
+    expect(
+      await screen.findByText(/sessions and exercises are not part of the backup/),
+    ).toBeTruthy();
+  });
+
   it("exports the server's backup under the server's file name", async () => {
     setup();
     await userEvent.click(screen.getByRole("button", { name: /Export backup/ }));

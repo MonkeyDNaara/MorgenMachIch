@@ -28,7 +28,12 @@ export function canAccess(credential: Credential, access: Access): boolean {
   return credential.scopes.includes(access);
 }
 
-export type HandlerArgs<P> = { api: Services; request: Request; params: P };
+export type HandlerArgs<P> = {
+  api: Services;
+  request: Request;
+  params: P;
+  credential: Credential;
+};
 
 export type HandlerDeps = {
   requireUser: () => Promise<AuthResult>;
@@ -108,7 +113,8 @@ export function createHandler(deps: HandlerDeps) {
         }
 
         const api = deps.services({ userId: auth.userId, source: auth.source });
-        const response = await fn({ api, request, params: await context.params });
+        const { credential } = auth;
+        const response = await fn({ api, request, params: await context.params, credential });
         response.headers.set("Cache-Control", "no-store");
         return response;
       } catch (error) {

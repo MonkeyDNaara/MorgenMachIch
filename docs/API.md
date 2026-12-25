@@ -80,6 +80,7 @@ row the defaults come back (`statsSince: null`, no `timeZone`); the first `PATCH
 - **Ensure** returns the labels for `names` in that order, matching existing ones like a
   `#tag` and creating the missing ones with the next unused palette colors (`created` lists the
   new ones). It is idempotent — the way agents set up their labels (see below).
+- A NUL character (`\u0000`) anywhere in a JSON body is a `422` with the path `""` (#597).
 - Unknown or repeated query parameters are a `422` with the parameter name as the path, so a
   typo like `?since=` never returns the full list silently.
 - An unknown or another user's `{id}` (also a malformed one) is `404 not_found`.
@@ -143,7 +144,7 @@ returns it as is, with `Content-Disposition: attachment; filename="morgenmachich
 so `curl … > file` and `PUT` round-trip.
 
 - **Import** (`PUT /backup`) replaces **all** tasks, series and labels with the file, in one
-  transaction: a broken file leaves the account exactly as it was. Every row gets a new id, so
+  transaction (training data isn't in the file and stays, #597): a broken file leaves the account exactly as it was. Every row gets a new id, so
   the same file can go into any number of accounts. Older formats (v1, v2) are accepted. A
   broken file is a `422` with one issue per problem (`path: ""`, at most 20 plus a summary
   line) — the messages of the app's import preview. Without a saved time zone it is a `422`
@@ -152,6 +153,8 @@ so `curl … > file` and `PUT` round-trip.
 - **Data** (`GET /data`) counts what the user sees (deleted rows don't count) — the numbers of
   the delete dialog. **Delete all** needs `?confirm=delete-all-data` (anything else is a `422`
   with the path `confirm`); the saved time zone stays, the stats start date is reset.
+  It also deletes trainings, workouts and exercises (#597). For the owner's session the counts
+  include `trainings`, `workouts` and `exercises`; an API key never gets these three.
 - **Rate limit** (#544): import and delete-all share **5 calls per user in 10 minutes**, failed
   ones included; more is a `429 rate_limited` with `Retry-After`.
 - Import and delete-all are **hard** deletes, so the changes feeds can't report them (see
@@ -178,7 +181,7 @@ body are read, so a stranger never sees a `422`. The shared request checks of ev
 completedAt, createdAt, updatedAt, sets }` with `date` a local day `YYYY-MM-DD`, `format`
 `sets | circuit | emom | flow`, `status` `draft | completed`, and `sets` ordered by round and
 position: `{ exerciseId, round, position, reps, weightKg, durationS, distanceM }` (round 1-based,
-position 0-based, `weightKg` at most two decimals). Workout routes are owner-only, like exercises.
+position 0-based, both at most 500, `weightKg` at most two decimals). `date` lies within 2000–2100 (#597). Workout routes are owner-only, like exercises.
 
 - **Create** makes a draft. `date` and `format` are required; the other fields default to
   `null`, `sets` to `[]`, and in a set everything but `exerciseId`, `round` and `position`.
@@ -210,8 +213,8 @@ workS, restS, rounds, sourceWorkoutId, sets }` with `reps: null` and `lastReps` 
 `Training` (#571) is an own training that sessions are started from: `{ id, name, format, workS,
 restS, rounds, exercises, openWorkoutId, createdAt, updatedAt }` with `exercises` in order:
 `{ exerciseId, reps, weightKg }`, the same values for every round. `openWorkoutId` is the session
-that was started and not finished, or `null`. Session only, also for reading: an API key reads
-completed workouts, never the trainings. Lists are oldest first.
+that was started and not finished, or `null`. Session only, also for reading: a `health:read`
+key reads workouts, open ones too, never the trainings. Lists are oldest first.
 
 - **Create** needs `name` and `format`. The name is unique per user (trimmed, case ignored; `422`,
   path `name`), at most 50 exercises and 500 sets (rounds × exercises). Completed workouts with
