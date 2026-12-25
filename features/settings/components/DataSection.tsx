@@ -4,6 +4,7 @@ import { useState, useSyncExternalStore } from "react";
 import { Download } from "lucide-react";
 import { downloadBackup } from "@/lib/api/data";
 import { backupFileName } from "@/lib/domain/backup";
+import { hasTrainingCounts } from "@/features/settings/lib/describeCounts";
 import { useDataCounts } from "@/hooks/useServerData";
 import { downloadTextFile } from "@/features/settings/lib/downloadFile";
 import { describeAccountWriteError } from "@/features/settings/lib/accountWriteError";
@@ -62,6 +63,9 @@ export default function DataSection() {
         <p className="text-xs text-subtle">
           Your tasks, recurring series and labels are stored in your account. Export a backup to
           keep your own copy.
+          {counts !== undefined &&
+            hasTrainingCounts(counts) &&
+            " Trainings, sessions and exercises are not part of the backup."}
         </p>
       </div>
 

@@ -4,6 +4,8 @@ import {
   DURATION_MIN_MAX,
   NewExerciseSchema,
   REPS_MAX,
+  SET_POSITION_MAX,
+  SET_ROUND_MAX,
   REST_S_MAX,
   ROUNDS_MAX,
   SET_DURATION_S_MAX,
@@ -110,12 +112,22 @@ describe("value bounds (#532)", () => {
       ["reps", REPS_MAX],
       ["durationS", SET_DURATION_S_MAX],
       ["distanceM", DISTANCE_M_MAX],
+      ["round", SET_ROUND_MAX],
+      ["position", SET_POSITION_MAX],
     ];
     for (const [field, max] of fields) {
       expect(WorkoutSetSchema.safeParse({ ...set, [field]: max }).success, field).toBe(true);
       expect(WorkoutSetSchema.safeParse({ ...set, [field]: max + 1 }).success, field).toBe(false);
     }
     expect(WorkoutSetSchema.safeParse({ ...set, reps: 3_000_000_000 }).success).toBe(false);
+  });
+
+  it("accepts days from 2000 to 2100 only (#597)", () => {
+    const ok = (date: string) => WorkoutSchema.safeParse({ ...workout, date }).success;
+    expect(ok("2000-01-01")).toBe(true);
+    expect(ok("2100-12-31")).toBe(true);
+    for (const date of ["0000-01-01", "1999-12-31", "2101-01-01"])
+      expect(ok(date), date).toBe(false);
   });
 
   it("allows at most WORKOUT_SETS_MAX sets", () => {

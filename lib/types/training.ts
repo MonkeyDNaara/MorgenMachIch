@@ -56,13 +56,16 @@ export const REPS_MAX = 1000;
 export const SET_DURATION_S_MAX = 86_400;
 export const DISTANCE_M_MAX = 100_000;
 export const WORKOUT_SETS_MAX = 500;
+/** Highest round and position of a set (#597, confirmed by Niko 2026-12-25). */
+export const SET_ROUND_MAX = 500;
+export const SET_POSITION_MAX = 500;
 
 export const WorkoutSetSchema = z.object({
   exerciseId: z.string(),
   /** 1-based round (circuit/EMOM) or set number (classic sets). */
-  round: z.number().int().min(1),
+  round: z.number().int().min(1).max(SET_ROUND_MAX),
   /** Order of the exercise inside the round, 0-based. */
-  position: count,
+  position: count.max(SET_POSITION_MAX),
   reps: count.max(REPS_MAX).nullable(),
   /** Assumption: up to 999.99 kg, two decimals (numeric(6,2)). */
   weightKg: z
@@ -76,8 +79,16 @@ export const WorkoutSetSchema = z.object({
 });
 export type WorkoutSet = z.infer<typeof WorkoutSetSchema>;
 
-/** A local day, `YYYY-MM-DD`. */
-const LocalDateSchema = z.iso.date();
+/** First and last day a workout can have (#597, confirmed by Niko 2026-12-25). */
+export const WORKOUT_DATE_MIN = "2000-01-01";
+export const WORKOUT_DATE_MAX = "2100-12-31";
+
+/** A local day, `YYYY-MM-DD`; days in this form compare as text. */
+const LocalDateSchema = z.iso
+  .date()
+  .refine((day) => day >= WORKOUT_DATE_MIN && day <= WORKOUT_DATE_MAX, {
+    message: `Must be between ${WORKOUT_DATE_MIN} and ${WORKOUT_DATE_MAX}`,
+  });
 
 /** Assumption: 80 characters for a workout title ("Circuit 40/20"). */
 export const WORKOUT_TITLE_MAX = 80;

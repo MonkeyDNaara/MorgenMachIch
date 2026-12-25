@@ -33,6 +33,8 @@ export type FakeApi = {
   labels: Label[];
   series: TaskSeries[];
   settings: AppSettings;
+  /** Only for the owner (#597); left out, `GET /data` answers without them. */
+  training?: { trainings: number; workouts: number; exercises: number };
   calls: Call[];
   /** Calls other than GET, as "METHOD path". */
   writes: () => string[];
@@ -131,11 +133,13 @@ function answer(
     taskSeries: api.series.length,
     labels: api.labels.length,
   });
-  if (method === "GET" && path === "/api/v1/data") return json(200, { data: counts() });
+  if (method === "GET" && path === "/api/v1/data")
+    return json(200, { data: { ...counts(), ...api.training } });
   if (method === "DELETE" && path === "/api/v1/data?confirm=delete-all-data") {
     api.tasks = [];
     api.series = [];
     api.labels = [];
+    if (api.training) api.training = { trainings: 0, workouts: 0, exercises: 0 };
     api.settings = { ...api.settings, statsSince: null };
     return new Response(null, { status: 204 });
   }

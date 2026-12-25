@@ -13,7 +13,11 @@ import { createTestDb, createTestUser } from "@/server/test/db";
  * API key (scopes `read` + `write`) of the same user — one file for both route modules.
  */
 const SECRET = `mmi_${"a".repeat(43)}`;
-const state = vi.hoisted(() => ({ db: null as unknown, userId: null as string | null }));
+const state = vi.hoisted(() => ({
+  db: null as unknown,
+  userId: null as string | null,
+  ownerId: null as string | null,
+}));
 
 vi.mock("@/server/api/handle", async () => {
   const { createHandler } = await import("@/server/api/handler");
@@ -42,6 +46,8 @@ vi.mock("@/server/api/handle", async () => {
     }),
   };
 });
+
+vi.mock("@/server/auth/isOwner", () => ({ getOwnerId: () => state.ownerId }));
 
 const backupRoute = await import("@/app/api/v1/backup/route");
 const dataRoute = await import("@/app/api/v1/data/route");
@@ -305,6 +311,27 @@ describe("GET / DELETE /api/v1/data", () => {
     const data = await counts();
     expect(data.labels).toBe((await api().getLabels()).length);
     expect(data.tasks).toBe((await api().getTasks()).length);
+  });
+
+  it("adds the training counts for the owner's session only, never for a key (#597)", async () => {
+    const plain = { tasks: 0, taskSeries: 0, labels: 0 };
+    const key = { Authorization: `Bearer mmi_${"a".repeat(43)}` };
+    await api().createExercise({ name: "Squat" });
+    state.ownerId = null;
+    expect(await counts()).toEqual(plain);
+    state.ownerId = state.userId;
+    expect(await counts()).toEqual({ ...plain, trainings: 0, workouts: 0, exercises: 1 });
+    expect((await (await countsOf(key)).json()).data).toEqual(plain);
+    state.ownerId = null;
+  });
+
+  it("refuses a file with a NUL character (422) and keeps the data (#597)", async () => {
+    await importFile(sampleFile());
+    const before = await counts();
+    const file = JSON.parse(sampleFile());
+    file.data.tasks[0].title = `a${String.fromCharCode(0)}`;
+    expect(await issuesOf(await importFile(JSON.stringify(file)))).toHaveLength(1);
+    expect(await counts()).toEqual(before);
   });
 
   it("needs confirm=delete-all-data (422), else deletes nothing", async () => {

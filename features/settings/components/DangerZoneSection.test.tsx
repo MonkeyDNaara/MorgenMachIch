@@ -65,6 +65,33 @@ describe("DangerZoneSection on the API (#553)", () => {
     expect(screen.getByText("2 tasks, 1 recurring series and 1 label")).toBeTruthy();
   });
 
+  it("names the owner's training data, which a backup doesn't contain (#597)", async () => {
+    api.training = { trainings: 1, workouts: 3, exercises: 2 };
+    setup();
+    await openConfirm();
+    expect(
+      screen.getByText(
+        "2 tasks, 1 recurring series, 1 label, 1 training, 3 sessions and 2 exercises",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText(/A backup doesn't contain your training data/)).toBeTruthy();
+  });
+
+  it("can be used when only training data is left, and not when nothing is (#597)", async () => {
+    Object.assign(api, { tasks: [], series: [], labels: [] });
+    api.training = { trainings: 0, workouts: 0, exercises: 1 };
+    setup();
+    await openConfirm();
+    await userEvent.click(screen.getByRole("button", { name: "Yes, delete everything" }));
+    expect(await screen.findByText("Nothing to delete.")).toBeTruthy();
+  });
+
+  it("says nothing about training to everyone else (#597)", async () => {
+    setup();
+    await openConfirm();
+    expect(screen.queryByText(/training/i)).toBeNull();
+  });
+
   it("sends nothing on Cancel", async () => {
     setup();
     await openConfirm();

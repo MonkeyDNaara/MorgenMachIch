@@ -10,9 +10,15 @@ import {
   describeAccountWriteError,
   type AccountWriteError,
 } from "@/features/settings/lib/accountWriteError";
+import {
+  describeCounts,
+  hasTrainingCounts,
+  nothingToDelete,
+} from "@/features/settings/lib/describeCounts";
 
 /**
- * "Danger zone" on /settings (#163): wipe every task, series and label.
+ * "Danger zone" on /settings (#163): wipe every task, series and label, and the owner's
+ * training data (#597).
  * The confirm step shows exactly what will be removed. Since #553 it deletes on the server (`DELETE /api/v1/data`, one transaction)
  * and then resets the whole query cache, so every screen loads the empty account.
  */
@@ -25,8 +31,8 @@ export default function DangerZoneSection() {
   const [deleted, setDeleted] = useState(false);
   const [error, setError] = useState<AccountWriteError | null>(null);
 
-  const isEmpty =
-    counts !== undefined && counts.tasks === 0 && counts.taskSeries === 0 && counts.labels === 0;
+  const isEmpty = counts !== undefined && nothingToDelete(counts);
+  const withTraining = counts !== undefined && hasTrainingCounts(counts);
 
   async function handleDelete() {
     if (deleting) return;
@@ -62,7 +68,9 @@ export default function DangerZoneSection() {
       <div className="flex flex-col gap-1">
         <h2 className="font-mono text-eyebrow text-error uppercase">Danger zone</h2>
         <p className="text-xs text-subtle">
-          Permanently delete all tasks, recurring series and labels from your account.
+          {withTraining
+            ? "Permanently delete all tasks, recurring series, labels and training data from your account."
+            : "Permanently delete all tasks, recurring series and labels from your account."}
         </p>
       </div>
 
@@ -76,11 +84,9 @@ export default function DangerZoneSection() {
         <div className="flex flex-col gap-3 rounded-lg border border-line bg-base-300 p-3">
           <p className="text-xs text-base-content/70">
             This permanently deletes{" "}
-            <span className="font-mono text-base-content">
-              {counts.tasks} {counts.tasks === 1 ? "task" : "tasks"}, {counts.taskSeries} recurring
-              series and {counts.labels} {counts.labels === 1 ? "label" : "labels"}
-            </span>{" "}
-            from your account on the server. It can&apos;t be undone.
+            <span className="font-mono text-base-content">{describeCounts(counts)}</span> from your
+            account on the server. It can&apos;t be undone.
+            {withTraining && " A backup doesn't contain your training data."}
           </p>
 
           <div className="flex items-center gap-2">

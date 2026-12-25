@@ -85,8 +85,10 @@ export default function DatenschutzPage() {
 
       <h2>Export und Löschen</h2>
       <p>
-        Unter Einstellungen → „Export backup“ lädst du alle deine Daten als Datei herunter. „Delete
-        all data“ löscht alle Aufgaben, Labels und Wiederholungen sofort und endgültig. Einzeln
+        Unter Einstellungen → „Export backup“ lädst du deine Aufgaben, Labels, Wiederholungen und
+        Einstellungen als Datei herunter. „Delete all data“ löscht alle Aufgaben, Labels und
+        Wiederholungen sofort und endgültig. Trainingsdaten gibt es derzeit nur im Konto des
+        Betreibers: „Delete all data“ löscht sie mit, der Export enthält sie nicht. Einzeln
         gelöschte Einträge bleiben als gelöscht markiert, bis eine automatische Bereinigung sie
         entfernt (geplant: nach 30 Tagen). Um dein Konto selbst zu löschen, schreib eine E-Mail an
         die oben genannte Adresse; ich lösche es dann mit allen Daten.
