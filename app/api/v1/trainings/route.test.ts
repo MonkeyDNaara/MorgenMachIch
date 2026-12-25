@@ -205,6 +205,18 @@ describe("create, list, change, delete (#571)", () => {
     expect(await listed()).toEqual([]);
   });
 
+  it("refuses a NUL character and days outside 2000 to 2100 with 422 (#597)", async () => {
+    expect((await post(trainingBody({ name: `a${String.fromCharCode(0)}` }))).status).toBe(422);
+    expect(await api().getTrainings()).toEqual([]);
+    const { id } = await api().createTraining(trainingBody() as never);
+    for (const date of ["0000-01-01", "1999-12-31", "2101-01-01"]) {
+      const response = await startOn(id, { date });
+      expect(response.status, date).toBe(422);
+      expect((await response.json()).error.details.issues[0].path).toBe("date");
+    }
+    expect(await api().getWorkouts()).toEqual([]);
+  });
+
   it("refuses a taken name on create and rename", async () => {
     await create();
     const legs = await create(trainingBody({ name: "Legs" }));

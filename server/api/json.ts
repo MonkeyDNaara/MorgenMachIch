@@ -1,5 +1,6 @@
 import "server-only";
 import { ApiError } from "@/server/api/errors";
+import { ValidationError } from "@/server/services/errors";
 
 /** Default body limit for `/api/v1` (#455). */
 export const MAX_JSON_BYTES = 1024 * 1024;
@@ -44,7 +45,13 @@ async function readBytes(request: Request, maxBytes: number): Promise<Uint8Array
   return bytes;
 }
 
-/** The body as text, "" when there is none: 415, 413 and 400 for invalid UTF-8. */
+/**
+ * The JSON escape of a NUL character: Postgres can't store one in a `text` column (#597). Raw it
+ * is no valid JSON anyway. An even number of backslashes before it is just text (`"\\u0000"`).
+ */
+const NUL_ESCAPE = /(?<!\\)(?:\\\\)*\\u0000/;
+
+/** The body as text, "" when there is none: 415, 413, 400 for invalid UTF-8, 422 for a NUL. */
 async function readBody(
   request: Request,
   { maxBytes = MAX_JSON_BYTES }: { maxBytes?: number },
@@ -53,11 +60,18 @@ async function readBody(
     throw new ApiError(415, "unsupported_media_type", "Send the body as application/json.");
   }
   const bytes = await readBytes(request, maxBytes);
+  let text: string;
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
     throw invalidJson();
   }
+  if (NUL_ESCAPE.test(text)) {
+    throw new ValidationError("request body", [
+      { path: "", message: "Text must not contain NUL characters" },
+    ]);
+  }
+  return text;
 }
 
 /**

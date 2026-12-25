@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "@/server/api/errors";
+import { ValidationError } from "@/server/services/errors";
 import {
   created,
   isJsonContentType,
@@ -119,6 +120,31 @@ describe("readOptionalJson (#559)", () => {
     expect(
       await failure(readOptionalJson(post(null, { "Content-Type": "text/plain" }))),
     ).toMatchObject({ status: 415 });
+  });
+});
+
+describe("NUL characters (#597)", () => {
+  const NUL = String.fromCharCode(0);
+
+  it("are refused in values, nested values and keys, by every reader", async () => {
+    for (const body of [{ a: NUL }, { a: [{ b: `x${NUL}y` }] }, { [NUL]: 1 }, { a: `\\${NUL}` }]) {
+      const text = JSON.stringify(body);
+      for (const read of [readJson, readText, readOptionalJson]) {
+        await expect(read(post(text)), text).rejects.toBeInstanceOf(ValidationError);
+      }
+    }
+  });
+
+  it("the text \\u0000 with a backslash is no NUL and stays", async () => {
+    const body = { a: "\\u0000", b: "\\\\u0000", c: "u0000" };
+    expect(await readJson(post(JSON.stringify(body)))).toEqual(body);
+  });
+
+  it("stays fast on a large body full of backslashes", async () => {
+    const text = JSON.stringify({ a: "\\".repeat(400_000) });
+    const start = performance.now();
+    await readJson(post(text));
+    expect(performance.now() - start).toBeLessThan(1000);
   });
 });
 
