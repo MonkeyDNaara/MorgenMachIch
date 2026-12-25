@@ -1,7 +1,7 @@
 import ScreenshotTabs from "@/features/site/components/ScreenshotTabs";
 import { SCREENSHOTS } from "@/features/site/lib/content";
 
-/** "Screenshots" (#376): the four main views in both themes, after the features. */
+/** "Screenshots" (#376): the five main views in both themes, after the features. */
 export default function Screenshots() {
   return (
     <section

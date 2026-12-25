@@ -120,8 +120,13 @@ export const FRAME_HOST = "morgenmachich.de";
 export const SCREENSHOTS = {
   eyebrow: "Screenshots",
   title: "Same calm, day or night.",
-  text: "Real screenshots of the app with the sample data, in both themes — recreated by a script whenever the design changes.",
+  text: "Real screenshots of the app with sample data, in both themes — recreated by a script whenever the design changes.",
   views: [
+    {
+      id: "dashboard",
+      label: "Dashboard",
+      text: "What matters now, what yesterday left open and how your week is going.",
+    },
     {
       id: "today",
       label: "Today",
