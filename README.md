@@ -101,24 +101,31 @@ checkbox. Open a few pages, go offline and reload.
 
 ## Landing page screenshots
 
-The screenshots on the landing page (`public/site/screens/`, four views in
+The screenshots on the landing page (`public/site/screens/`, five views in
 light and dark) and the link-preview image (`app/opengraph-image.jpg`, from
-`scripts/og-card.html`) are made by a script from the sample data, so they
-never drift from the real app. Regenerate them after any visible design change.
-
-> Since #554 the app has no anonymous sample data anymore, so the script's `?sample=1` step no
-> longer works. #578 gives it a new data source, after the new menu (#568).
+`scripts/og-card.html`) are made by a script from sample data, so they never
+drift from the real app. Regenerate them after any visible design change.
 
 ```bash
 npx playwright install chromium   # once per machine
 npm run build && npm run screenshots
 ```
 
-The script starts the production build on a free port, loads the sample data
-into a fresh browser profile per theme, captures `/today`, `/tasks`,
-`/calendar` and `/stats/tasks` at 1280×800 and writes WebP files (each well under
-150 KB). Set `SCREENSHOT_URL=http://localhost:3000` to use a server that is
-already running. Commit the new images with the change that caused them.
+The script starts the production build on a free port and captures
+`/dashboard`, `/today`, `/tasks`, `/calendar` and `/stats/tasks` at 1280×800 as
+WebP files (each well under 150 KB). It needs no account and no database: it
+answers `/api/v1` and the session request in the browser, with the data of
+`server/test/sampleData.ts` for the current day at 10:00. Owner-only pages and
+menu items don't appear.
+
+The run stops, and keeps the old images, when a page shows an error, an
+owner-only menu item, or asks for something the script has no answer for. A new
+`GET` route that one of these pages needs goes into `buildAnswers` in
+`scripts/screenshots.mjs`.
+
+Set `SCREENSHOT_URL=http://localhost:3000` to use a server that is already
+running (without `AUTH_REQUIRED` and `LEARNING_OWNER_ID`). Commit the new images
+with the change that caused them.
 
 ### Site URL
 

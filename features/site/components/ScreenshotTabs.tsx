@@ -13,12 +13,12 @@ const THEMES = [
 ] as const;
 
 /**
- * Today / Tasks / Calendar / Stats as tabs (#376), each showing the dark
- * and the light screenshot side by side (stacked on phones). WAI-ARIA tabs
+ * The five main views as tabs (#376, #578), each showing the dark and the
+ * light screenshot side by side (stacked on phones). WAI-ARIA tabs
  * with automatic activation: one tab stop, arrow keys and Home/End switch
  * the view — the same roving focus as the app's segmented controls (#272).
  * Only the active view's two images are rendered, so the page loads two
- * screenshots here, not eight.
+ * screenshots here, not ten.
  */
 export default function ScreenshotTabs() {
   const [active, setActive] = useState(0);
@@ -37,7 +37,7 @@ export default function ScreenshotTabs() {
           role="tablist"
           aria-label="App views"
           {...tabs.groupProps}
-          className="inline-flex self-start rounded-full surface-sunken p-1"
+          className="inline-flex max-w-full self-start overflow-x-auto rounded-full surface-sunken p-1"
         >
           {VIEWS.map((item, index) => (
             <button
@@ -49,7 +49,7 @@ export default function ScreenshotTabs() {
               aria-selected={index === active}
               aria-controls={`${baseId}-panel`}
               onClick={() => setActive(index)}
-              className={`cursor-pointer rounded-full px-4 py-1.5 text-sm outline-none! transition-colors focus-visible:shadow-focus ${
+              className={`shrink-0 cursor-pointer rounded-full px-1.5 py-1.5 sm:px-4 text-sm outline-none! transition-colors focus-visible:shadow-focus ${
                 index === active
                   ? "bg-base-300 text-base-content shadow-raised-sm"
                   : "text-subtle hover:text-base-content"

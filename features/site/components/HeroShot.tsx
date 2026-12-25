@@ -1,7 +1,7 @@
 import BrowserFrame from "@/features/site/components/BrowserFrame";
 import Screenshot from "@/features/site/components/Screenshot";
 
-const ALT = "The Today view of MorgenMachIch, filled with the sample data";
+const ALT = "The Today view of MorgenMachIch, filled with sample data";
 
 /**
  * The hero's look at the app (#376): the real /today screenshot in the

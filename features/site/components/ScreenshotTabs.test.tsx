@@ -13,29 +13,29 @@ function panelImages() {
 }
 
 describe("ScreenshotTabs", () => {
-  it("starts on Today with the dark and the light shot", () => {
+  it("starts on the Dashboard with the dark and the light shot", () => {
     render(<ScreenshotTabs />);
-    expect(screen.getByRole("tab", { name: "Today" })).toHaveProperty("ariaSelected", "true");
+    expect(screen.getByRole("tab", { name: "Dashboard" })).toHaveProperty("ariaSelected", "true");
     expect(panelImages()).toEqual([
-      "/site/screens/today-dark.webp",
-      "/site/screens/today-light.webp",
+      "/site/screens/dashboard-dark.webp",
+      "/site/screens/dashboard-light.webp",
     ]);
   });
 
   it("has one tab stop and switches views with the arrow keys and End", async () => {
     render(<ScreenshotTabs />);
     const tabs = screen.getAllByRole("tab");
-    expect(tabs.map((tab) => tab.tabIndex)).toEqual([0, -1, -1, -1]);
+    expect(tabs.map((tab) => tab.tabIndex)).toEqual([0, -1, -1, -1, -1]);
 
     await userEvent.click(tabs[0]);
     await userEvent.keyboard("{ArrowRight}");
     expect(document.activeElement).toBe(tabs[1]);
-    expect(panelImages()[0]).toBe("/site/screens/tasks-dark.webp");
+    expect(panelImages()[0]).toBe("/site/screens/today-dark.webp");
 
     await userEvent.keyboard("{End}");
-    expect(document.activeElement).toBe(tabs[3]);
+    expect(document.activeElement).toBe(tabs[4]);
     expect(panelImages()[1]).toBe("/site/screens/stats-light.webp");
-    expect(screen.getByRole("tabpanel").getAttribute("aria-labelledby")).toBe(tabs[3].id);
+    expect(screen.getByRole("tabpanel").getAttribute("aria-labelledby")).toBe(tabs[4].id);
   });
 
   it("switches views on click", async () => {
