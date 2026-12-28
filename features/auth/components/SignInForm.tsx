@@ -10,6 +10,7 @@ import { authClient } from "@/features/auth/lib/authClient";
 import { authCall, browserTimeZone } from "@/features/auth/lib/authCall";
 import { authErrorCode, authErrorMessage } from "@/features/auth/lib/authErrors";
 import { handOffEmail } from "@/features/auth/lib/emailHandoff";
+import { enterApp } from "@/features/auth/lib/enterApp";
 
 type SignInFormProps = {
   /** Where to go after signing in (already checked by safeNextPath). */
@@ -46,8 +47,7 @@ export default function SignInForm({ next, hasNext, notice, saveTimeZone }: Sign
     try {
       await authCall(authClient.signIn.email({ email: email.trim(), password }));
       await saveTimeZone(browserTimeZone()).catch(() => {});
-      router.replace(next);
-      router.refresh();
+      enterApp(next);
     } catch (caught) {
       const code = authErrorCode(caught);
       if (code === "email_not_confirmed") setUnconfirmed(true);
