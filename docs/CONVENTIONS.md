@@ -153,6 +153,9 @@ label names, backup format) come from `lib/domain`; occurrences are generated on
   `healthCheckPath`) and `?db=1` with `select 1`, a look for missing migrations (#607) and a
   timeout; bodies never contain error details or migration names. At most one deep check runs at a
   time, its result is reused for 10 seconds (`createDatabaseCheck()`, #609).
+- The timestamps (`when`) in the migration journal must ascend (`journal.test.ts`, #609): Drizzle skips
+  a migration that is older than the newest one a database has recorded. If two branches each added
+  one, generate the later one again after the merge.
 - Every module under `server/` starts with `import "server-only"`, except pure helpers that tests
   import (like `parseServerEnv`).
 
