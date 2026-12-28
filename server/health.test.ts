@@ -110,6 +110,19 @@ describe("checkDatabase: migrations (#607)", () => {
         expect.stringContaining("__drizzle_migrations"),
       );
     }));
+
+  it("reports unavailable when only the migration query takes longer than the timeout", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const hanging = {
+      execute: () => Promise.resolve([]),
+      select: () => ({ from: () => new Promise(() => {}) }),
+    };
+    expect(await checkDatabase(() => hanging as unknown as Database, 20)).toEqual({
+      status: "unavailable",
+    });
+    expect(log).toHaveBeenCalledWith("[health] database check failed:", "timed out after 20 ms");
+    log.mockRestore();
+  });
 });
 
 describe("shortCommit", () => {
