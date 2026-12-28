@@ -171,6 +171,9 @@ The service layer in `server/services/`. A route builds one object per request:
   database cascade, so the service removes link rows itself and bumps `updated_at` of what changed.
   Hard deletes: `deleteAllData` (it keeps the settings row with the time zone), the backup import,
   and the purge.
+- **Label links** (#612): every query that reads `task_labels` or `series_labels` for their labels joins
+  `labels` and skips deleted ones. A label deleted while it is being added can leave its link behind until
+  the purge; returned, its id would make a backup that the import refuses.
 - **Purge** (#412): `purgeDeleted` removes tasks, series and labels 30 days after their deletion, for
   **all accounts** — the one service without a `userId`. The day's first `GET /api/v1/tasks` starts
   it after the answer (`server/api/dailyPurge.ts`); there is no scheduled job. It gives up

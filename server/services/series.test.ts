@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { LABEL_COLOR_HEXES } from "@/lib/constants/labelColors";
 import type { NewTaskSeries } from "@/lib/types";
-import { tasks } from "@/server/db/schema";
+import { labels, tasks } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/server/services/errors";
 import { labelServices } from "@/server/services/labels";
@@ -92,6 +92,19 @@ describe("create and read", () => {
     await expect(noZone.createTaskSeries(DAILY_8AM, now)).rejects.toMatchObject({
       issues: [{ path: "timeZone" }],
     });
+  });
+
+  it("leaves out a deleted label whose link is still there (#612)", async () => {
+    const gone = await labelApi.createLabel({ name: "Gone", color: RED });
+    const work = await labelApi.createLabel({ name: "Work", color: BLUE });
+    const created = await series.createTaskSeries(
+      { ...DAILY_8AM, labelIds: [gone.id, work.id] },
+      now,
+    );
+    await db.update(labels).set({ deletedAt: new Date() }).where(eq(labels.id, gone.id));
+
+    expect((await series.getTaskSeries(created.id))?.labelIds).toEqual([work.id]);
+    expect((await series.listTaskSeries())[0].labelIds).toEqual([work.id]);
   });
 
   it("keeps users apart", async () => {

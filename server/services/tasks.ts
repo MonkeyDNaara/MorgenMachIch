@@ -28,7 +28,8 @@ export function taskServices(ctx: ServiceContext) {
   /**
    * The user's live tasks matching `where`, oldest first, with their labels and subtasks:
    * three queries for any number of tasks (no N+1). Label ids come in label order
-   * (oldest label first) — the link table has no position of its own.
+   * (oldest label first) — the link table has no position of its own. Links to a deleted label
+   * can be left over and are skipped (#612).
    */
   async function loadTasks(tx: Database, where?: SQL): Promise<Task[]> {
     const condition = where ? and(live, where) : live;
@@ -43,7 +44,7 @@ export function taskServices(ctx: ServiceContext) {
       .select({ taskId: taskLabels.taskId, labelId: taskLabels.labelId })
       .from(taskLabels)
       .innerJoin(tasks, eq(tasks.id, taskLabels.taskId))
-      .innerJoin(labels, eq(labels.id, taskLabels.labelId))
+      .innerJoin(labels, and(eq(labels.id, taskLabels.labelId), isNull(labels.deletedAt)))
       .where(condition)
       .orderBy(asc(labels.createdAt), asc(labels.id));
     const subtaskRows = await tx
