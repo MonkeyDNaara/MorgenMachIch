@@ -145,7 +145,8 @@ host; locally it is unset and nothing redirects. App routes are
 curl https://morgenmachich.de/api/health
 # → {"status":"ok","version":"0.1.0","commit":"884b8a7"}
 
-# Deep check — `select 1` against Neon and missing migrations (5 s timeout): 200 or 503
+# Deep check — `select 1` against Neon and missing migrations (5 s timeout): 200 or 503.
+# The result can be up to 10 seconds old
 curl https://morgenmachich.de/api/health?db=1
 # → {"status":"ok","version":"0.1.0","commit":"884b8a7","db":{"status":"ok","latencyMs":24}}
 ```
@@ -157,6 +158,11 @@ When the deep check answers 503, `db.status` says why:
 - `migrations_missing` — the deployed code expects a migration that this database hasn't run. The
   server log names it (`[health] missing migrations`); run `npm run db:migrate` against that
   database. A database that is ahead of the code is fine.
+
+The deep check needs no sign-in, so its database load is limited (#609): at most one check runs at a
+time, and requests share it and reuse its result, good or bad, for 10 seconds. If a check times out
+and its query still hangs, the answer stays `unavailable` without a new query until that one has
+ended.
 
 Render only checks liveness, so a database problem never restarts the app; the deep check is
 for curl, n8n and monitoring. Neither response contains error details (those go to the server

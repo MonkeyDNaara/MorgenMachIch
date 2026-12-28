@@ -212,3 +212,143 @@ describe("API keys in the handler (#315)", () => {
     expect((await limited.json()).error.code).toBe("rate_limited");
   });
 });
+
+describe("parallel requests per user (#609)", () => {
+  const OTHER = "2d9f6e40-7b3c-4e5d-9f0a-9c8b7a6f5e4d";
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  /** `handle()` for whoever `user.id` names, and a route that runs until the test releases it. */
+  function parallelSetup() {
+    const user = { id: USER };
+    const handle = createHandler({
+      requireUser: async () => ({ ok: true, userId: user.id, source: "ui" }),
+      keys: {
+        authenticate: async () => ({
+          keyId: KEY,
+          userId: USER,
+          scopes: ["read"],
+          source: "claude",
+        }),
+        limiter: createRateLimiter({ limit: 120, windowMs: 60_000 }),
+      },
+      services: () => fakeApi,
+    });
+    const releases: (() => void)[] = [];
+    const stats = { started: 0, running: 0, most: 0 };
+    const fn = async () => {
+      stats.started++;
+      stats.most = Math.max(stats.most, ++stats.running);
+      await new Promise<void>((resolve) => releases.push(resolve));
+      stats.running--;
+      return ok(true);
+    };
+    const send = (
+      route: ReturnType<typeof handle<Record<string, never>>>,
+      headers: Record<string, string> = {},
+    ) => route(new Request("http://localhost/api/v1/x", { headers }), noParams);
+    /** Ends running requests until none is left. */
+    const releaseAll = async () => {
+      while (releases.length > 0) {
+        releases.shift()!();
+        await settle();
+      }
+    };
+    return { user, handle, fn, stats, send, releaseAll };
+  }
+
+  it("runs at most 3 of 20 requests at a time and answers all of them", async () => {
+    const { handle, fn, stats, send, releaseAll } = parallelSetup();
+    const route = handle({ access: "read" }, fn);
+    const responses = Promise.all(Array.from({ length: 20 }, () => send(route)));
+    await settle();
+    expect(stats.started).toBe(3);
+    await releaseAll();
+    expect((await responses).map(({ status }) => status)).toEqual(Array(20).fill(200));
+    expect(stats.most).toBe(3);
+  });
+
+  it("counts all routes, the session and API keys together", async () => {
+    const { handle, fn, stats, send, releaseAll } = parallelSetup();
+    const first = handle({ access: "read" }, fn);
+    const second = handle({ access: "read" }, fn);
+    const key = { authorization: `Bearer ${SECRET}` };
+    const responses = Promise.all([send(first), send(second), send(first, key), send(second, key)]);
+    await settle();
+    expect(stats.started).toBe(3);
+    await releaseAll();
+    await responses;
+  });
+
+  it("answers another user while 3 requests of one user are blocked", async () => {
+    const { user, handle, fn, send, releaseAll } = parallelSetup();
+    const blocked = Promise.all(
+      Array.from({ length: 4 }, () => send(handle({ access: "read" }, fn))),
+    );
+    await settle();
+    user.id = OTHER;
+    const other = await send(handle({ access: "read" }, async () => ok("other")));
+    expect(other.status).toBe(200);
+    await releaseAll();
+    await blocked;
+  });
+
+  it("starts the next waiting request when a running one fails", async () => {
+    const { handle, fn, stats, send, releaseAll } = parallelSetup();
+    let fail!: (error: Error) => void;
+    const failing = send(
+      handle({ access: "read" }, () => new Promise<Response>((_, reject) => (fail = reject))),
+    );
+    const route = handle({ access: "read" }, fn);
+    const others = Promise.all([send(route), send(route), send(route)]);
+    await settle();
+    expect(stats.started).toBe(2);
+    fail(new NotFoundError("Task", "t9"));
+    expect((await failing).status).toBe(404);
+    await settle();
+    expect(stats.started).toBe(3);
+    await releaseAll();
+    await others;
+  });
+
+  it("refuses the next request with 429 while 50 are waiting, without running it", async () => {
+    const { handle, fn, send, releaseAll } = parallelSetup();
+    const route = handle({ access: "read" }, fn);
+    const accepted = Promise.all(Array.from({ length: 53 }, () => send(route)));
+    await settle();
+    const refusedFn = vi.fn();
+    const refused = await send(handle({ access: "read" }, refusedFn));
+    expect(refused.status).toBe(429);
+    expect(Number(refused.headers.get("Retry-After"))).toBeGreaterThan(0);
+    expect((await refused.json()).error.code).toBe("rate_limited");
+    expect(refusedFn).not.toHaveBeenCalled();
+    await releaseAll();
+    expect((await accepted).every(({ status }) => status === 200)).toBe(true);
+  });
+
+  it("a refused credential takes no slot", async () => {
+    const { handle, fn, stats, send, releaseAll } = parallelSetup();
+    const key = { authorization: `Bearer ${SECRET}` };
+    for (let i = 0; i < 4; i++) {
+      expect((await send(handle({ access: "write" }, vi.fn()), key)).status).toBe(403);
+    }
+    const allowed = send(handle({ access: "read" }, fn));
+    await settle();
+    expect(stats.started).toBe(1);
+    await releaseAll();
+    await allowed;
+  });
+
+  it("a route without a slot neither waits nor holds up the user's other requests", async () => {
+    const { handle, fn, stats, send, releaseAll } = parallelSetup();
+    const slow = handle({ access: "session", parallelLimit: false }, fn);
+    const route = handle({ access: "read" }, fn);
+    const responses = Promise.all([
+      ...Array.from({ length: 4 }, () => send(slow)),
+      ...Array.from({ length: 3 }, () => send(route)),
+    ]);
+    await settle();
+    expect(stats.started).toBe(7);
+    await releaseAll();
+    await responses;
+  });
+});

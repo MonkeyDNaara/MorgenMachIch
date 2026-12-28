@@ -151,7 +151,11 @@ label names, backup format) come from `lib/domain`; occurrences are generated on
   migration. `schema.test.ts` checks that every field of the `lib/types` schemas has a column.
 - `server/health.ts` + `app/api/health/route.ts` (#305): liveness without the database (Render's
   `healthCheckPath`) and `?db=1` with `select 1`, a look for missing migrations (#607) and a
-  timeout; bodies never contain error details or migration names.
+  timeout; bodies never contain error details or migration names. At most one deep check runs at a
+  time, its result is reused for 10 seconds (`createDatabaseCheck()`, #609).
+- The timestamps (`when`) in the migration journal must ascend (`journal.test.ts`, #609): Drizzle skips
+  a migration that is older than the newest one a database has recorded. If two branches each added
+  one, generate the later one again after the merge.
 - Every module under `server/` starts with `import "server-only"`, except pure helpers that tests
   import (like `parseServerEnv`).
 
@@ -218,6 +222,10 @@ backup #460); the contract for callers is in `docs/API.md`.
 - **Access:** `read` / `write` for what a key with that scope may do, `delete` for every delete and
   for anything that erases data (backup import), `session` for what a key may never do (training
   writes, key management). Owner-only routes check `requireOwner()` first.
+- **Parallel requests** (#609): `handle()` runs at most 3 requests of a user at a time, session and
+  API keys together, so one user can't fill the 5 pool connections. Up to 50 more wait in memory
+  (`server/api/parallelLimit.ts`), the next one gets a 429. A route that waits long for another
+  service and not for the database opts out with `parallelLimit: false` (the learning routes).
 - **Query:** every route calls `readQuery(request, [...allowed])`, also routes without parameters
   (`[]`), so a typo is a 422 instead of being ignored. Feeds use `readFeedQuery()` / `feedOk()`.
 - **Body:** `readJson()` (JSON only, 1 MB) and a strict request schema from `lib/types/api.ts`

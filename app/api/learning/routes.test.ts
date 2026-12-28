@@ -124,6 +124,12 @@ describe("/api/learning (#462)", () => {
     expect(n8n).not.toHaveBeenCalled();
   });
 
+  it("waiting for n8n uses none of the user's parallel slots (#609)", async () => {
+    n8n.mockReturnValue(new Promise(() => {})); // never answers
+    for (let i = 0; i < 4; i++) void today(get("today"), noParams);
+    await vi.waitFor(() => expect(n8n).toHaveBeenCalledTimes(4));
+  });
+
   it("returns today's topic in the envelope, deep_explanation empty → null", async () => {
     n8nAnswers(TOPIC);
     const response = await today(get("today"), noParams);
