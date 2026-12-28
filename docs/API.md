@@ -266,6 +266,13 @@ after a deploy. The learning routes `/api/learning/*` are session only, like `se
 — never the hash; the `secret` is only in the create answer. `lastUsedAt` is updated at most
 once a minute.
 
+### Parallel requests
+
+At most **3 requests of a user run at a time**, the app's session and all API keys together (#609).
+Further ones wait and are answered in the order they arrived, so a client can send more at once and
+only has to expect a longer answer time. With 50 requests already waiting, the next one is refused
+with `429 rate_limited` and `Retry-After`, and nothing is changed. The learning routes don't count.
+
 ### Success responses
 
 - `200 { "data": … }`, plus `"meta": { … }` where a list needs it (e.g. the changes feed, #456)
@@ -299,7 +306,7 @@ Every error has the same shape:
 | 413    | `payload_too_large`      | The body is larger than 1 MB (backup import: 5 MB)                                                                              |
 | 415    | `unsupported_media_type` | `POST` / `PUT` / `PATCH` without `Content-Type: application/json`                                                               |
 | 422    | `validation`             | The body fails the schema or a business rule; `details.issues` lists `{ path, message }`                                        |
-| 429    | `rate_limited`           | More than 120 requests a minute with one API key, or more than 5 imports / deletes of all data in 10 minutes; see `Retry-After` |
+| 429    | `rate_limited`           | Over 120 requests a minute per API key, 5 imports / deletes of all data in 10 minutes or 50 waiting requests; see `Retry-After` |
 | 500    | `internal_error`         | Anything unexpected — no details; the error is in the server log                                                                |
 | 503    | `auth_unavailable`       | Neon Auth is unreachable                                                                                                        |
 

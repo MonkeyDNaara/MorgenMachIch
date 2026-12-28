@@ -18,10 +18,11 @@ type LearningRouteOptions<R> = {
  * contract) → owner check (404 for everyone else) → body schema → n8n → `200 { data }`.
  * Session only (#315): no API key may read or drive the learning flow — every call reaches
  * n8n, and keys were never planned for it.
+ * It uses none of the user's parallel slots (#609): n8n may take up to 60 s.
  * The owner check runs before the body is read, so other users learn nothing from a 422.
  */
 export function learningRoute<R>(action: LearningAction, options: LearningRouteOptions<R>) {
-  return handle({ access: "session" }, async ({ api, request }) => {
+  return handle({ access: "session", parallelLimit: false }, async ({ api, request }) => {
     const env = requireLearningOwner(getLearningEnv(), api.ctx.userId);
     const body = options.body ? options.body.parse(await readJson(request)) : undefined;
     return ok(await callLearning(env, action, options.response, { body }));

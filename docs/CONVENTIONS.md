@@ -222,6 +222,10 @@ backup #460); the contract for callers is in `docs/API.md`.
 - **Access:** `read` / `write` for what a key with that scope may do, `delete` for every delete and
   for anything that erases data (backup import), `session` for what a key may never do (training
   writes, key management). Owner-only routes check `requireOwner()` first.
+- **Parallel requests** (#609): `handle()` runs at most 3 requests of a user at a time, session and
+  API keys together, so one user can't fill the 5 pool connections. Up to 50 more wait in memory
+  (`server/api/parallelLimit.ts`), the next one gets a 429. A route that waits long for another
+  service and not for the database opts out with `parallelLimit: false` (the learning routes).
 - **Query:** every route calls `readQuery(request, [...allowed])`, also routes without parameters
   (`[]`), so a typo is a 422 instead of being ignored. Feeds use `readFeedQuery()` / `feedOk()`.
 - **Body:** `readJson()` (JSON only, 1 MB) and a strict request schema from `lib/types/api.ts`

@@ -1,5 +1,6 @@
 import "server-only";
 import { ApiError, errorToResponse } from "@/server/api/errors";
+import { createParallelLimiter } from "@/server/api/parallelLimit";
 import { checkRequest } from "@/server/api/security";
 import type { ApiKeyScope } from "@/lib/types/apiKeys";
 import { readBearer } from "@/server/auth/apiKey";
@@ -48,6 +49,11 @@ export type HandlerDeps = {
   services: (ctx: { userId: string; source: RecordSource }) => Services;
 };
 
+/** Requests of one user that run at the same time, below the 5 pool connections all users share (#609). */
+const MAX_PARALLEL_PER_USER = 3;
+/** Requests of one user that may wait for a slot; the next one gets a 429. */
+const MAX_WAITING_PER_USER = 50;
+
 const INVALID_KEY = "The API key is invalid, revoked or expired.";
 
 /**
@@ -57,11 +63,17 @@ const INVALID_KEY = "The API key is invalid, revoked or expired.";
  *   export const GET = handle({ access: "read" }, async ({ api }) => ok(await api.getLabels()));
  *
  * Order: CSRF checks → credential: a Bearer key (401, rate limit 429) or else the session
- * (401 / 503) → access (403) → the route → error contract. With an `Authorization` header
+ * (401 / 503) → access (403) → a free slot of the user, session and keys together (#609; 429
+ * when too many wait) → the route → error contract. With an `Authorization` header
  * only the key counts — there is no fallback to the cookie session (#315).
  * Every response is `Cache-Control: no-store`.
  */
 export function createHandler(deps: HandlerDeps) {
+  const parallel = createParallelLimiter({
+    limit: MAX_PARALLEL_PER_USER,
+    maxWaiting: MAX_WAITING_PER_USER,
+  });
+
   type Signed =
     | { ok: true; userId: string; source: RecordSource; credential: Credential }
     | { ok: false; response: Response };
@@ -98,7 +110,11 @@ export function createHandler(deps: HandlerDeps) {
   }
 
   return function handle<P = Record<string, never>>(
-    options: { access: Access },
+    options: {
+      access: Access;
+      /** `false` for a route that waits long for another service and not for the database. */
+      parallelLimit?: boolean;
+    },
     fn: (args: HandlerArgs<P>) => Promise<Response>,
   ) {
     return async (request: Request, context: { params: Promise<P> }): Promise<Response> => {
@@ -114,7 +130,11 @@ export function createHandler(deps: HandlerDeps) {
 
         const api = deps.services({ userId: auth.userId, source: auth.source });
         const { credential } = auth;
-        const response = await fn({ api, request, params: await context.params, credential });
+        const params = await context.params;
+        const run = () => fn({ api, request, params, credential });
+        const response = await (options.parallelLimit === false
+          ? run()
+          : parallel.run(auth.userId, run));
         response.headers.set("Cache-Control", "no-store");
         return response;
       } catch (error) {
