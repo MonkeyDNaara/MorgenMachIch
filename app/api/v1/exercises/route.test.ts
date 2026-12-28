@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Database } from "@/server/db/types";
+import { services } from "@/server/services";
 import { createTestDb, createTestUser } from "@/server/test/db";
 
 /**
@@ -73,6 +74,10 @@ beforeAll(async () => {
 afterAll(() => close());
 beforeEach(async () => {
   state.userId = await createTestUser(state.db as Database);
+  // The feeds need a settings row (#412); a real user gets it right after sign-in.
+  await services({ db: state.db as Database, userId: state.userId, source: "ui" }).updateSettings({
+    timeZone: "Europe/Berlin",
+  });
   state.ownerId = state.userId;
 });
 

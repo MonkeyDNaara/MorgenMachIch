@@ -108,7 +108,8 @@ const isTrainingTable = (table: FeedTable) => table === exercises || table === w
 
 /**
  * Refuses a cursor from before a deletion the feed can't report (#412): rows purged after 30
- * days, and the hard deletes of a backup import or "delete all data".
+ * days, and the hard deletes of a backup import or "delete all data". Without a settings row
+ * there is no place for the reset marker, so every cursor is refused rather than a deletion lost.
  */
 async function checkCursorAge(
   db: Database,
@@ -123,7 +124,7 @@ async function checkCursorAge(
     .select({ resetAt: training ? appSettings.trainingResetAt : appSettings.dataResetAt })
     .from(appSettings)
     .where(eq(appSettings.userId, userId));
-  if (row?.resetAt && since < row.resetAt) throw new CursorTooOldError();
+  if (!row || (row.resetAt && since < row.resetAt)) throw new CursorTooOldError();
 }
 
 /**

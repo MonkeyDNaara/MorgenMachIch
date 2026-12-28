@@ -70,6 +70,8 @@ afterAll(() => close());
 
 beforeEach(async () => {
   me = await createTestUser(db, "Me");
+  // The feeds need a settings row (#412); a real user gets it right after sign-in.
+  await services({ db, userId: me, source: "ui" }).updateSettings({ timeZone: "Europe/Berlin" });
   state.session = me;
   state.ownerId = me;
 });

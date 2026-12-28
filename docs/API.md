@@ -341,7 +341,8 @@ tasks (#458), series (#459), exercises (#508) and workouts (#509) answer `?updat
   Tasks, series and labels are removed for good 30 days after their deletion, so their cursors
   may be at most 30 days old. A backup import removes tasks, series and labels without `deleted`
   entries, "delete all data" also exercises and workouts: an older cursor of those feeds is
-  refused too. Exercise and workout cursors have no age limit.
+  refused too. Exercise and workout cursors have no age limit. Without saved settings (no time
+  zone yet) every cursor is refused, because a delete of all data can't be recorded.
 - **After a 410:** load the full list (without `updatedSince`), replace your copy with it and go on
   with the time shortly before that request as the next `updatedSince` (e.g. its `Date` response
   header minus 5 s).

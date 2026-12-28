@@ -41,6 +41,7 @@ describe("/datenschutz (#563)", () => {
   it("says when deleted entries are gone for good (#412)", () => {
     const text = noticeText();
     expect(text).toContain("Nach 30 Tagen entfernt eine automatische Bereinigung sie endgültig");
+    expect(text).toContain("bleibt mindestens 30 Tage und bis sein Datum vorbei ist markiert");
     expect(text).not.toContain("geplant");
   });
 

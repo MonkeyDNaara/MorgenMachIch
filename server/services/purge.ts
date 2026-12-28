@@ -1,5 +1,5 @@
 import "server-only";
-import { and, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
+import { and, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { labels, taskSeries, tasks } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
 
@@ -25,10 +25,14 @@ export type PurgeCounts = { tasks: number; taskSeries: number; labels: number };
  * - Tasks kept from a deleted series stay: their `series_id` is already null, and the foreign
  *   key sets it to null for any other.
  * - Training data isn't purged yet (#429).
+ * - It gives up when a row stays locked for 500 ms: deleting a label at the same moment locks the
+ *   same rows in another order, and Postgres resolves such a deadlock only after 1 s, by failing
+ *   either side. This way the user's request always wins; the caller tries again later.
  */
 export async function purgeDeleted(db: Database, now: Date = new Date()): Promise<PurgeCounts> {
   const cutoff = retentionCutoff(now);
   return db.transaction(async (tx) => {
+    await tx.execute(sql`set local lock_timeout = '500ms'`);
     const deletedSeries = tx
       .select({ id: taskSeries.id })
       .from(taskSeries)

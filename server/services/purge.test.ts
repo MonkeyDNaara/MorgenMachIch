@@ -1,4 +1,4 @@
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { LABEL_COLOR_HEXES } from "@/lib/constants/labelColors";
 import { localDayIn } from "@/lib/domain/occurrencePlan";
@@ -216,6 +216,32 @@ describe("purgeDeleted", () => {
     const kept = await me.getTasks();
     expect(kept).toHaveLength(count);
     expect(kept.every((task) => task.seriesId === null)).toBe(true);
+  });
+
+  // PGlite has one connection, so a real lock conflict can't be tested here.
+  it("waits at most 500 ms for a locked row, only inside its own transaction", async () => {
+    await db.execute(sql`create table seen_timeout (value text)`);
+    await db.execute(sql`
+      create function note_timeout() returns trigger language plpgsql as $$
+      begin
+        insert into seen_timeout values (current_setting('lock_timeout'));
+        return old;
+      end $$`);
+    await db.execute(sql`
+      create trigger note_timeout before delete on tasks for each row execute function note_timeout()`);
+    try {
+      const task = await me.createTask(makeTask({ title: "Old" }));
+      await deletedAgo(tasks, task.id, 31 * DAY);
+      await purgeDeleted(db);
+      const seen = await db.execute(sql`select distinct value from seen_timeout`);
+      expect(seen).toMatchObject({ rows: [{ value: "500ms" }] });
+      const after = await db.execute(sql`select current_setting('lock_timeout') as value`);
+      expect(after).toMatchObject({ rows: [{ value: "0" }] });
+    } finally {
+      await db.execute(sql`drop trigger note_timeout on tasks`);
+      await db.execute(sql`drop function note_timeout()`);
+      await db.execute(sql`drop table seen_timeout`);
+    }
   });
 
   it("leaves deleted training data alone (#429)", async () => {

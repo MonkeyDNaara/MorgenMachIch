@@ -29,6 +29,8 @@ beforeEach(async () => {
   at("2026-12-22T08:00:00Z");
   me = services({ db, userId: await createTestUser(db, "Me"), source: "ui" });
   other = services({ db, userId: await createTestUser(db, "Other"), source: "ui" });
+  // The feeds need a settings row (#412); a real user gets it right after sign-in.
+  for (const api of [me, other]) await api.updateSettings({ timeZone: "Europe/Berlin" });
   [squat, row, bug] = (
     await me.ensureExercises(["Goblet squat", "One-arm row", "Dead bug"])
   ).exercises;

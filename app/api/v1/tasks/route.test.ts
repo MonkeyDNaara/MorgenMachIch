@@ -83,6 +83,10 @@ beforeAll(async () => {
 afterAll(() => close());
 beforeEach(async () => {
   state.userId = await createTestUser(state.db as Database);
+  // The feeds need a settings row (#412); a real user gets it right after sign-in.
+  await services({ db: state.db as Database, userId: state.userId, source: "ui" }).updateSettings({
+    timeZone: "Europe/Berlin",
+  });
 });
 
 describe("auth (#458)", () => {

@@ -311,6 +311,26 @@ describe("cursors that are too old (#412)", () => {
     const fresh = await mark();
     for (const feed of feeds(me)) await expect(feed(fresh)).resolves.toBeDefined();
   });
+
+  it("refuses every cursor without a settings row, which would hold the reset marker", async () => {
+    const id = await createTestUser(db, "No settings");
+    const api = services({ db, userId: id, source: "ui" });
+    await api.createTask(makeTask({ title: "Gone" }));
+    const since = await mark();
+    await api.deleteAllData();
+    const feeds = [
+      api.listLabelChanges,
+      api.listTaskChanges,
+      api.listTaskSeriesChanges,
+      api.listExerciseChanges,
+      api.listWorkoutChanges,
+    ];
+    for (const feed of feeds) await expect(feed(since)).rejects.toThrow(CursorTooOldError);
+
+    await api.updateSettings({ timeZone: runtimeZone });
+    const fresh = await mark();
+    for (const feed of feeds) await expect(feed(fresh)).resolves.toBeDefined();
+  });
 });
 
 describe("paging (#315)", () => {

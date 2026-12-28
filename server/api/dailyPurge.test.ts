@@ -41,4 +41,23 @@ describe("schedulePurge", () => {
     await expect(after.mock.calls[0][0]()).resolves.toBeUndefined();
     expect(error).toHaveBeenCalledTimes(1);
   });
+
+  it("tries again 10 minutes after a failure, then once per day as usual", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    purgeDeleted.mockRejectedValueOnce(new Error("lock timeout"));
+    schedulePurge(db, new Date("2026-12-25T08:00:00Z"));
+    schedulePurge(db, new Date("2026-12-25T08:00:01Z")); // the first run isn't finished yet
+    expect(after).toHaveBeenCalledTimes(1);
+    await after.mock.calls[0][0]();
+
+    schedulePurge(db, new Date("2026-12-25T08:09:59Z"));
+    expect(after).toHaveBeenCalledTimes(1);
+    schedulePurge(db, new Date("2026-12-25T08:10:00Z"));
+    expect(after).toHaveBeenCalledTimes(2);
+    await after.mock.calls[1][0]();
+
+    schedulePurge(db, new Date("2026-12-25T20:00:00Z"));
+    expect(after).toHaveBeenCalledTimes(2);
+  });
 });
