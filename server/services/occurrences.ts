@@ -4,6 +4,7 @@ import { localDayIn, planOccurrences } from "@/lib/domain/occurrencePlan";
 import { TaskSeriesSchema, type TaskSeries } from "@/lib/types";
 import {
   appSettings,
+  labels,
   seriesLabels,
   subtasks,
   taskLabels,
@@ -119,10 +120,12 @@ export function occurrenceServices(ctx: ServiceContext) {
             eq(taskSeries.active, true),
           ),
         );
+      // Links to a deleted label can be left over; new tasks must not get them (#612).
       const links = await tx
         .select({ seriesId: seriesLabels.seriesId, labelId: seriesLabels.labelId })
         .from(seriesLabels)
         .innerJoin(taskSeries, eq(taskSeries.id, seriesLabels.seriesId))
+        .innerJoin(labels, and(eq(labels.id, seriesLabels.labelId), isNull(labels.deletedAt)))
         .where(eq(taskSeries.userId, userId));
       const allSeries = parseRows(
         TaskSeriesSchema,

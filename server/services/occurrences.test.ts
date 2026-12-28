@@ -3,7 +3,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { LABEL_COLOR_HEXES } from "@/lib/constants/labelColors";
 import { makeSeries } from "@/lib/test/factories";
 import type { TaskSeries } from "@/lib/types";
-import { appSettings, seriesLabels, taskSeries, tasks } from "@/server/db/schema";
+import {
+  appSettings,
+  labels,
+  seriesLabels,
+  taskLabels,
+  taskSeries,
+  tasks,
+} from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
 import { labelServices } from "@/server/services/labels";
 import { seriesToRow } from "@/server/services/mappers";
@@ -77,6 +84,24 @@ describe("generateOccurrences", () => {
     const [first] = (await taskApi.getTasks()).filter((t) => t.id === rows[0].id);
     expect(first.subtasks.map((s) => s.title)).toEqual(["Neck", "Back"]);
     expect(first.labelIds).toEqual([label.id]);
+  });
+
+  it("doesn't link new occurrences to a deleted label of the series (#612)", async () => {
+    const labelApi = labelServices({ db, userId, source: "ui" });
+    const gone = await labelApi.createLabel({ name: "Gone", color: LABEL_COLOR_HEXES[0] });
+    const work = await labelApi.createLabel({ name: "Work", color: LABEL_COLOR_HEXES[1] });
+    const series = await insertSeries({ labelIds: [gone.id, work.id] });
+    await db.update(labels).set({ deletedAt: new Date() }).where(eq(labels.id, gone.id));
+
+    expect(await occurrences.generateOccurrences(now)).toBe(61);
+    // The link table itself: reading the tasks would hide a dead link.
+    const links = await db
+      .select({ labelId: taskLabels.labelId })
+      .from(taskLabels)
+      .innerJoin(tasks, eq(tasks.id, taskLabels.taskId))
+      .where(eq(tasks.seriesId, series.id));
+    expect(links).toHaveLength(61);
+    expect(new Set(links.map((link) => link.labelId))).toEqual(new Set([work.id]));
   });
 
   it("is idempotent and safe to run twice in parallel", async () => {

@@ -47,11 +47,12 @@ export function seriesServices(ctx: ServiceContext) {
       .where(condition)
       .orderBy(asc(taskSeries.createdAt), asc(taskSeries.id));
     if (rows.length === 0) return [];
+    // Links to a deleted label can be left over (#612).
     const links = await tx
       .select({ seriesId: seriesLabels.seriesId, labelId: seriesLabels.labelId })
       .from(seriesLabels)
       .innerJoin(taskSeries, eq(taskSeries.id, seriesLabels.seriesId))
-      .innerJoin(labels, eq(labels.id, seriesLabels.labelId))
+      .innerJoin(labels, and(eq(labels.id, seriesLabels.labelId), isNull(labels.deletedAt)))
       .where(condition)
       .orderBy(asc(labels.createdAt), asc(labels.id));
     return parseRows(

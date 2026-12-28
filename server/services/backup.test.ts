@@ -2,10 +2,16 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildSampleData } from "@/server/test/sampleData";
 import { LABEL_COLOR_HEXES } from "@/lib/constants/labelColors";
-import { BACKUP_APP_NAME, parseBackup, type BackupData } from "@/lib/domain/backup";
+import {
+  BACKUP_APP_NAME,
+  buildBackup,
+  parseBackup,
+  serializeBackup,
+  type BackupData,
+} from "@/lib/domain/backup";
 import { makeLabel, makeSeries, makeTask } from "@/lib/test/factories";
 import { DEFAULT_APP_SETTINGS } from "@/lib/types";
-import { appSettings, exercises, tasks, trainings, workouts } from "@/server/db/schema";
+import { appSettings, exercises, labels, tasks, trainings, workouts } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
 import { backupProblems, backupServices, IMPORT_MAX } from "@/server/services/backup";
 import { NOTES_MAX } from "@/lib/types/api";
@@ -13,7 +19,7 @@ import { ValidationError } from "@/server/services/errors";
 import { labelServices } from "@/server/services/labels";
 import { settingsServices } from "@/server/services/settings";
 import { services } from "@/server/services";
-import { newSet, newTraining, newWorkout } from "@/server/test/fixtures";
+import { newSeries, newSet, newTask, newTraining, newWorkout } from "@/server/test/fixtures";
 import { taskServices } from "@/server/services/tasks";
 import { createTestDb, createTestUser } from "@/server/test/db";
 
@@ -218,6 +224,24 @@ describe("importAll / exportAll", () => {
     await backup.importAll(sample(), now);
     await backup.deleteAllData();
     expect(normalize(await other.backup.exportAll())).toEqual(normalize(theirs));
+  });
+
+  it("exports a file the import accepts while links to a deleted label are left (#612)", async () => {
+    const { ctx } = await newUser();
+    const api = services(ctx);
+    const gone = await api.createLabel({ name: "Gone", color: LABEL_COLOR_HEXES[0] });
+    const work = await api.createLabel({ name: "Work", color: LABEL_COLOR_HEXES[1] });
+    const labelIds = [gone.id, work.id];
+    await api.createTask(newTask({ title: "Single", labelIds }));
+    await api.createTaskSeries(newSeries({ labelIds }));
+    await db.update(labels).set({ deletedAt: new Date() }).where(eq(labels.id, gone.id));
+
+    const exported = await api.exportAll();
+    const parsed = parseBackup(serializeBackup(buildBackup(exported)));
+    expect(parsed).toMatchObject({ ok: true });
+    expect(exported.labels.map((label) => label.id)).toEqual([work.id]);
+    expect(exported.tasks.find((task) => task.title === "Single")?.labelIds).toEqual([work.id]);
+    expect(exported.taskSeries[0].labelIds).toEqual([work.id]);
   });
 
   it("needs a saved time zone", async () => {

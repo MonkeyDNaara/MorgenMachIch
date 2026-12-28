@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { LABEL_COLOR_HEXES } from "@/lib/constants/labelColors";
 import { sortBacklogTasks } from "@/lib/domain/backlog";
 import type { NewTask, Subtask } from "@/lib/types";
-import { subtasks, tasks } from "@/server/db/schema";
+import { labels, subtasks, tasks } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/server/services/errors";
 import { labelServices } from "@/server/services/labels";
@@ -103,6 +103,18 @@ describe("create and read", () => {
     await myLabels.deleteLabel(gone.id);
     const task = await me.createTask(input({ labelIds: [gone.id, kept.id] }));
     expect(task.labelIds).toEqual([kept.id]);
+  });
+
+  it("leaves out a deleted label whose link is still there (#612)", async () => {
+    const home = await myLabels.createLabel({ name: "Home", color: RED });
+    const gone = await myLabels.createLabel({ name: "Gone", color: BLUE });
+    const work = await myLabels.createLabel({ name: "Work", color: GREEN });
+    const task = await me.createTask(input({ labelIds: [home.id, gone.id, work.id] }));
+    // Only the label row, as when the link is written after `deleteLabel` removed the others.
+    await db.update(labels).set({ deletedAt: new Date() }).where(eq(labels.id, gone.id));
+
+    expect((await me.getTask(task.id))?.labelIds).toEqual([home.id, work.id]);
+    expect((await me.getTasks())[0].labelIds).toEqual([home.id, work.id]);
   });
 
   it("keeps users apart", async () => {
