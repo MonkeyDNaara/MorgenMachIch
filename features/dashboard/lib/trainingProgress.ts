@@ -15,8 +15,8 @@ export type ProgressView =
 export type ProgressPoint = {
   session: Workout;
   reps: number;
-  /** 0 when nothing was lifted. */
-  weightKg: number;
+  /** `null` when the exercise has no weight entered; a session's total is 0 then. */
+  weightKg: number | null;
 };
 
 export type TrainingOption = { key: string; name: string };
@@ -36,9 +36,13 @@ export function trainingOptions(finished: Workout[]): TrainingOption[] {
   return [...options.values()];
 }
 
+const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+const average = (values: number[]) => (values.length === 0 ? null : sum(values) / values.length);
+
 /**
  * One point per session, in the order of `sessions`. Sessions show their totals (weight = reps ×
- * kg, added up); an exercise shows its average per round. Sessions without reps are no point.
+ * kg, added up); an exercise shows its average per round, the weight only over the rounds that
+ * have one (#600). Sessions without reps are no point.
  */
 export function progressPoints(sessions: Workout[], view: ProgressView): ProgressPoint[] {
   return sessions.flatMap((session) => {
@@ -46,15 +50,16 @@ export function progressPoints(sessions: Workout[], view: ProgressView): Progres
     const done = session.sets.flatMap(({ exerciseId, reps, weightKg }) =>
       reps === null || (view.kind === "exercise" && exerciseId !== view.id)
         ? []
-        : [{ reps, weightKg: weightKg ?? 0 }],
+        : [{ reps, weightKg }],
     );
     if (done.length === 0) return [];
-    const sum = (pick: (set: (typeof done)[number]) => number) =>
-      done.reduce((total, set) => total + pick(set), 0);
-    const reps = sum((set) => set.reps);
-    return view.kind === "exercise"
-      ? [{ session, reps: reps / done.length, weightKg: sum((set) => set.weightKg) / done.length }]
-      : [{ session, reps, weightKg: sum((set) => set.reps * set.weightKg) }];
+    const reps = done.map((set) => set.reps);
+    if (view.kind === "exercise") {
+      const weights = done.map((set) => set.weightKg).filter((kg) => kg !== null);
+      return [{ session, reps: average(reps) ?? 0, weightKg: average(weights) }];
+    }
+    const lifted = done.map((set) => set.reps * (set.weightKg ?? 0));
+    return [{ session, reps: sum(reps), weightKg: sum(lifted) }];
   });
 }
 

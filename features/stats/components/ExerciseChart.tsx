@@ -2,7 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { alignTicks, niceTicks } from "@/lib/charts/niceTicks";
-import { scaleY, segmentPath } from "@/lib/charts/scalePoints";
+import {
+  lineSegments,
+  scaleY,
+  segmentPath,
+  type ChartPoint as LinePoint,
+} from "@/lib/charts/scalePoints";
 import { axisDays, formatShortDate } from "@/features/stats/lib/trainingStats";
 
 const HEIGHT = 210;
@@ -18,8 +23,8 @@ const MIN_DOT_GAP = 11;
 export type ChartPoint = { key: string; date: Date; description: string };
 
 export type ChartLine = {
-  /** One value per point. */
-  values: number[];
+  /** One value per point, at least one of them entered; `null` is a gap in the line (#600). */
+  values: (number | null)[];
   /** The axis value in words, e.g. "14 kg". */
   formatTick: (value: number) => string;
   /** Smallest step between two axis values. */
@@ -41,10 +46,30 @@ const DASHES = "5 4";
 const strokeOf = (line: ChartLine) => (line.dashed ? "stroke-base-content/70" : "stroke-accent");
 const fillOf = (line: ChartLine) => (line.dashed ? "fill-base-content" : "fill-accent");
 
+type LinePathProps = { line: ChartLine; points: (LinePoint | null)[] };
+
+/** The line in one piece per run of values; the round cap turns a lone value into a dot. */
+function LinePath({ line, points }: LinePathProps) {
+  return lineSegments(points).map((segment) => (
+    <path
+      key={segment[0].x}
+      d={segmentPath(segment)}
+      fill="none"
+      strokeWidth={2}
+      strokeLinejoin="round"
+      strokeLinecap={line.dashed ? undefined : "round"}
+      strokeDasharray={line.dashed ? DASHES : undefined}
+      aria-hidden
+      className={strokeOf(line)}
+    />
+  ));
+}
+
 /**
  * Values per training session (#574, #434), hand-built in SVG at the measured width like
  * `PeriodBarChart`. Unlike `Sparkline` the points sit at their date, so a break shows as a gap
- * in time. Hover, tap or ←/→ read a point; the points are one tab stop.
+ * in time. Hover, tap or ←/→ read a point; the points are one tab stop. A point without a value
+ * on the first line gets a small mark on the date axis, so it can still be read.
  */
 export default function ExerciseChart({ points, lines, label }: ExerciseChartProps) {
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -63,8 +88,10 @@ export default function ExerciseChart({ points, lines, label }: ExerciseChartPro
   }, []);
 
   const [first, second] = lines;
-  const ticksOf = ({ values, minStep }: ChartLine) =>
-    niceTicks(Math.min(...values), Math.max(...values), minStep);
+  const ticksOf = ({ values, minStep }: ChartLine) => {
+    const entered = values.filter((value) => value !== null);
+    return niceTicks(Math.min(...entered), Math.max(...entered), minStep);
+  };
   const [ticks, secondTicks] = second
     ? alignTicks(ticksOf(first), ticksOf(second))
     : [ticksOf(first), []];
@@ -77,15 +104,20 @@ export default function ExerciseChart({ points, lines, label }: ExerciseChartPro
   const valueToY = (value: number, axis: number[]) =>
     TOP + scaleY(value, { min: axis[0], max: axis[axis.length - 1] }, BASELINE - TOP);
   const coordinatesOf = (line: ChartLine, axis: number[]) =>
-    points.map((point, index) => ({
-      x: timeToX(point.date.getTime()),
-      y: valueToY(line.values[index], axis),
-    }));
-  const coordinates = coordinatesOf(first, ticks);
+    points.map((point, index) => {
+      const value = line.values[index];
+      return value === null ? null : { x: timeToX(point.date.getTime()), y: valueToY(value, axis) };
+    });
+  const linePoints = coordinatesOf(first, ticks);
+  const coordinates = points.map(
+    (point, index) => linePoints[index] ?? { x: timeToX(point.date.getTime()), y: BASELINE },
+  );
   const secondCoordinates = second ? coordinatesOf(second, secondTicks) : [];
   const showDots = (right - left) / points.length >= MIN_DOT_GAP;
   const isVisible = (index: number) => showDots || index === last || index === tooltipIndex;
   const radiusOf = (index: number) => (index === last || index === tooltipIndex ? 5 : 3.5);
+  const isGap = (index: number) => linePoints[index] === null;
+  const gapRadiusOf = (index: number) => (index === tooltipIndex ? 5 : 3);
   const dates = axisDays(points[0].date, points[last].date, width < 420 ? 2 : 4);
   const dateAnchor = (index: number) => {
     if (dates.length === 1) return "middle";
@@ -164,21 +196,15 @@ export default function ExerciseChart({ points, lines, label }: ExerciseChartPro
           ))}
           {second && (
             <g aria-hidden>
-              <path
-                d={segmentPath(secondCoordinates)}
-                fill="none"
-                strokeWidth={2}
-                strokeLinejoin="round"
-                strokeDasharray={second.dashed ? DASHES : undefined}
-                className={strokeOf(second)}
-              />
+              <LinePath line={second} points={secondCoordinates} />
               {secondCoordinates.map(
-                ({ x, y }, index) =>
+                (point, index) =>
+                  point &&
                   isVisible(index) && (
                     <circle
                       key={points[index].key}
-                      cx={x}
-                      cy={y}
+                      cx={point.x}
+                      cy={point.y}
                       r={radiusOf(index)}
                       strokeWidth={2}
                       className={`stroke-base-200 ${fillOf(second)}`}
@@ -187,15 +213,7 @@ export default function ExerciseChart({ points, lines, label }: ExerciseChartPro
               )}
             </g>
           )}
-          <path
-            d={segmentPath(coordinates)}
-            fill="none"
-            strokeWidth={2}
-            strokeLinejoin="round"
-            strokeDasharray={first.dashed ? DASHES : undefined}
-            aria-hidden
-            className={strokeOf(first)}
-          />
+          <LinePath line={first} points={linePoints} />
           {points.map((point, index) => {
             return (
               <circle
@@ -205,7 +223,7 @@ export default function ExerciseChart({ points, lines, label }: ExerciseChartPro
                 }}
                 cx={coordinates[index].x}
                 cy={coordinates[index].y}
-                r={radiusOf(index)}
+                r={isGap(index) ? gapRadiusOf(index) : radiusOf(index)}
                 strokeWidth={2}
                 role="listitem"
                 aria-label={point.description}
@@ -226,9 +244,11 @@ export default function ExerciseChart({ points, lines, label }: ExerciseChartPro
                   setTooltipIndex(index);
                 }}
                 onBlur={() => setTooltipIndex(null)}
-                className={`stroke-base-200 outline-none focus-visible:stroke-base-content ${fillOf(first)} ${
-                  isVisible(index) ? "" : "opacity-0"
-                }`}
+                className={`outline-none focus-visible:stroke-base-content ${
+                  isGap(index)
+                    ? "fill-base-200 stroke-base-content/60"
+                    : `stroke-base-200 ${fillOf(first)}`
+                } ${isVisible(index) ? "" : "opacity-0"}`}
               />
             );
           })}
