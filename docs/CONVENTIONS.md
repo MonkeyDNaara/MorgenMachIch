@@ -184,6 +184,9 @@ The service layer in `server/services/`. A route builds one object per request:
 - **Rules the schema can't enforce** (label names unique per user #405, Backlog order keys #406) take
   a per-user advisory lock (`lockUserScope` in `server/services/shared.ts`) at the start of the
   transaction, so parallel requests run one after another.
+- **Read, then write all fields back** (`updateTask`, `updateWorkout`, `completeWorkout`, #601): lock
+  the row first (`SELECT … FOR UPDATE`), so parallel changes of different fields are both kept. Lock
+  tasks before their label links, everywhere, or two requests can deadlock.
 - **Occurrences** (#312) are generated on the server in the user's time zone
   (`lib/domain/occurrencePlan.ts`, `@date-fns/tz` only at the edges): after series writes and
   lazily in `getTasks`, once per local day. Insert with `on conflict do nothing` on
