@@ -209,6 +209,13 @@ export const appSettings = pgTable("app_settings", {
   timeZone: text("time_zone").notNull(),
   /** The user's local day of the last occurrence top-up — lazy generation runs once a day (#312). */
   occurrencesGeneratedOn: date("occurrences_generated_on", { mode: "string" }),
+  /**
+   * When tasks, series and labels were last removed without tombstones (#412: backup import,
+   * "delete all data"). The changes feed refuses older cursors with a 410.
+   */
+  dataResetAt: timestamptz("data_reset_at"),
+  /** The same for exercises and workouts; an import keeps them, so only "delete all" sets it. */
+  trainingResetAt: timestamptz("training_reset_at"),
   updatedAt: timestamptz("updated_at")
     .notNull()
     .defaultNow()
@@ -345,7 +352,7 @@ export const workoutSets = pgTable(
       .notNull()
       // `cascade`, because deleting the account removes exercises and workouts in one statement
       // and Postgres checks a `restrict`/`no action` key before the workouts' cascade is done.
-      // The app only soft-deletes exercises; the purge job (#412) must skip referenced ones.
+      // The app only soft-deletes exercises; a purge (#429) must skip referenced ones.
       .references(() => exercises.id, { onDelete: "cascade" }),
     round: integer("round").notNull(),
     position: integer("position").notNull(),

@@ -4,6 +4,7 @@ import type { Database } from "@/server/db/types";
 import { ConflictError, NotFoundError, ValidationError } from "@/server/services/errors";
 import { exerciseServices } from "@/server/services/exercises";
 import { workoutServices } from "@/server/services/workouts";
+import { settingsServices } from "@/server/services/settings";
 import { createTestDb, createTestUser } from "@/server/test/db";
 import { newSet, newWorkout } from "@/server/test/fixtures";
 
@@ -29,6 +30,10 @@ beforeEach(async () => {
   const theirs = ctx(await createTestUser(db, "Other"));
   me = { ...workoutServices(mine), ...exerciseServices(mine) };
   other = { ...workoutServices(theirs), ...exerciseServices(theirs) };
+  // The feeds need a settings row (#412); a real user gets it right after sign-in.
+  for (const owner of [mine, theirs]) {
+    await settingsServices(owner).updateSettings({ timeZone: "Europe/Berlin" });
+  }
   ({ exercises: six } = await me.ensureExercises([
     "Goblet squat",
     "One-arm row",

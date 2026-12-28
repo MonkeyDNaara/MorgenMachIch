@@ -25,6 +25,7 @@ vi.mock("@/server/api/handle", async () => {
     }),
   };
 });
+vi.mock("@/server/api/dailyPurge", () => ({ schedulePurge: vi.fn() }));
 
 const list = await import("@/app/api/v1/series/route");
 const one = await import("@/app/api/v1/series/[id]/route");

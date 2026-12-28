@@ -4,11 +4,11 @@ import type { ZodError } from "zod";
 /**
  * Service errors (#404). Routes (#310) turn them into the error contract:
  * NotFound → 404, Validation → 422 (with the Zod issue paths), Forbidden → 403,
- * Conflict → 409.
+ * Conflict → 409, CursorTooOld → 410.
  */
 export class ServiceError extends Error {
   constructor(
-    readonly code: "not_found" | "validation" | "forbidden" | "conflict",
+    readonly code: "not_found" | "validation" | "forbidden" | "conflict" | "cursor_too_old",
     message: string,
   ) {
     super(message);
@@ -50,5 +50,12 @@ export class ForbiddenError extends ServiceError {
 export class ConflictError extends ServiceError {
   constructor(message: string) {
     super("conflict", message);
+  }
+}
+
+/** The changes feed can't report every deletion since this cursor any more (#412). */
+export class CursorTooOldError extends ServiceError {
+  constructor() {
+    super("cursor_too_old", "The cursor is too old. Load the full list and start again.");
   }
 }

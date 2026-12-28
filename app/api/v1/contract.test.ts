@@ -46,6 +46,7 @@ vi.mock("@/server/api/handle", async () => {
     }),
   };
 });
+vi.mock("@/server/api/dailyPurge", () => ({ schedulePurge: vi.fn() }));
 vi.mock("@/server/auth/isOwner", () => ({ getOwnerId: () => state.ownerId }));
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
@@ -270,12 +271,16 @@ describe("one session through the whole API (#310)", () => {
     expect(restored.status).toBe(200);
     expect(restored.json.data).toEqual(counts);
 
-    // The imported rows are new to the feed (import stamps `updatedAt`) — with fresh ids.
-    const after = await send("GET", "/api/v1/tasks", undefined, `?updatedSince=${start}`);
-    const ids = after.json.data.items.map((t: { id: string }) => t.id);
+    // Import and delete all leave no tombstones: an older cursor is refused (#412), the full
+    // list has the imported rows with fresh ids.
+    const refused = await send("GET", "/api/v1/tasks", undefined, `?updatedSince=${start}`);
+    expect(refused.status).toBe(410);
+    expect(refused.json.error.code).toBe("cursor_too_old");
+    const after = await send("GET", "/api/v1/tasks");
+    const ids = after.json.data.map((t: { id: string }) => t.id);
     expect(ids).not.toContain(task.json.data.id);
     expect(ids.length).toBe(counts.tasks);
-    const titles = after.json.data.items.map((t: { title: string }) => t.title);
+    const titles = after.json.data.map((t: { title: string }) => t.title);
     expect(titles).toContain("Call mom");
   });
 });

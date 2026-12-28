@@ -2,9 +2,10 @@ import "server-only";
 import { z } from "zod";
 import { and, asc, eq, gt, inArray, isNotNull, or, sql, type SQL } from "drizzle-orm";
 import { changesCursor, parseUpdatedSince } from "@/lib/domain/updatedSince";
-import { exercises, labels, taskSeries, tasks, workouts } from "@/server/db/schema";
+import { appSettings, exercises, labels, taskSeries, tasks, workouts } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
-import { ValidationError } from "@/server/services/errors";
+import { CursorTooOldError, ValidationError } from "@/server/services/errors";
+import { retentionCutoff } from "@/server/services/purge";
 import { isUuid } from "@/server/services/shared";
 
 /** A row that was soft-deleted since the cursor — only its id, so the domain types stay. */
@@ -102,6 +103,30 @@ export const cursorAt = changesCursor;
 type FeedTable =
   typeof labels | typeof tasks | typeof taskSeries | typeof exercises | typeof workouts;
 
+/** Training data: kept by a backup import and not purged (#429), unlike the other tables. */
+const isTrainingTable = (table: FeedTable) => table === exercises || table === workouts;
+
+/**
+ * Refuses a cursor from before a deletion the feed can't report (#412): rows purged after 30
+ * days, and the hard deletes of a backup import or "delete all data". Without a settings row
+ * there is no place for the reset marker, so every cursor is refused rather than a deletion lost.
+ */
+async function checkCursorAge(
+  db: Database,
+  table: FeedTable,
+  userId: string,
+  since: Date,
+  now: Date,
+): Promise<void> {
+  const training = isTrainingTable(table);
+  if (!training && since < retentionCutoff(now)) throw new CursorTooOldError();
+  const [row] = await db
+    .select({ resetAt: training ? appSettings.trainingResetAt : appSettings.dataResetAt })
+    .from(appSettings)
+    .where(eq(appSettings.userId, userId));
+  if (!row || (row.resetAt && since < row.resetAt)) throw new CursorTooOldError();
+}
+
 /**
  * One page of a changes feed (#456, paged since #315). Live and deleted rows share one
  * window ordered by `(updated_at, id)`, so a page never skips or repeats a row — even when an
@@ -131,6 +156,7 @@ export async function pagedChanges<T extends { id: string }>({
 }): Promise<Changes<T>> {
   const since = readUpdatedSince(updatedSince);
   const { limit, after } = readFeedPage(page);
+  await checkCursorAge(db, table, userId, since, now);
   const cursor = cursorAt(now);
   const at = sql<string>`to_char(${table.updatedAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
   const rows = await db

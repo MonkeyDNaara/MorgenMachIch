@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import type { Database } from "@/server/db/types";
 import { NotFoundError, ValidationError } from "@/server/services/errors";
 import { exerciseServices } from "@/server/services/exercises";
+import { settingsServices } from "@/server/services/settings";
 import { createTestDb, createTestUser } from "@/server/test/db";
 import { newExercise } from "@/server/test/fixtures";
 
@@ -17,8 +18,14 @@ afterAll(() => close());
 
 /** A fresh pair of users per test, so tests never see each other's rows. */
 beforeEach(async () => {
-  me = exerciseServices({ db, userId: await createTestUser(db, "Me"), source: "ui" });
-  other = exerciseServices({ db, userId: await createTestUser(db, "Other"), source: "ui" });
+  const mine = { db, userId: await createTestUser(db, "Me"), source: "ui" as const };
+  const theirs = { db, userId: await createTestUser(db, "Other"), source: "ui" as const };
+  me = exerciseServices(mine);
+  other = exerciseServices(theirs);
+  // The feeds need a settings row (#412); a real user gets it right after sign-in.
+  for (const ctx of [mine, theirs]) {
+    await settingsServices(ctx).updateSettings({ timeZone: "Europe/Berlin" });
+  }
 });
 
 describe("create and read", () => {

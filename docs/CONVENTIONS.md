@@ -168,7 +168,15 @@ The service layer in `server/services/`. A route builds one object per request:
   which skips invalid rows with a warning.
 - **Soft delete:** `delete*` sets `deleted_at` and reads filter it out; a soft delete doesn't fire the
   database cascade, so the service removes link rows itself and bumps `updated_at` of what changed.
-  `deleteAllData` is the one hard delete (it keeps the settings row with the time zone).
+  Hard deletes: `deleteAllData` (it keeps the settings row with the time zone), the backup import,
+  and the purge.
+- **Purge** (#412): `purgeDeleted` removes tasks, series and labels 30 days after their deletion, for
+  **all accounts** — the one service without a `userId`. The day's first `GET /api/v1/tasks` starts
+  it after the answer (`server/api/dailyPurge.ts`); there is no scheduled job. It gives up
+  when a row stays locked for 500 ms, so a user's request wins; after a failure it tries again
+  10 minutes later at the earliest. Deleted occurrences
+  of an existing series stay until their day is over, or the generator would create them again.
+  A new hard delete must also set the reset marker (`markReset`), so the feeds refuse old cursors.
 - **Backup import** (#408) replaces everything in one transaction and gives every row a fresh uuid
   (references rewritten through one map), so the public demo file works for any number of accounts.
 - **Transactions** for everything that writes more than one table (`db.transaction`).

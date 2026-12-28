@@ -26,6 +26,8 @@ vi.mock("@/server/api/handle", async () => {
     }),
   };
 });
+const schedulePurge = vi.hoisted(() => vi.fn());
+vi.mock("@/server/api/dailyPurge", () => ({ schedulePurge }));
 
 const list = await import("@/app/api/v1/tasks/route");
 const one = await import("@/app/api/v1/tasks/[id]/route");
@@ -81,6 +83,10 @@ beforeAll(async () => {
 afterAll(() => close());
 beforeEach(async () => {
   state.userId = await createTestUser(state.db as Database);
+  // The feeds need a settings row (#412); a real user gets it right after sign-in.
+  await services({ db: state.db as Database, userId: state.userId, source: "ui" }).updateSettings({
+    timeZone: "Europe/Berlin",
+  });
 });
 
 describe("auth (#458)", () => {
@@ -209,6 +215,21 @@ describe("GET /api/v1/tasks", () => {
     const cursor = Date.parse(body.meta.cursor);
     expect(cursor).toBeLessThanOrEqual(started);
     expect(cursor).toBeGreaterThan(started - 10_000);
+  });
+
+  it("schedules the daily purge (#412), a write doesn't", async () => {
+    schedulePurge.mockClear();
+    await createTask();
+    expect(schedulePurge).not.toHaveBeenCalled();
+    await list.GET(new Request(BASE), noParams);
+    expect(schedulePurge).toHaveBeenCalledExactlyOnceWith(state.db);
+  });
+
+  it("answers 410 cursor_too_old for a cursor older than 30 days (#412)", async () => {
+    const old = new Date(Date.now() - 31 * 86_400_000).toISOString();
+    const response = await list.GET(new Request(`${BASE}?updatedSince=${old}`), noParams);
+    expect(response.status).toBe(410);
+    expect((await response.json()).error.code).toBe("cursor_too_old");
   });
 
   it("refuses a bad, repeated or unknown query parameter with its path", async () => {

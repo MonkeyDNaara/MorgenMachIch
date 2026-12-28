@@ -98,6 +98,8 @@ beforeEach(async () => {
   state.userId = await createTestUser(state.db as Database);
   state.ownerId = state.userId;
   const api = services({ db: state.db as Database, userId: state.userId, source: "ui" });
+  // The feeds need a settings row (#412); a real user gets it right after sign-in.
+  await api.updateSettings({ timeZone: "Europe/Berlin" });
   [squat, row] = (await api.ensureExercises(["Goblet squat", "One-arm row"])).exercises;
 });
 afterEach(() => vi.useRealTimers());
