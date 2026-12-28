@@ -21,13 +21,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** One point per value, a day apart, named "p0", "p1", … */
-function show(values: (number | null)[]) {
+/** One point per value, named "p0", "p1", …, a day apart unless `dayOf` says otherwise. */
+function show(values: (number | null)[], dayOf = (index: number) => index + 1) {
   render(
     <ExerciseChart
       points={values.map((_, i) => ({
         key: String(i),
-        date: localDate(2026, 12, i + 1),
+        date: localDate(2026, 12, dayOf(i)),
         description: `p${i}`,
       }))}
       lines={[{ values, formatTick: (value) => `${value} kg`, minStep: 0.5 }]}
@@ -53,6 +53,14 @@ describe("ExerciseChart with missing values (#600)", () => {
     ["a single point between two gaps", [40, 41, null, 42, null, 43, 44], [2, 1, 2]],
   ])("draws the line with %s", (_, values, expected) => {
     expect(pieces(show(values))).toEqual(expected);
+  });
+
+  it("keeps the pieces apart when all sessions are on the same day", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(pieces(show([40, null, 42], () => 8))).toEqual([1, 1]);
+    // React reports pieces with the same key here.
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
   });
 
   it("calculates the axis only from entered values", () => {

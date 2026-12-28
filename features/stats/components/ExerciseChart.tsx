@@ -50,9 +50,9 @@ type LinePathProps = { line: ChartLine; points: (LinePoint | null)[] };
 
 /** The line in one piece per run of values; the round cap turns a lone value into a dot. */
 function LinePath({ line, points }: LinePathProps) {
-  return lineSegments(points).map((segment) => (
+  return lineSegments(points).map((segment, index) => (
     <path
-      key={segment[0].x}
+      key={index}
       d={segmentPath(segment)}
       fill="none"
       strokeWidth={2}
