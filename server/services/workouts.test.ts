@@ -345,6 +345,15 @@ describe("progression", () => {
     return workout;
   }
 
+  it("prefers an entered weight, also 0 kg, over a set without one (#600)", async () => {
+    const dips = (await me.ensureExercises(["Dips"])).exercises[0].id;
+    await completed("2026-12-01", [
+      newSet(dips, { weightKg: null, reps: 15 }),
+      newSet(dips, { round: 2, weightKg: 0, reps: 8 }),
+    ]);
+    expect((await me.getProgression(dips)).map((p) => [p.weightKg, p.reps])).toEqual([[0, 8]]);
+  });
+
   it("returns the top set per completed workout, oldest first", async () => {
     const squat = six[0].id;
     await completed("2026-12-01", [
