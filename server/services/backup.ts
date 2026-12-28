@@ -191,6 +191,18 @@ export function backupServices(ctx: ServiceContext) {
   }
 
   /**
+   * Remembers the hard delete, so the changes feed refuses older cursors (#412). Runs last in
+   * the transaction: a feed read shortly before the commit must not get a cursor after it.
+   */
+  async function markReset(tx: Database, reset: "data" | "all") {
+    const now = new Date();
+    await tx
+      .update(appSettings)
+      .set({ dataResetAt: now, ...(reset === "all" ? { trainingResetAt: now } : {}) })
+      .where(eq(appSettings.userId, userId));
+  }
+
+  /**
    * Wipes every task, series, label, training, session and exercise of the user (#597) — a
    * **hard** delete, the one exception to soft delete (the user asked for it to be gone). The
    * settings row stays with its time zone; the stats start date is reset (#226).
@@ -202,6 +214,7 @@ export function backupServices(ctx: ServiceContext) {
       await tx.delete(workouts).where(eq(workouts.userId, userId));
       await tx.delete(trainings).where(eq(trainings.userId, userId));
       await tx.delete(exercises).where(eq(exercises.userId, userId));
+      await markReset(tx, "all");
     });
   }
 
@@ -312,6 +325,7 @@ export function backupServices(ctx: ServiceContext) {
       for (const rows of chunks(taskRows)) await tx.insert(tasks).values(rows);
       for (const rows of chunks(subtaskRows)) await tx.insert(subtasks).values(rows);
       for (const rows of chunks(taskLabelRows)) await tx.insert(taskLabels).values(rows);
+      await markReset(tx, "data");
     });
 
     try {

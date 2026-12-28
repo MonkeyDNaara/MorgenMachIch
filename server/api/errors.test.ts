@@ -2,7 +2,12 @@ import { DrizzleQueryError } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { ApiError, errorToResponse } from "@/server/api/errors";
-import { ForbiddenError, NotFoundError, ValidationError } from "@/server/services/errors";
+import {
+  CursorTooOldError,
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+} from "@/server/services/errors";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -30,6 +35,9 @@ describe("errorToResponse (#455)", () => {
           details: { issues: [{ path: "name", message: "Taken" }] },
         },
       },
+    });
+    expect(await contract(errorToResponse(new CursorTooOldError()))).toMatchObject({
+      status: 410,
     });
     expect(await contract(errorToResponse(new ForbiddenError("Not your label")))).toEqual({
       status: 403,

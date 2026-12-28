@@ -57,6 +57,13 @@
       "when": 1798019191197,
       "tag": "0007_training_weight_changed",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798228676399,
+      "tag": "0008_feed_reset_markers",
+      "breakpoints": true
     }
   ]
 }

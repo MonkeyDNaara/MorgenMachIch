@@ -31,6 +31,7 @@ const SERVICE_STATUS: Record<ServiceError["code"], number> = {
   validation: 422,
   forbidden: 403,
   conflict: 409,
+  cursor_too_old: 410,
 };
 
 /**

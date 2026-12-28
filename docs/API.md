@@ -105,7 +105,8 @@ are stored as none, and `notes` is then missing in the answer (#564).
   the path `id` when the task or a neighbour isn't in the Backlog (any more).
 - `GET /tasks` (also with `updatedSince`) first generates the series occurrences that are due,
   at most once per local day — a GET with a side effect, on purpose, so a new day's occurrences
-  show up.
+  show up. The day's first call also removes entries for good that were deleted more than
+  30 days ago, after the answer was sent (#412).
 - No filters besides `updatedSince` in v1; unknown query parameters are a `422`.
 
 `TaskSeries` (#459) is a recurring task's template: `{ id, title, notes?, priority, labelIds,
@@ -157,8 +158,8 @@ so `curl … > file` and `PUT` round-trip.
   include `trainings`, `workouts` and `exercises`; an API key never gets these three.
 - **Rate limit** (#544): import and delete-all share **5 calls per user in 10 minutes**, failed
   ones included; more is a `429 rate_limited` with `Retry-After`.
-- Import and delete-all are **hard** deletes, so the changes feeds can't report them (see
-  "Not covered yet" below). They are `delete` access: **an API key can never restore or wipe an
+- Import and delete-all are **hard** deletes, so the changes feeds can't report them and answer
+  an older cursor with a `410` (see below). They are `delete` access: **an API key can never restore or wipe an
   account**, only a signed-in session. A `read` key may export.
 
 **Owner-only routes (#508).** Training belongs to one person: `/api/v1/exercises` (and the
@@ -294,6 +295,7 @@ Every error has the same shape:
 | 403    | `forbidden_origin`       | A write with cookies from another site (see below)                                                                              |
 | 404    | `not_found`              | The record doesn't exist (for this user), or the path is unknown                                                                |
 | 409    | `conflict`               | A limit or a taken name among API keys (10 active), or a workout's state (reopen, delete with `status=draft`)                   |
+| 410    | `cursor_too_old`         | Changes feed: the cursor is older than 30 days, or from before an import / delete of all data; load the full list               |
 | 413    | `payload_too_large`      | The body is larger than 1 MB (backup import: 5 MB)                                                                              |
 | 415    | `unsupported_media_type` | `POST` / `PUT` / `PATCH` without `Content-Type: application/json`                                                               |
 | 422    | `validation`             | The body fails the schema or a business rule; `details.issues` lists `{ path, message }`                                        |
@@ -335,9 +337,14 @@ tasks (#458), series (#459), exercises (#508) and workouts (#509) answer `?updat
 - Removing a label from a task (or deleting the label) changes the task, so it appears too.
 - **Read keys and derived writes:** `GET` on tasks (also the feed) tops up series occurrences,
   so a `read` key can cause inserts. They are derived and idempotent — intended (#456).
-- **Not covered yet:** a backup import and "delete all data" remove rows for good, without
-  `deleted` entries. After either, do a full list. A `410 cursor_too_old` answer follows with
-  the purge job (#412).
+- **`410 cursor_too_old` (#412):** the feed can't report every deletion since this cursor any more.
+  Tasks, series and labels are removed for good 30 days after their deletion, so their cursors
+  may be at most 30 days old. A backup import removes tasks, series and labels without `deleted`
+  entries, "delete all data" also exercises and workouts: an older cursor of those feeds is
+  refused too. Exercise and workout cursors have no age limit.
+- **After a 410:** load the full list (without `updatedSince`), replace your copy with it and go on
+  with the time shortly before that request as the next `updatedSince` (e.g. its `Date` response
+  header minus 5 s).
 
 ### Cross-site protection
 

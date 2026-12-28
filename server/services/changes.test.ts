@@ -6,7 +6,7 @@ import { makeLabel, makeTask } from "@/lib/test/factories";
 import type { NewTaskSeries } from "@/lib/types";
 import { appSettings, labels, tasks } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
-import { ValidationError } from "@/server/services/errors";
+import { CursorTooOldError, ValidationError } from "@/server/services/errors";
 import { services, type Services } from "@/server/services";
 import { createTestDb, createTestUser } from "@/server/test/db";
 import { newWorkout } from "@/server/test/fixtures";
@@ -247,7 +247,8 @@ describe("user scope", () => {
 });
 
 describe("backup import", () => {
-  it("reports imported rows, even when the file's updatedAt is old", async () => {
+  it("refuses cursors from before the import, for workouts and exercises it doesn't", async () => {
+    const workout = await me.createWorkout(newWorkout());
     const since = await mark();
     const label = makeLabel({ id: "l1", name: "Imported", color: RED });
     const task = makeTask({
@@ -262,21 +263,68 @@ describe("backup import", () => {
       new Date(),
     );
 
-    expect((await me.listLabelChanges(since)).items.map((l) => l.name)).toEqual(["Imported"]);
-    const [imported] = (await me.listTaskChanges(since)).items;
-    expect(imported).toMatchObject({ title: "From file", createdAt: task.createdAt });
+    for (const feed of [me.listLabelChanges, me.listTaskChanges, me.listTaskSeriesChanges]) {
+      await expect(feed(since)).rejects.toThrow(CursorTooOldError);
+    }
+    // An import keeps training data, so its feeds go on.
+    expect((await me.listExerciseChanges(since)).items).toEqual([]);
+    await me.deleteWorkout(workout.id);
+    expect(ids((await me.listWorkoutChanges(since)).deleted)).toEqual([workout.id]);
+
+    const fresh = await mark();
+    expect(await me.listTaskChanges(fresh)).toMatchObject({ items: [], deleted: [] });
+    await me.createLabel({ name: "After", color: BLUE });
+    expect((await me.listLabelChanges(fresh)).items.map((l) => l.name)).toEqual(["After"]);
+    expect((await me.getTasks())[0]).toMatchObject({
+      title: "From file",
+      createdAt: task.createdAt,
+    });
+  });
+});
+
+describe("cursors that are too old (#412)", () => {
+  const DAY = 86_400_000;
+  const ago = (now: Date, ms: number) => new Date(now.getTime() - ms).toISOString();
+
+  it("refuses tasks, series and labels after 30 days, training data never", async () => {
+    const now = new Date();
+    for (const feed of [me.listLabelChanges, me.listTaskChanges, me.listTaskSeriesChanges]) {
+      await expect(feed(ago(now, 30 * DAY), now)).resolves.toMatchObject({ deleted: [] });
+      await expect(feed(ago(now, 30 * DAY + 1), now)).rejects.toThrow(CursorTooOldError);
+    }
+    await expect(me.listExerciseChanges(ago(now, 400 * DAY), now)).resolves.toBeDefined();
+    await expect(me.listWorkoutChanges(ago(now, 400 * DAY), now)).resolves.toBeDefined();
+  });
+
+  it("refuses every feed's older cursor after delete all data, only for that user", async () => {
+    const since = await mark();
+    await me.deleteAllData();
+    const feeds = (api: Services) => [
+      api.listLabelChanges,
+      api.listTaskChanges,
+      api.listTaskSeriesChanges,
+      api.listExerciseChanges,
+      api.listWorkoutChanges,
+    ];
+    for (const feed of feeds(me)) await expect(feed(since)).rejects.toThrow(CursorTooOldError);
+    for (const feed of feeds(other)) await expect(feed(since)).resolves.toBeDefined();
+    const fresh = await mark();
+    for (const feed of feeds(me)) await expect(feed(fresh)).resolves.toBeDefined();
   });
 });
 
 describe("paging (#315)", () => {
+  // Relative, because a label cursor may be at most 30 days old (#412).
+  const HOUR_AGO = new Date(Date.now() - 3_600_000).toISOString().slice(0, 19);
+  const SINCE = new Date(Date.now() - 2 * 3_600_000).toISOString();
+
   /** 1,200 labels written by one statement: the same `updated_at`, with microseconds. */
-  async function importLabels(count: number, at = "2026-12-10T08:00:00.123456Z") {
+  async function importLabels(count: number, at = `${HOUR_AGO}.123456Z`) {
     await db.execute(sql`
       insert into labels (id, user_id, name, color, created_at, updated_at)
       select gen_random_uuid(), ${userId}, 'Label ' || g, ${RED}, ${at}::timestamptz, ${at}::timestamptz
       from generate_series(1, ${count}) g`);
   }
-  const SINCE = "2026-12-10T07:00:00Z";
 
   it("hands out every row exactly once over three pages when 1,200 share one timestamp", async () => {
     await importLabels(1200);
@@ -307,7 +355,7 @@ describe("paging (#315)", () => {
   });
 
   it("pages with a small limit and keeps updated_at order", async () => {
-    await importLabels(3, "2026-12-10T08:00:00.000001Z");
+    await importLabels(3, `${HOUR_AGO}.000001Z`);
     const first = await me.listLabelChanges(SINCE, new Date(), { limit: "2" });
     expect(first).toMatchObject({ hasMore: true });
     expect(first.items).toHaveLength(2);

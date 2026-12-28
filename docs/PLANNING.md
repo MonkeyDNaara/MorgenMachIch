@@ -363,7 +363,7 @@ Task CRUD, card-view list, calendar view, labels + filtering, priority levels, s
 - Import existing local data via the versioned backup format — done (#313, imported 2026-12-22; the service side in #408)
 - Client migration: replace `useLiveQuery` with TanStack Query + optimistic updates; swap `lib/db` calls for the API; remove Dexie, `OccurrenceSync` and the demo — done (#314: #548–#554, PRs #555–#561 into `314-client-migration`; live since 2026-12-22 with `AUTH_REQUIRED=1`, PR #567)
 - Health-check endpoint (also configured in Render; exempt from the canonical-host redirect) — done (#305, PR #418)
-- Purge soft-deleted rows after a retention period — open (#412)
+- Purge tasks, series and labels 30 days after their deletion, `410 cursor_too_old` for old feed cursors — done (#412); deleted training data is still kept (#429)
 - Order: setup → schema (after the Neon Auth spike) → service layer → routes (only behind auth) → server recurrence + import → client migration last
 
 ### Epic: Today Dashboard (phase 1 and the dashboard page done, epic #419; plan in `claude/dashboard-epic-plan.md`)

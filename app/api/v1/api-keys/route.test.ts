@@ -38,6 +38,7 @@ vi.mock("@/server/api/handle", async () => {
     }),
   };
 });
+vi.mock("@/server/api/dailyPurge", () => ({ schedulePurge: vi.fn() }));
 vi.mock("@/server/auth/isOwner", () => ({ getOwnerId: () => state.ownerId }));
 
 const keys = await import("@/app/api/v1/api-keys/route");
@@ -54,6 +55,8 @@ const BASE = "http://localhost/api/v1";
 const noParams = { params: Promise.resolve({}) };
 const withId = (id: string) => ({ params: Promise.resolve({ id }) });
 const SINCE = "2026-01-01T00:00:00Z";
+/** Task cursors may be at most 30 days old (#412). */
+const RECENT = new Date(Date.now() - 86_400_000).toISOString();
 
 let close: () => Promise<void>;
 let db: Database;
@@ -269,13 +272,13 @@ describe("API keys end to end (#315)", () => {
     await newTask("One");
     await newTask("Two");
     const first = await taskList.GET(
-      request("GET", `${BASE}/tasks?updatedSince=${SINCE}&limit=1`),
+      request("GET", `${BASE}/tasks?updatedSince=${RECENT}&limit=1`),
       noParams,
     );
     const page = await first.json();
     expect(page.meta).toMatchObject({ hasMore: true, next: expect.any(String) });
     const second = await taskList.GET(
-      request("GET", `${BASE}/tasks?updatedSince=${SINCE}&limit=1&after=${page.meta.next}`),
+      request("GET", `${BASE}/tasks?updatedSince=${RECENT}&limit=1&after=${page.meta.next}`),
       noParams,
     );
     const last = await second.json();

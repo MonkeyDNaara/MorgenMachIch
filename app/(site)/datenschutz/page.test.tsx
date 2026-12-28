@@ -38,6 +38,12 @@ describe("/datenschutz (#563)", () => {
     expect(text).toContain("Um dein Konto selbst zu löschen");
   });
 
+  it("says when deleted entries are gone for good (#412)", () => {
+    const text = noticeText();
+    expect(text).toContain("Nach 30 Tagen entfernt eine automatische Bereinigung sie endgültig");
+    expect(text).not.toContain("geplant");
+  });
+
   it("no longer claims browser-only storage or no cookies", () => {
     const text = noticeText();
     expect(text).not.toMatch(
