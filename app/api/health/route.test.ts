@@ -45,3 +45,20 @@ describe("GET /api/health (#607)", () => {
     log.mockRestore();
   });
 });
+
+describe("GET /api/health while a deep check hangs (#609)", () => {
+  it("still answers the liveness check with 200", async () => {
+    // A fresh module, so the result reused from the test above doesn't answer.
+    vi.resetModules();
+    const { GET } = await import("./route");
+    const execute = vi.fn(() => new Promise(() => {}));
+    mocks.getDb.mockReturnValue({ execute });
+    void GET(new NextRequest("https://morgenmachich.test/api/health?db=1"));
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledTimes(1));
+
+    const response = await GET(new NextRequest("https://morgenmachich.test/api/health"));
+    expect(response.status).toBe(200);
+    expect(await response.json()).not.toHaveProperty("db");
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+});

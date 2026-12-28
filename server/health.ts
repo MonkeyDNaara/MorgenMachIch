@@ -13,6 +13,8 @@ import type { Database } from "@/server/db/types";
 
 /** Neon wake-up (~0.7 s) + connect (~0.25 s) measured in #304, with room to spare. */
 export const DB_CHECK_TIMEOUT_MS = 5_000;
+/** How long a result, good or bad, answers further deep checks (#609). */
+export const DB_CHECK_REUSE_MS = 10_000;
 
 export type DbHealth =
   | { status: "ok"; latencyMs: number }
@@ -30,12 +32,14 @@ export type HealthBody = {
  * Runs `select 1` and looks for missing migrations, both within one timeout.
  * `latencyMs` is the `select 1` alone. Takes a getter so a missing or invalid
  * `DATABASE_URL` (thrown by `getServerEnv()` on first use) counts as
- * "unavailable" instead of crashing the route.
+ * "unavailable" instead of crashing the route. The timeout only ends the waiting, not the
+ * query, so `onQuery` gets every started query (#609).
  */
 export async function checkDatabase(
   getDatabase: () => Database,
   timeoutMs = DB_CHECK_TIMEOUT_MS,
   now: () => number = () => performance.now(),
+  onQuery: (query: Promise<unknown>) => void = () => {},
 ): Promise<DbHealth> {
   const started = now();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -44,9 +48,14 @@ export async function checkDatabase(
       timer = setTimeout(() => reject(new Error(`timed out after ${timeoutMs} ms`)), timeoutMs);
     });
     const db = getDatabase();
-    await Promise.race([db.execute(sql`select 1`), timeout]);
+    // Drizzle runs a query again on every `then`; the async function makes it one real promise.
+    const ping = (async () => void (await db.execute(sql`select 1`)))();
+    onQuery(ping);
+    await Promise.race([ping, timeout]);
     const latencyMs = Math.round(now() - started);
-    const missing = await Promise.race([findMissingMigrations(db), timeout]);
+    const migrations = findMissingMigrations(db);
+    onQuery(migrations);
+    const missing = await Promise.race([migrations, timeout]);
     if (missing.length > 0) {
       console.error("[health] missing migrations:", missing.join(", "));
       return { status: "migrations_missing" };
@@ -59,6 +68,42 @@ export async function checkDatabase(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * The deep check for a public route (#609): at most one check, and so one pool connection, at a
+ * time. Parallel requests share it and its result is reused for `DB_CHECK_REUSE_MS`. While a
+ * timed-out query is still running, the answer stays "unavailable" and no new query starts.
+ */
+export function createDatabaseCheck(
+  getDatabase: () => Database,
+  {
+    timeoutMs = DB_CHECK_TIMEOUT_MS,
+    now = () => performance.now(),
+  }: { timeoutMs?: number; now?: () => number } = {},
+): () => Promise<DbHealth> {
+  let latest: Promise<DbHealth> | null = null;
+  let busy = false;
+  let reuseUntil = 0;
+
+  async function run(): Promise<DbHealth> {
+    let query: Promise<unknown> = Promise.resolve();
+    const result = await checkDatabase(getDatabase, timeoutMs, now, (started) => (query = started));
+    reuseUntil = now() + DB_CHECK_REUSE_MS;
+    const release = () => {
+      busy = false;
+    };
+    // Usually ended already; after a timeout this waits for the query that still holds a connection.
+    query.then(release, release);
+    return result;
+  }
+
+  return () => {
+    if (latest && (busy || now() < reuseUntil)) return latest;
+    busy = true;
+    latest = run();
+    return latest;
+  };
 }
 
 /**

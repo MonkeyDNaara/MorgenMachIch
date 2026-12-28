@@ -151,7 +151,8 @@ label names, backup format) come from `lib/domain`; occurrences are generated on
   migration. `schema.test.ts` checks that every field of the `lib/types` schemas has a column.
 - `server/health.ts` + `app/api/health/route.ts` (#305): liveness without the database (Render's
   `healthCheckPath`) and `?db=1` with `select 1`, a look for missing migrations (#607) and a
-  timeout; bodies never contain error details or migration names.
+  timeout; bodies never contain error details or migration names. At most one deep check runs at a
+  time, its result is reused for 10 seconds (`createDatabaseCheck()`, #609).
 - Every module under `server/` starts with `import "server-only"`, except pure helpers that tests
   import (like `parseServerEnv`).
 

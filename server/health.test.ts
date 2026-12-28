@@ -1,7 +1,23 @@
-import { sql } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { sql, type SQL } from "drizzle-orm";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from "vitest";
 import type { Database } from "@/server/db/types";
-import { buildHealthBody, checkDatabase, healthHttpStatus, shortCommit } from "@/server/health";
+import {
+  buildHealthBody,
+  checkDatabase,
+  createDatabaseCheck,
+  healthHttpStatus,
+  shortCommit,
+} from "@/server/health";
 import { createTestDb } from "@/server/test/db";
 
 let db: Database;
@@ -122,6 +138,125 @@ describe("checkDatabase: migrations (#607)", () => {
     });
     expect(log).toHaveBeenCalledWith("[health] database check failed:", "timed out after 20 ms");
     log.mockRestore();
+  });
+});
+
+describe("createDatabaseCheck (#609)", () => {
+  const TIMEOUT_MS = 20;
+  let log: MockInstance;
+  beforeEach(() => {
+    log = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => log.mockRestore());
+
+  /** A check on the test database that counts its `select 1` queries, with a clock the test sets. */
+  function setup() {
+    const clock = { ms: 0 };
+    const execute = vi.fn(async (query: SQL): Promise<unknown> => db.execute(query));
+    const database = { execute, select: db.select.bind(db) } as unknown as Database;
+    const check = createDatabaseCheck(() => database, { timeoutMs: 5_000, now: () => clock.ms });
+    return { clock, execute, check };
+  }
+
+  /** The same with a `select 1` that hangs until the test ends it. */
+  function setupHanging() {
+    const clock = { ms: 0 };
+    let end!: (error?: Error) => void;
+    const execute = vi.fn(async (query: SQL): Promise<unknown> => db.execute(query));
+    execute.mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          end = (error) => (error ? reject(error) : resolve([]));
+        }),
+    );
+    const select = vi.fn(db.select.bind(db));
+    const database = { execute, select } as unknown as Database;
+    const check = createDatabaseCheck(() => database, {
+      timeoutMs: TIMEOUT_MS,
+      now: () => clock.ms,
+    });
+    return { clock, execute, select, check, end: (error?: Error) => end(error) };
+  }
+
+  it("parallel requests share one check", async () => {
+    const { execute, check } = setup();
+    const results = await Promise.all([check(), check(), check()]);
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(results).toEqual(Array(3).fill({ status: "ok", latencyMs: 0 }));
+  });
+
+  it("reuses the result for just under 10 seconds, then checks again", async () => {
+    const { clock, execute, check } = setup();
+    await check();
+    clock.ms = 9_999;
+    expect(await check()).toMatchObject({ status: "ok" });
+    expect(execute).toHaveBeenCalledTimes(1);
+    clock.ms = 10_000;
+    expect(await check()).toMatchObject({ status: "ok" });
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+
+  it("a failed check is reused too, but doesn't block later ones", async () => {
+    const { clock, execute, check } = setup();
+    execute.mockRejectedValueOnce(new Error("connection refused"));
+    expect(await check()).toEqual({ status: "unavailable" });
+    expect(await check()).toEqual({ status: "unavailable" });
+    expect(execute).toHaveBeenCalledTimes(1);
+    clock.ms = 10_000;
+    expect(await check()).toMatchObject({ status: "ok" });
+  });
+
+  it("a missing database configuration doesn't block later checks", async () => {
+    const clock = { ms: 0 };
+    const getDatabase = vi.fn((): Database => db);
+    getDatabase.mockImplementationOnce(() => {
+      throw new Error("DATABASE_URL: missing");
+    });
+    const check = createDatabaseCheck(getDatabase, { now: () => clock.ms });
+    expect(await check()).toEqual({ status: "unavailable" });
+    clock.ms = 10_000;
+    expect(await check()).toMatchObject({ status: "ok" });
+  });
+
+  it("starts no new query while a timed-out one is still running", async () => {
+    const { clock, execute, check } = setupHanging();
+    expect(await check()).toEqual({ status: "unavailable" });
+    clock.ms = 60_000; // the result has long expired
+    expect(await check()).toEqual({ status: "unavailable" });
+    expect(await check()).toEqual({ status: "unavailable" });
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["succeeded", undefined],
+    ["failed", new Error("connection closed")],
+  ])("checks again after the hanging query %s and the result expired", async (_, error) => {
+    const { clock, execute, select, check, end } = setupHanging();
+    expect(await check()).toEqual({ status: "unavailable" });
+    end(error);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The timed-out check is over: it must not go on with its second query.
+    expect(select).not.toHaveBeenCalled();
+    clock.ms = 9_999;
+    expect(await check()).toEqual({ status: "unavailable" });
+    expect(execute).toHaveBeenCalledTimes(1);
+    clock.ms = 10_000;
+    expect(await check()).toMatchObject({ status: "ok" });
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+
+  it("starts no new check while only the migration query is still running", async () => {
+    const clock = { ms: 0 };
+    const execute = vi.fn(() => Promise.resolve([]));
+    const hanging = { execute, select: () => ({ from: () => new Promise(() => {}) }) };
+    const check = createDatabaseCheck(() => hanging as unknown as Database, {
+      timeoutMs: TIMEOUT_MS,
+      now: () => clock.ms,
+    });
+    expect(await check()).toEqual({ status: "unavailable" });
+    clock.ms = 60_000;
+    expect(await check()).toEqual({ status: "unavailable" });
+    expect(execute).toHaveBeenCalledTimes(1);
   });
 });
 
