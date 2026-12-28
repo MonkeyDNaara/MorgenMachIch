@@ -9,6 +9,7 @@ import type {
   Workout,
   WorkoutSet,
 } from "@/lib/types/training";
+import { loggableIssues } from "@/server/db/loggableIssues";
 import type {
   appSettings,
   exercises,
@@ -357,14 +358,20 @@ export function settingsToRow(
 
 /**
  * Validates mapped objects with their Zod schema and skips (with a warning) the ones
- * that fail — one corrupted row must not take down a whole list.
+ * that fail — one corrupted row must not take down a whole list. The warning names the
+ * row's id and the failing fields, never their values (#603).
  */
-export function parseRows<T>(schema: ZodType<T>, entity: string, items: unknown[]): T[] {
+export function parseRows<T>(schema: ZodType<T>, entity: string, items: { id: string }[]): T[] {
   const valid: T[] = [];
   for (const item of items) {
     const result = schema.safeParse(item);
     if (result.success) valid.push(result.data);
-    else console.warn(`Skipping invalid ${entity} row`, item, result.error);
+    else {
+      console.warn(`Skipping invalid ${entity} row`, {
+        id: item.id,
+        issues: loggableIssues(result.error),
+      });
+    }
   }
   return valid;
 }

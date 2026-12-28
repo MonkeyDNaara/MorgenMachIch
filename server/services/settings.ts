@@ -1,6 +1,7 @@
 import "server-only";
 import { eq } from "drizzle-orm";
 import { AppSettingsSchema, DEFAULT_APP_SETTINGS, type AppSettings } from "@/lib/types";
+import { loggableIssues } from "@/server/db/loggableIssues";
 import { appSettings } from "@/server/db/schema";
 import type { ServiceContext } from "@/server/services/context";
 import { ValidationError } from "@/server/services/errors";
@@ -17,7 +18,7 @@ export function settingsServices(ctx: ServiceContext) {
     const [row] = await db.select().from(appSettings).where(eq(appSettings.userId, userId));
     const result = AppSettingsSchema.safeParse(rowToSettings(row));
     if (!result.success) {
-      console.warn("Ignoring invalid settings row", row, result.error);
+      console.warn("Ignoring invalid settings row", { issues: loggableIssues(result.error) });
       return DEFAULT_APP_SETTINGS;
     }
     return result.data;
