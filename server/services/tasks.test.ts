@@ -1,5 +1,6 @@
+import { inspect } from "node:util";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { LABEL_COLOR_HEXES } from "@/lib/constants/labelColors";
 import { sortBacklogTasks } from "@/lib/domain/backlog";
 import type { NewTask, Subtask } from "@/lib/types";
@@ -63,6 +64,25 @@ describe("create and read", () => {
     expect(task.createdAt).toBe(task.updatedAt);
     expect(await me.getTask(task.id)).toEqual(task);
     expect(await me.getTasks()).toEqual([task]);
+  });
+
+  it("skips an invalid task and logs its id and field, but no content (#603)", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const good = await me.createTask(input({ title: "Write CV" }));
+    const bad = await me.createTask(
+      input({ title: "Call the clinic", notes: "Ask for the results", subtasks: [subtask("x")] }),
+    );
+    await db.update(subtasks).set({ title: "" }).where(eq(subtasks.taskId, bad.id));
+
+    expect(await me.getTasks()).toEqual([good]);
+    expect(warn).toHaveBeenCalledExactlyOnceWith("Skipping invalid task row", {
+      id: bad.id,
+      issues: [{ path: "subtasks.0.title", code: "too_small" }],
+    });
+    const logged = inspect(warn.mock.calls, { depth: null });
+    expect(logged).not.toContain("Call the clinic");
+    expect(logged).not.toContain("Ask for the results");
+    warn.mockRestore();
   });
 
   it("keeps the subtask order and the labels", async () => {

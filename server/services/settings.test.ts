@@ -1,5 +1,8 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { inspect } from "node:util";
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_APP_SETTINGS } from "@/lib/types";
+import { appSettings } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
 import { ValidationError } from "@/server/services/errors";
 import { settingsServices } from "@/server/services/settings";
@@ -7,6 +10,7 @@ import { createTestDb, createTestUser } from "@/server/test/db";
 
 let db: Database;
 let close: () => Promise<void>;
+let myId: string;
 let me: ReturnType<typeof settingsServices>;
 let other: ReturnType<typeof settingsServices>;
 const since = new Date(2026, 9, 1).toISOString();
@@ -17,7 +21,8 @@ beforeAll(async () => {
 afterAll(() => close());
 
 beforeEach(async () => {
-  me = settingsServices({ db, userId: await createTestUser(db), source: "ui" });
+  myId = await createTestUser(db);
+  me = settingsServices({ db, userId: myId, source: "ui" });
   other = settingsServices({ db, userId: await createTestUser(db), source: "ui" });
 });
 
@@ -54,6 +59,21 @@ describe("settings services", () => {
     });
     await me.updateSettings({ statsSince: null });
     expect(await me.getSettings()).toMatchObject({ statsSince: null, timeZone: "Europe/Berlin" });
+  });
+
+  it("ignores an invalid row and logs the field, but no values (#603)", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await me.updateSettings({ timeZone: "Europe/Berlin" });
+    await db.update(appSettings).set({ timeZone: "Mars/Base" }).where(eq(appSettings.userId, myId));
+
+    expect(await me.getSettings()).toEqual(DEFAULT_APP_SETTINGS);
+    expect(warn).toHaveBeenCalledExactlyOnceWith("Ignoring invalid settings row", {
+      issues: [{ path: "timeZone", code: "custom" }],
+    });
+    const logged = inspect(warn.mock.calls, { depth: null });
+    expect(logged).not.toContain("Mars/Base");
+    expect(logged).not.toContain(myId);
+    warn.mockRestore();
   });
 
   it("keeps users apart", async () => {

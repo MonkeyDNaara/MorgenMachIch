@@ -166,7 +166,9 @@ The service layer in `server/services/`. A route builds one object per request:
 - `userId` and `source` come from the session or API key, never from the request body.
 - **Validation:** inputs are parsed with the `lib/types` Zod schemas (`ValidationError` with the issue
   paths); rows read back are mapped (`server/services/mappers.ts`) and validated with `parseRows`,
-  which skips invalid rows with a warning.
+  which skips invalid rows with a warning. The warning contains the entity, the row's `id` and the
+  `path` and `code` of each issue (`loggableIssues()`, #603), never field values or Zod messages; an
+  invalid settings row is logged the same way, without an id.
 - **Soft delete:** `delete*` sets `deleted_at` and reads filter it out; a soft delete doesn't fire the
   database cascade, so the service removes link rows itself and bumps `updated_at` of what changed.
   Hard deletes: `deleteAllData` (it keeps the settings row with the time zone), the backup import,
