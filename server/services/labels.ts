@@ -179,8 +179,27 @@ export function labelServices(ctx: ServiceContext) {
         .returning({ id: labels.id });
       if (deleted.length === 0) throw new NotFoundError("label", id);
 
-      // Tasks before their links, the order updateTask locks them in; otherwise the two can
-      // deadlock (#601).
+      // Series, then tasks, then the links of the tasks: the order in which a series edit and
+      // updateTask lock them. Another order can deadlock with them (#601).
+      const seriesLinks = await tx
+        .delete(seriesLabels)
+        .where(eq(seriesLabels.labelId, id))
+        .returning({ seriesId: seriesLabels.seriesId });
+      if (seriesLinks.length > 0) {
+        await tx
+          .update(taskSeries)
+          .set({ updatedAt: now })
+          .where(
+            and(
+              eq(taskSeries.userId, userId),
+              inArray(
+                taskSeries.id,
+                seriesLinks.map((l) => l.seriesId),
+              ),
+            ),
+          );
+      }
+
       await tx
         .select({ id: tasks.id })
         .from(tasks)
@@ -213,25 +232,6 @@ export function labelServices(ctx: ServiceContext) {
               inArray(
                 tasks.id,
                 taskLinks.map((l) => l.taskId),
-              ),
-            ),
-          );
-      }
-
-      const seriesLinks = await tx
-        .delete(seriesLabels)
-        .where(eq(seriesLabels.labelId, id))
-        .returning({ seriesId: seriesLabels.seriesId });
-      if (seriesLinks.length > 0) {
-        await tx
-          .update(taskSeries)
-          .set({ updatedAt: now })
-          .where(
-            and(
-              eq(taskSeries.userId, userId),
-              inArray(
-                taskSeries.id,
-                seriesLinks.map((l) => l.seriesId),
               ),
             ),
           );
