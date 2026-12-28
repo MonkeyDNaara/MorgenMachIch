@@ -179,6 +179,26 @@ export function labelServices(ctx: ServiceContext) {
         .returning({ id: labels.id });
       if (deleted.length === 0) throw new NotFoundError("label", id);
 
+      // Tasks before their links, the order updateTask locks them in; otherwise the two can
+      // deadlock (#601).
+      await tx
+        .select({ id: tasks.id })
+        .from(tasks)
+        .where(
+          and(
+            eq(tasks.userId, userId),
+            inArray(
+              tasks.id,
+              tx
+                .select({ taskId: taskLabels.taskId })
+                .from(taskLabels)
+                .where(eq(taskLabels.labelId, id)),
+            ),
+          ),
+        )
+        .orderBy(asc(tasks.id))
+        .for("update");
+
       const taskLinks = await tx
         .delete(taskLabels)
         .where(eq(taskLabels.labelId, id))

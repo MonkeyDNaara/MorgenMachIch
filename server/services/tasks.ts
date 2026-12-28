@@ -71,6 +71,16 @@ export function taskServices(ctx: ServiceContext) {
     return isUuid(id) ? (await loadTasks(tx, eq(tasks.id, id)))[0] : undefined;
   }
 
+  /** Makes a parallel change of the same task wait, so the next read sees what it stored (#601). */
+  async function lockTask(tx: Database, id: string): Promise<void> {
+    if (!isUuid(id)) return;
+    await tx
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(and(live, eq(tasks.id, id)))
+      .for("update");
+  }
+
   async function writeLabelLinks(tx: Database, taskId: string, labelIds: string[]) {
     await tx.delete(taskLabels).where(eq(taskLabels.taskId, taskId));
     if (labelIds.length > 0) {
@@ -158,6 +168,7 @@ export function taskServices(ctx: ServiceContext) {
    */
   async function updateTask(id: string, patch: TaskPatch): Promise<Task> {
     return db.transaction(async (tx) => {
+      await lockTask(tx, id);
       const current = await loadTask(tx, id);
       if (!current) throw new NotFoundError("task", id);
       const changes = Object.fromEntries(
