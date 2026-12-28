@@ -13,6 +13,7 @@ import { authClient } from "@/features/auth/lib/authClient";
 import { authCall, browserTimeZone } from "@/features/auth/lib/authCall";
 import { authErrorMessage } from "@/features/auth/lib/authErrors";
 import { formatCountdown } from "@/features/auth/lib/authInput";
+import { enterApp } from "@/features/auth/lib/enterApp";
 import { passwordProblem } from "@/features/auth/lib/password";
 
 type ResetPasswordFormProps = {
@@ -57,8 +58,7 @@ export default function ResetPasswordForm({ saveTimeZone }: ResetPasswordFormPro
     try {
       await authCall(authClient.signIn.email({ email: address, password }));
       await saveTimeZone(browserTimeZone()).catch(() => {});
-      router.replace("/today");
-      router.refresh();
+      enterApp("/today");
     } catch {
       router.replace("/sign-in?notice=password-reset");
     }

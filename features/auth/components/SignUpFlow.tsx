@@ -14,6 +14,7 @@ import { authClient } from "@/features/auth/lib/authClient";
 import { authCall, browserTimeZone, hasSession } from "@/features/auth/lib/authCall";
 import { authErrorMessage } from "@/features/auth/lib/authErrors";
 import { formatCountdown, nameFromEmail } from "@/features/auth/lib/authInput";
+import { enterApp } from "@/features/auth/lib/enterApp";
 import { passwordProblem } from "@/features/auth/lib/password";
 
 const RESEND_SECONDS = 60;
@@ -43,8 +44,7 @@ export default function SignUpFlow({ saveTimeZone }: SignUpFlowProps) {
 
   async function finish() {
     await saveTimeZone(browserTimeZone()).catch(() => {});
-    router.replace("/today");
-    router.refresh();
+    enterApp("/today");
   }
 
   async function handleDetails(event: FormEvent) {
