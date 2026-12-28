@@ -150,7 +150,8 @@ label names, backup format) come from `lib/domain`; occurrences are generated on
   commit it with the schema change, then `npm run db:migrate` (dev branch). Never edit an applied
   migration. `schema.test.ts` checks that every field of the `lib/types` schemas has a column.
 - `server/health.ts` + `app/api/health/route.ts` (#305): liveness without the database (Render's
-  `healthCheckPath`) and `?db=1` with `select 1` and a timeout; bodies never contain error details.
+  `healthCheckPath`) and `?db=1` with `select 1`, a look for missing migrations (#607) and a
+  timeout; bodies never contain error details or migration names.
 - Every module under `server/` starts with `import "server-only"`, except pure helpers that tests
   import (like `parseServerEnv`).
 

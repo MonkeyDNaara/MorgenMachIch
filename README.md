@@ -145,10 +145,18 @@ host; locally it is unset and nothing redirects. App routes are
 curl https://morgenmachich.de/api/health
 # → {"status":"ok","version":"0.1.0","commit":"884b8a7"}
 
-# Deep check — `select 1` against Neon (5 s timeout): 200, or 503 when unreachable
+# Deep check — `select 1` against Neon and missing migrations (5 s timeout): 200 or 503
 curl https://morgenmachich.de/api/health?db=1
 # → {"status":"ok","version":"0.1.0","commit":"884b8a7","db":{"status":"ok","latencyMs":24}}
 ```
+
+When the deep check answers 503, `db.status` says why:
+
+- `unavailable` — the database can't be reached, or its migration records can't be read. The
+  server log has the reason (`[health] database check failed`).
+- `migrations_missing` — the deployed code expects a migration that this database hasn't run. The
+  server log names it (`[health] missing migrations`); run `npm run db:migrate` against that
+  database. A database that is ahead of the code is fine.
 
 Render only checks liveness, so a database problem never restarts the app; the deep check is
 for curl, n8n and monitoring. Neither response contains error details (those go to the server
