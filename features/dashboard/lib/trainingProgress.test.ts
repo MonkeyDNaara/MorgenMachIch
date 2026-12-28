@@ -37,7 +37,29 @@ describe("progressPoints", () => {
     ];
     expect(values([squats("a", "2026-12-15", sets)], SQUATS)).toEqual([[11, 10.5]]);
     expect(values([session("a", "2026-12-15")], { kind: "exercise", id: ROW.id })).toEqual([
+      [null, 10],
+    ]);
+  });
+
+  it("averages the weight only over rounds with a weight; 0 kg is one (#600)", () => {
+    const mixed: [number | null, number][] = [
+      [40, 8],
+      [null, 10],
+    ];
+    const zero: [number | null, number][] = [
       [0, 10],
+      [5, 10],
+      [null, 10],
+    ];
+    const sessions = [squats("a", "2026-12-08", mixed), squats("b", "2026-12-15", zero)];
+    expect(values(sessions, SQUATS)).toEqual([
+      [40, 9],
+      [2.5, 10],
+    ]);
+    // The totals stay as they were.
+    expect(values(sessions, ALL)).toEqual([
+      [320, 18],
+      [50, 30],
     ]);
   });
 

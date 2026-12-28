@@ -34,15 +34,16 @@ const shortDate = (day: string) => formatShortDate(dayToDate(day), new Date());
 const dayText = (day: string) =>
   dayToDate(day).getFullYear() === new Date().getFullYear() ? formatDay(day) : shortDate(day);
 
-/** "+4 kg since 14 Oct", or that nothing changed. */
-function changeText(points: ExercisePoint[], weighted: boolean): string {
+/** A session with the value its line shows: the entered weight, or the reps. */
+type EnteredPoint = ExercisePoint & { value: number };
+
+/** "+4 kg since 14 Oct", or that nothing changed. `skipped`: other sessions have no weight. */
+function changeText(points: EnteredPoint[], weighted: boolean, skipped: boolean): string {
   const [first] = points;
   const newest = points[points.length - 1];
-  if (points.length === 1) return `Only session: ${shortDate(first.session.date)}`;
   const since = shortDate(first.session.date);
-  const change = weighted
-    ? Math.round(((newest.weightKg ?? 0) - (first.weightKg ?? 0)) * 100) / 100
-    : newest.reps - first.reps;
+  if (points.length === 1) return `Only session${skipped ? " with weight" : ""}: ${since}`;
+  const change = Math.round((newest.value - first.value) * 100) / 100;
   if (change === 0) return `Same ${weighted ? "weight" : "reps"} as on ${since}`;
   const amount = Math.abs(change);
   return `${change > 0 ? "+" : "−"}${weighted ? `${formatWeight(amount)} kg` : repsText(amount)} since ${since}`;
@@ -109,7 +110,8 @@ function ValueTable({ points, weighted }: { points: ExercisePoint[]; weighted: b
 
 /**
  * The progress of one exercise (#574): the best set of each session as a line over time — the
- * weight, or the reps for an exercise without weight — with the values as a table below.
+ * weight, or the reps for an exercise without weight — with the values as a table below. A
+ * session without an entered weight is a gap in the line, never 0 kg (#600).
  */
 export default function ExerciseProgress({
   sessions,
@@ -122,9 +124,21 @@ export default function ExerciseProgress({
   const name = nameOf(exerciseId);
   const points = exerciseProgress(sessions, exerciseId);
   const weighted = points.some((point) => (point.weightKg ?? 0) > 0);
-  const describe = ({ session, weightKg, reps }: ExercisePoint) =>
-    `${weighted ? `${formatWeight(weightKg ?? 0)} kg × ${reps}` : repsText(reps)} · ${dayText(session.date)}`;
-  const newest = points[points.length - 1];
+  const valueOf = (point: ExercisePoint) => (weighted ? point.weightKg : point.reps);
+  const entered = points.flatMap((point) => {
+    const value = valueOf(point);
+    return value === null ? [] : [{ ...point, value }];
+  });
+  const describe = (point: ExercisePoint) => {
+    const { session, weightKg, reps } = point;
+    const parts = !weighted
+      ? [repsText(reps)]
+      : weightKg === null
+        ? ["No weight", repsText(reps)]
+        : [`${formatWeight(weightKg)} kg × ${reps}`];
+    return [...parts, dayText(session.date)].join(" · ");
+  };
+  const newest = entered[entered.length - 1];
 
   return (
     <section className="flex flex-col gap-4 surface-panel p-4">
@@ -168,12 +182,14 @@ export default function ExerciseProgress({
         <>
           <div>
             <p className="text-2xl font-semibold tabular-nums">
-              {weighted ? `${formatWeight(newest.weightKg ?? 0)} kg` : newest.reps}
+              {weighted ? `${formatWeight(newest.value)} kg` : newest.value}
               <span className="ml-1.5 text-xs font-normal text-subtle">
                 {weighted ? `× ${repsText(newest.reps)}` : newest.reps === 1 ? "rep" : "reps"}
               </span>
             </p>
-            <p className="text-xs text-subtle">{changeText(points, weighted)}</p>
+            <p className="text-xs text-subtle">
+              {changeText(entered, weighted, entered.length < points.length)}
+            </p>
           </div>
           <ExerciseChart
             key={`${exerciseId}-${points.length}`}
@@ -184,7 +200,7 @@ export default function ExerciseProgress({
             }))}
             lines={[
               {
-                values: points.map((point) => (weighted ? (point.weightKg ?? 0) : point.reps)),
+                values: points.map(valueOf),
                 formatTick: (value) => (weighted ? `${formatWeight(value)} kg` : String(value)),
                 minStep: weighted ? 0.5 : 1,
               },

@@ -81,6 +81,38 @@ describe("TrainingProgressCard (#434)", () => {
     expect(screen.queryByText("Weight, avg per round")).toBeNull();
   });
 
+  it("leaves a session without weight out of the weight, not out of the reps (#600)", async () => {
+    const squat = (id: string, date: string, weightKg: number | null, reps: number) => {
+      const base = session(id, date);
+      return { ...base, sets: [{ ...base.sets[0], weightKg, reps }] };
+    };
+    show({
+      trainings: [training()],
+      sessions: [
+        squat("c", "2026-12-21", null, 14),
+        squat("b", "2026-12-14", 42, 12),
+        squat("a", "2026-12-07", 40, 10),
+      ],
+    });
+    await userEvent.selectOptions(await dropdown(), `exercise:${SQUAT.id}`);
+    expect(await pointsOf("Weight, avg per round and reps, avg per round, by session")).toEqual([
+      "40 kg · 10 reps · Legs · Mon 07 Dec",
+      "42 kg · 12 reps · Legs · Mon 14 Dec",
+      "No weight · 14 reps · Legs · Mon 21 Dec",
+    ]);
+    const value = (name: string) => screen.getByText(name).parentElement?.textContent;
+    expect(value("Weight, avg per round")).toContain("42 kg+2 kg");
+    expect(value("Reps, avg per round")).toContain("14+4");
+  });
+
+  it("names the only session with a weight (#600)", async () => {
+    const base = session("b", "2026-12-21");
+    const without = { ...base, sets: base.sets.map((set) => ({ ...set, weightKg: null })) };
+    show({ trainings: [training()], sessions: [without, session("a", "2026-12-14")] });
+    await userEvent.selectOptions(await dropdown(), `exercise:${SQUAT.id}`);
+    expect(await screen.findByText("Only session with weight")).toBeTruthy();
+  });
+
   it("starts with 12 weeks and switches the period", async () => {
     show({
       trainings: [training()],

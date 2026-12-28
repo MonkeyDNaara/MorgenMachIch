@@ -65,14 +65,24 @@ function statusText(trainings: Training[], last: Workout | undefined): string {
 
 type ValueProps = {
   name: string;
+  /** The entered values, oldest first, at least one. */
   values: number[];
+  /** Shown instead of a change when there is only one value. */
+  onlyText?: string;
   view: ProgressView;
   unit?: string;
   dashed?: boolean;
 };
 
 /** The newest value with its change in the period; the line sample makes it the legend too. */
-function Value({ name, values, view, unit = "", dashed = false }: ValueProps) {
+function Value({
+  name,
+  values,
+  onlyText = "Only session in this period",
+  view,
+  unit = "",
+  dashed = false,
+}: ValueProps) {
   return (
     <div>
       <p className="flex items-center gap-2 text-xs text-subtle">
@@ -87,7 +97,7 @@ function Value({ name, values, view, unit = "", dashed = false }: ValueProps) {
         {unit}
       </p>
       <p className="text-xs text-subtle">
-        {values.length === 1 ? "Only session in this period" : changeText(values, view, unit)}
+        {values.length === 1 ? onlyText : changeText(values, view, unit)}
       </p>
     </div>
   );
@@ -97,15 +107,18 @@ function Value({ name, values, view, unit = "", dashed = false }: ValueProps) {
 function Progress({ points, view }: { points: ProgressPoint[]; view: ProgressView }) {
   const weights = points.map((point) => point.weightKg);
   const reps = points.map((point) => point.reps);
-  const weighted = weights.some((kg) => kg > 0);
+  const entered = weights.filter((kg) => kg !== null);
+  const weighted = entered.some((kg) => kg > 0);
   const average = view.kind === "exercise";
   const names = average
     ? { weight: "Weight, avg per round", reps: "Reps, avg per round" }
     : { weight: "Total weight", reps: "Total reps" };
 
+  const weightText = (kg: number | null) =>
+    kg === null ? "No weight" : `${formatAmount(kg, view)} kg`;
   const describe = (point: ProgressPoint) =>
     [
-      ...(weighted ? [`${formatAmount(point.weightKg, view)} kg`] : []),
+      ...(weighted ? [weightText(point.weightKg)] : []),
       `${formatAmount(point.reps, view)} reps`,
       workoutTitle(point.session),
       formatDay(point.session.date),
@@ -125,7 +138,15 @@ function Progress({ points, view }: { points: ProgressPoint[]; view: ProgressVie
   return (
     <>
       <div className="flex flex-wrap gap-x-8 gap-y-3">
-        {weighted && <Value name={names.weight} values={weights} view={view} unit=" kg" />}
+        {weighted && (
+          <Value
+            name={names.weight}
+            values={entered}
+            onlyText={points.length > 1 ? "Only session with weight" : undefined}
+            view={view}
+            unit=" kg"
+          />
+        )}
         <Value name={names.reps} values={reps} view={view} dashed />
       </div>
       <ExerciseChart

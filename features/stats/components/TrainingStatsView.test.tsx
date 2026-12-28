@@ -30,7 +30,7 @@ afterEach(() => {
 });
 
 /** A session in which the squat was done once with `kg` × `reps`. */
-function squat(id: string, date: string, weightKg: number, reps: number | null): Workout {
+function squat(id: string, date: string, weightKg: number | null, reps: number | null): Workout {
   const base = session(id, date);
   return { ...base, sets: [{ ...base.sets[0], weightKg, reps }] };
 }
@@ -81,6 +81,51 @@ describe("TrainingStatsView (#574)", () => {
       ["15 Dec", "12 kg", "8", "Legs"],
       ["8 Dec", "10 kg", "12", "Legs"],
     ]);
+  });
+
+  it("counts the change from the first session with a weight (#600)", async () => {
+    show([
+      squat("c", "2026-12-22", 42, 8),
+      squat("b", "2026-12-15", 40, 8),
+      squat("a", "2026-12-08", null, 12),
+    ]);
+    expect(await screen.findByText("+2 kg since 15 Dec")).toBeTruthy();
+    expect(rows().at(-1)).toEqual(["8 Dec", "–", "12", "Legs"]);
+  });
+
+  it("shows the last entered weight when the newest session has none (#600)", async () => {
+    show([
+      squat("c", "2026-12-22", null, 12),
+      squat("b", "2026-12-15", 42, 8),
+      squat("a", "2026-12-08", 40, 8),
+    ]);
+    expect(await screen.findByText("+2 kg since 8 Dec")).toBeTruthy();
+    expect(section("Exercise progress").textContent).toContain("42 kg× 8 reps");
+    expect(rows()[0]).toEqual(["22 Dec", "–", "12", "Legs"]);
+  });
+
+  it("names the only session with a weight (#600)", async () => {
+    show([squat("b", "2026-12-22", null, 12), squat("a", "2026-12-15", 40, 8)]);
+    expect(await screen.findByText("Only session with weight: 15 Dec")).toBeTruthy();
+  });
+
+  it("treats an entered 0 kg as a value (#600)", async () => {
+    show([squat("b", "2026-12-22", 5, 8), squat("a", "2026-12-15", 0, 12)]);
+    expect(await screen.findByText("+5 kg since 15 Dec")).toBeTruthy();
+    expect(await screen.findByRole("listitem", { name: "0 kg × 12 · Tue 15 Dec" })).toBeTruthy();
+  });
+
+  it("reads a session in the gap with the arrow keys (#600)", async () => {
+    show([
+      squat("c", "2026-12-22", 42, 8),
+      squat("b", "2026-12-15", null, 12),
+      squat("a", "2026-12-08", 40, 8),
+    ]);
+    (await screen.findByRole("listitem", { name: /^42 kg/ })).focus();
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(
+      "No weight · 12 reps · Tue 15 Dec",
+    );
   });
 
   it("switches the exercise; without weight the reps are the progress", async () => {
