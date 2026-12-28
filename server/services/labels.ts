@@ -179,25 +179,8 @@ export function labelServices(ctx: ServiceContext) {
         .returning({ id: labels.id });
       if (deleted.length === 0) throw new NotFoundError("label", id);
 
-      const taskLinks = await tx
-        .delete(taskLabels)
-        .where(eq(taskLabels.labelId, id))
-        .returning({ taskId: taskLabels.taskId });
-      if (taskLinks.length > 0) {
-        await tx
-          .update(tasks)
-          .set({ updatedAt: now })
-          .where(
-            and(
-              eq(tasks.userId, userId),
-              inArray(
-                tasks.id,
-                taskLinks.map((l) => l.taskId),
-              ),
-            ),
-          );
-      }
-
+      // Series, then tasks, then the links of the tasks: the order in which a series edit and
+      // updateTask lock them. Another order can deadlock with them (#601).
       const seriesLinks = await tx
         .delete(seriesLabels)
         .where(eq(seriesLabels.labelId, id))
@@ -212,6 +195,43 @@ export function labelServices(ctx: ServiceContext) {
               inArray(
                 taskSeries.id,
                 seriesLinks.map((l) => l.seriesId),
+              ),
+            ),
+          );
+      }
+
+      await tx
+        .select({ id: tasks.id })
+        .from(tasks)
+        .where(
+          and(
+            eq(tasks.userId, userId),
+            inArray(
+              tasks.id,
+              tx
+                .select({ taskId: taskLabels.taskId })
+                .from(taskLabels)
+                .where(eq(taskLabels.labelId, id)),
+            ),
+          ),
+        )
+        .orderBy(asc(tasks.id))
+        .for("update");
+
+      const taskLinks = await tx
+        .delete(taskLabels)
+        .where(eq(taskLabels.labelId, id))
+        .returning({ taskId: taskLabels.taskId });
+      if (taskLinks.length > 0) {
+        await tx
+          .update(tasks)
+          .set({ updatedAt: now })
+          .where(
+            and(
+              eq(tasks.userId, userId),
+              inArray(
+                tasks.id,
+                taskLinks.map((l) => l.taskId),
               ),
             ),
           );

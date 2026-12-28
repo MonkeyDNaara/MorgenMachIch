@@ -85,6 +85,16 @@ export function workoutServices(ctx: ServiceContext) {
     return workout;
   }
 
+  /** Makes a parallel change of the same workout wait, so the next read sees what it stored (#601). */
+  async function lockWorkout(tx: Database, id: string): Promise<void> {
+    if (!isUuid(id)) return;
+    await tx
+      .select({ id: workouts.id })
+      .from(workouts)
+      .where(and(live, eq(workouts.id, id)))
+      .for("update");
+  }
+
   const checkWorkoutExercises = (tx: Database, sets: WorkoutSet[], before: WorkoutSet[] = []) =>
     checkExerciseIds(tx, userId, sets, { entity: "workout", path: "sets", alreadyUsed: before });
 
@@ -148,6 +158,7 @@ export function workoutServices(ctx: ServiceContext) {
   /** Applies `patch`; given `sets` replace all sets in the same transaction (autosave). */
   async function updateWorkout(id: string, patch: WorkoutPatch): Promise<Workout> {
     return db.transaction(async (tx) => {
+      await lockWorkout(tx, id);
       const current = await findWorkout(tx, id);
       const next = parseWorkout({
         ...current,
@@ -193,6 +204,7 @@ export function workoutServices(ctx: ServiceContext) {
    */
   async function completeWorkout(id: string, options: { date?: string } = {}): Promise<Workout> {
     return db.transaction(async (tx) => {
+      await lockWorkout(tx, id);
       const current = await findWorkout(tx, id);
       if (current.status === "completed") return current;
       const now = new Date();
