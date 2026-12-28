@@ -190,6 +190,9 @@ The service layer in `server/services/`. A route builds one object per request:
 - **Backup import** (#408) replaces everything in one transaction and gives every row a fresh uuid
   (references rewritten through one map), so the public demo file works for any number of accounts.
 - **Transactions** for everything that writes more than one table (`db.transaction`).
+- **No parallel queries outside a transaction** (#618): with `Promise.all` each query takes its own pool
+  connection, and the limit of 3 requests per user (#609) counts on one per request. Run them one
+  after another or in one query; inside a transaction they share its connection.
 - **Rules the schema can't enforce** (label names unique per user #405, Backlog order keys #406) take
   a per-user advisory lock (`lockUserScope` in `server/services/shared.ts`) at the start of the
   transaction, so parallel requests run one after another.

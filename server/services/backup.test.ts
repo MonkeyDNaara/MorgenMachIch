@@ -24,6 +24,7 @@ import { taskServices } from "@/server/services/tasks";
 import { createTestDb, createTestUser } from "@/server/test/db";
 
 let db: Database;
+let client: Awaited<ReturnType<typeof createTestDb>>["client"];
 let close: () => Promise<void>;
 let userId: string;
 let backup: ReturnType<typeof backupServices>;
@@ -41,7 +42,7 @@ async function newUser(name = "Me") {
 }
 
 beforeAll(async () => {
-  ({ db, close } = await createTestDb());
+  ({ db, client, close } = await createTestDb());
 });
 afterAll(() => close());
 
@@ -357,6 +358,33 @@ describe("training data (#597)", () => {
     expect(await backup.getTrainingCounts()).toEqual({ trainings: 1, workouts: 2, exercises: 1 });
     expect(await backup.getDataCounts()).toEqual({ tasks: 0, taskSeries: 0, labels: 0 });
   });
+
+  // Outside a transaction every parallel query takes its own pool connection.
+  it.each(["getDataCounts", "getTrainingCounts"] as const)(
+    "%s runs one query at a time (#618)",
+    async (count) => {
+      const query = client.query.bind(client) as (...args: unknown[]) => Promise<unknown>;
+      let running = 0;
+      let most = 0;
+      let total = 0;
+      const spy = vi.spyOn(client, "query").mockImplementation((async (...args: unknown[]) => {
+        total++;
+        most = Math.max(most, ++running);
+        try {
+          return await query(...args);
+        } finally {
+          running--;
+        }
+      }) as typeof client.query);
+      try {
+        await backup[count]();
+      } finally {
+        spy.mockRestore();
+      }
+      expect(total).toBeGreaterThan(0);
+      expect(most).toBe(1);
+    },
+  );
 
   it("is deleted with all data, deleted rows included; another user's stays", async () => {
     const other = await newUser("Other");

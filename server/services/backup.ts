@@ -156,24 +156,25 @@ export function backupServices(ctx: ServiceContext) {
     return value;
   }
 
-  /** Counts of what the user sees (soft-deleted rows don't count). */
+  /**
+   * Counts of what the user sees (soft-deleted rows don't count). One after another: parallel
+   * queries outside a transaction would take a pool connection each (#618).
+   */
   async function getDataCounts(): Promise<DataCounts> {
-    const [taskCount, seriesCount, labelCount] = await Promise.all([
-      countLive(tasks),
-      countLive(taskSeries),
-      countLive(labels),
-    ]);
-    return { tasks: taskCount, taskSeries: seriesCount, labels: labelCount };
+    return {
+      tasks: await countLive(tasks),
+      taskSeries: await countLive(taskSeries),
+      labels: await countLive(labels),
+    };
   }
 
   /** The same for the training data (#597), which the backup doesn't contain. */
   async function getTrainingCounts(): Promise<TrainingCounts> {
-    const [trainingCount, workoutCount, exerciseCount] = await Promise.all([
-      countLive(trainings),
-      countLive(workouts),
-      countLive(exercises),
-    ]);
-    return { trainings: trainingCount, workouts: workoutCount, exercises: exerciseCount };
+    return {
+      trainings: await countLive(trainings),
+      workouts: await countLive(workouts),
+      exercises: await countLive(exercises),
+    };
   }
 
   /**
