@@ -32,7 +32,8 @@ const NAME_COLUMN = "sticky left-0 min-w-28 bg-base-200 pr-2";
 /**
  * "Finish training?" (#433, mockup screen 3): duration, sets and reps, a table per round with
  * the reps that beat last time in green, the date (today unless changed, #559), optional notes,
- * then "Mark as completed" or "Keep training". A native modal dialog: focus trapped, Escape closes.
+ * then "Mark as completed" or "Keep training". A warm-up shows only its duration (#616).
+ * A native modal dialog: focus trapped, Escape closes.
  */
 export default function FinishSheet({
   open,
@@ -65,6 +66,8 @@ export default function FinishSheet({
   const lineup = lineupOf(workout);
   const nameOf = (id: string) => exercises.find((e) => e.id === id)?.name ?? "Exercise";
   const { sets, reps } = totals(workout);
+  const tiles: [number, string, string][] = [[durationMin, "min", "duration"]];
+  if (!workout.isWarmup) tiles.push([sets, "sets", "sets"], [reps, "reps", "reps"]);
 
   /** Closing drops what is typed in the date field, so its error goes too. */
   function close() {
@@ -110,12 +113,8 @@ export default function FinishSheet({
             </h2>
           </header>
 
-          <dl className="grid grid-cols-3 gap-2 text-center">
-            {[
-              [durationMin, "min", "duration"],
-              [sets, "sets", "sets"],
-              [reps, "reps", "reps"],
-            ].map(([value, unit, label]) => (
+          <dl className="grid auto-cols-fr grid-flow-col gap-2 text-center">
+            {tiles.map(([value, unit, label]) => (
               <div key={label} className="flex flex-col rounded-xl surface-sunken p-3">
                 <dt className="sr-only">{label}</dt>
                 <dd className="text-xl font-semibold tabular-nums">
@@ -125,61 +124,67 @@ export default function FinishSheet({
             ))}
           </dl>
 
-          <div className="shrink-0 overflow-x-auto">
-            <table className="w-full text-sm">
-              <caption className="sr-only">Reps per round</caption>
-              <thead>
-                <tr className="text-left text-subtle">
-                  <th scope="col" className={`${NAME_COLUMN} py-1 font-normal`}>
-                    Exercise
-                  </th>
-                  {rounds.map((round) => (
-                    <th
-                      key={round}
-                      scope="col"
-                      className="w-10 min-w-10 py-1 text-right font-normal"
-                    >
-                      R{round}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {lineup.map((exerciseId, position) => {
-                  const weight = setAt(workout, 1, position)?.weightKg ?? null;
-                  return (
-                    <tr key={exerciseId} className="border-t border-line">
-                      <th scope="row" className={`${NAME_COLUMN} py-2 text-left font-normal`}>
-                        {nameOf(exerciseId)}
-                        {weight !== null && (
-                          <span className="text-muted"> · {formatWeight(weight)} kg</span>
-                        )}
+          {!workout.isWarmup && (
+            <>
+              <div className="shrink-0 overflow-x-auto">
+                <table className="w-full text-sm">
+                  <caption className="sr-only">Reps per round</caption>
+                  <thead>
+                    <tr className="text-left text-subtle">
+                      <th scope="col" className={`${NAME_COLUMN} py-1 font-normal`}>
+                        Exercise
                       </th>
-                      {rounds.map((round) => {
-                        const value = setAt(workout, round, position)?.reps ?? null;
-                        const before = last.get(exerciseId)?.reps.get(round) ?? null;
-                        const better = value !== null && before !== null && value > before;
-                        return (
-                          <td
-                            key={round}
-                            className={`py-2 text-right tabular-nums ${
-                              better ? "font-semibold text-success" : ""
-                            }`}
-                          >
-                            {value ?? "–"}
-                            {better && <span className="sr-only"> (better than last time)</span>}
-                          </td>
-                        );
-                      })}
+                      {rounds.map((round) => (
+                        <th
+                          key={round}
+                          scope="col"
+                          className="w-10 min-w-10 py-1 text-right font-normal"
+                        >
+                          R{round}
+                        </th>
+                      ))}
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          <p className="text-xs text-subtle">
-            <span className="font-semibold text-success">Green</span> = better than last time
-          </p>
+                  </thead>
+                  <tbody>
+                    {lineup.map((exerciseId, position) => {
+                      const weight = setAt(workout, 1, position)?.weightKg ?? null;
+                      return (
+                        <tr key={exerciseId} className="border-t border-line">
+                          <th scope="row" className={`${NAME_COLUMN} py-2 text-left font-normal`}>
+                            {nameOf(exerciseId)}
+                            {weight !== null && (
+                              <span className="text-muted"> · {formatWeight(weight)} kg</span>
+                            )}
+                          </th>
+                          {rounds.map((round) => {
+                            const value = setAt(workout, round, position)?.reps ?? null;
+                            const before = last.get(exerciseId)?.reps.get(round) ?? null;
+                            const better = value !== null && before !== null && value > before;
+                            return (
+                              <td
+                                key={round}
+                                className={`py-2 text-right tabular-nums ${
+                                  better ? "font-semibold text-success" : ""
+                                }`}
+                              >
+                                {value ?? "–"}
+                                {better && (
+                                  <span className="sr-only"> (better than last time)</span>
+                                )}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <p className="text-xs text-subtle">
+                <span className="font-semibold text-success">Green</span> = better than last time
+              </p>
+            </>
+          )}
 
           <div className="flex flex-col gap-1.5 text-sm">
             <span aria-hidden>Date</span>

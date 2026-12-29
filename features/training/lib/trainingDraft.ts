@@ -10,7 +10,10 @@ import {
 
 /** `key` identifies the row while dragging; the same exercise may appear twice. */
 export type DraftExercise = TrainingExercise & { key: string };
-export type TrainingDraft = Omit<NewTraining, "exercises"> & { exercises: DraftExercise[] };
+export type TrainingDraft = Omit<NewTraining, "exercises" | "isWarmup"> & {
+  isWarmup: boolean;
+  exercises: DraftExercise[];
+};
 
 const withKey = (exercise: TrainingExercise): DraftExercise => ({
   exerciseId: exercise.exerciseId,
@@ -21,12 +24,20 @@ const withKey = (exercise: TrainingExercise): DraftExercise => ({
 
 /** A new training starts with the usual circuit: 40 s work, 20 s rest, 3 rounds. */
 export function newDraft(): TrainingDraft {
-  return { name: "", format: "circuit", workS: 40, restS: 20, rounds: 3, exercises: [] };
+  return {
+    name: "",
+    format: "circuit",
+    workS: 40,
+    restS: 20,
+    rounds: 3,
+    isWarmup: false,
+    exercises: [],
+  };
 }
 
 export function draftOf(training: Training): TrainingDraft {
-  const { name, format, workS, restS, rounds, exercises } = training;
-  return { name, format, workS, restS, rounds, exercises: exercises.map(withKey) };
+  const { name, format, workS, restS, rounds, isWarmup, exercises } = training;
+  return { name, format, workS, restS, rounds, isWarmup, exercises: exercises.map(withKey) };
 }
 
 export function withExercise(draft: TrainingDraft, exerciseId: string): TrainingDraft {

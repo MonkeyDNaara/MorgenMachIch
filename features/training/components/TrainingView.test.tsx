@@ -28,6 +28,13 @@ describe("TrainingView (#572)", () => {
     expect(screen.queryByText(/Repeat last|template/i)).toBeNull();
   });
 
+  it("labels only a warm-up (#616)", async () => {
+    const trainings = [training({ isWarmup: true }), training({ id: "t2", name: "Push" })];
+    render(<TrainingView fetchImpl={fakeApi({ trainings })} />);
+    expect((await card("Legs")).getByText("Warm-up")).toBeTruthy();
+    expect((await card("Push")).queryByText("Warm-up")).toBeNull();
+  });
+
   it("starts a session on the local day and opens it", async () => {
     const api = fakeApi({ trainings: [training()] });
     render(<TrainingView fetchImpl={api} />);
@@ -165,6 +172,21 @@ describe("last sessions (#572)", () => {
     expect(screen.queryByRole("table")).toBeNull();
     await open();
     expect(read()).toBe(1);
+  });
+
+  it("shows a warm-up without reps (#616)", async () => {
+    const api = fakeApi({
+      trainings: [training({ isWarmup: true })],
+      sessions: [{ ...session("w1", "2026-12-19"), isWarmup: true }],
+    });
+    render(<TrainingView fetchImpl={api} />);
+    await open();
+    expect(await screen.findByRole("button", { name: /Sat 19 Dec\s*29 min/ })).toBeTruthy();
+    const table = within(screen.getByRole("table"));
+    expect(table.getByRole("rowheader", { name: "Goblet squat" })).toBeTruthy();
+    expect(table.getByText("14,5 kg")).toBeTruthy();
+    expect(table.queryByRole("columnheader", { name: "Reps per round" })).toBeNull();
+    expect(table.queryByText("12 · 11 · –")).toBeNull();
   });
 
   it("shows a hint when there is none yet", async () => {

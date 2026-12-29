@@ -159,6 +159,24 @@ describe("session model (#433)", () => {
     expect(lastValues([newer], "n").size).toBe(0);
   });
 
+  it("last values skip a newer warm-up (#616)", () => {
+    const done = { status: "completed", completedAt: "x" } as const;
+    const warmup = workout({
+      ...done,
+      id: "wu",
+      isWarmup: true,
+      sets: [set("squat", 1, 0, { reps: 0, weightKg: 4 }), set("lunge", 1, 1, { reps: 5 })],
+    });
+    const normal = workout({
+      ...done,
+      id: "n",
+      sets: [set("squat", 1, 0, { reps: 12, weightKg: 14 })],
+    });
+    const values = lastValues([warmup, normal], "current");
+    expect(values.get("squat")).toEqual({ reps: new Map([[1, 12]]), weightKg: 14 });
+    expect(values.has("lunge")).toBe(false);
+  });
+
   it("duration is whole minutes since the start, at least 1", () => {
     const start = "2026-12-10T08:00:00.000Z";
     expect(minutesSince(start, new Date("2026-12-10T08:29:20.000Z"))).toBe(29);

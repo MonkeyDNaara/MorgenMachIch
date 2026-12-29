@@ -451,6 +451,33 @@ describe("SessionView (#433)", () => {
     expect(view.container.querySelector(".bg-phase-work")).not.toBeNull();
   });
 
+  it("a warm-up has exercises and timer, but no reps or weight fields (#616)", async () => {
+    const server = fakeServer();
+    server.workout = { ...server.workout, isWarmup: true };
+    server.workout.sets[0].reps = 7; // entered before it was marked
+    await openSession(server);
+    expect(screen.getByText("Warm-up")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Round 1" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Interval timer" })).toBeTruthy();
+    expect(screen.getByText("Goblet squat")).toBeTruthy();
+    expect(screen.getByText("14 kg")).toBeTruthy(); // the planned weight
+    expect(screen.queryByRole("textbox", { name: /^(Reps|Weight) / })).toBeNull();
+    expect(screen.queryByText(/^last |first time|last time/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Finish training" }));
+    const sheet = within(finishDialog());
+    expect(sheet.getByText("duration")).toBeTruthy();
+    expect(sheet.queryByText("sets")).toBeNull();
+    expect(sheet.queryByText("reps")).toBeNull();
+    expect(sheet.queryByRole("table", { hidden: true })).toBeNull();
+    expect(sheet.queryByText(/better than last time/)).toBeNull();
+    fireEvent.click(sheet.getByRole("button", { name: "Mark as completed", hidden: true }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/training"));
+    expect(server.workout.status).toBe("completed");
+    // What was entered before stays, for when the mark is removed.
+    expect(server.workout.sets[0].reps).toBe(7);
+  });
+
   it("shows not found for an unknown training", async () => {
     const server = fakeServer();
     render(<SessionView id="8d0f6c1e-0000-4000-8000-0000000000ff" fetchImpl={server.fetch} />);
