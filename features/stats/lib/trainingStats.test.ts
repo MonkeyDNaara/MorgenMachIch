@@ -10,6 +10,7 @@ import {
   formatShortDate,
   trainedExerciseIds,
   trainingPeriodStats,
+  withoutWarmups,
 } from "@/features/stats/lib/trainingStats";
 
 /** Wednesday; the week starts on Monday, 21 December. */
@@ -74,6 +75,50 @@ describe("trainingPeriodStats", () => {
     const stats = trainingPeriodStats([untimed], "4w", NOW);
     expect(stats.weeks[3].sessions).toBe(1);
     expect(stats.minutesPerSession).toBeNull();
+  });
+});
+
+describe("warm-ups (#616)", () => {
+  const warmup = (id: string, date: string, durationMin: number | null = 9): Workout => ({
+    ...session(id, date),
+    isWarmup: true,
+    durationMin,
+  });
+  const stats = (...sessions: Workout[]) =>
+    trainingPeriodStats(finishedSessions(sessions), "4w", NOW);
+
+  it("add their minutes to the week and change nothing else", () => {
+    const before = stats(session("a", "2026-12-22"));
+    const after = stats(warmup("w", "2026-12-22"), session("a", "2026-12-22"));
+    expect(after.weeks[3]).toEqual({ ...before.weeks[3], minutes: 38 });
+    expect(after.totals).toEqual({ ...before.totals, minutes: 38 });
+    expect(after.minutesPerSession).toBe(29);
+    expect(after.sessionsPerWeek).toBe(before.sessionsPerWeek);
+    expect(after.sessions.map(({ id }) => id)).toEqual(["a"]);
+  });
+
+  it("don't start the average per week early", () => {
+    const after = stats(warmup("w", "2026-12-01"), session("a", "2026-12-22"));
+    expect(after.sessionsPerWeek).toBe(1);
+  });
+
+  it("alone give minutes, but no averages", () => {
+    const only = stats(warmup("w", "2026-12-22"));
+    expect(only.totals).toEqual({ sessions: 0, minutes: 9, sets: 0, reps: 0 });
+    expect(only.minutesPerSession).toBeNull();
+    expect(only.sessionsPerWeek).toBe(0);
+  });
+
+  it("'all' starts with the week of the first warm-up, whose minutes count", () => {
+    const finished = finishedSessions([warmup("w", "2026-12-08"), session("a", "2026-12-22")]);
+    expect(trainingPeriodStats(finished, "all", NOW).weeks.map((week) => week.minutes)).toEqual([
+      9, 0, 29,
+    ]);
+  });
+
+  it("are left out by withoutWarmups", () => {
+    const sessions = [warmup("w", "2026-12-22"), session("a", "2026-12-22")];
+    expect(withoutWarmups(sessions).map(({ id }) => id)).toEqual(["a"]);
   });
 });
 

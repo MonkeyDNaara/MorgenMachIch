@@ -25,6 +25,7 @@ import {
   TRAINING_PERIODS,
   trainingPeriodStats,
   type TrainingPeriod,
+  withoutWarmups,
 } from "@/features/stats/lib/trainingStats";
 import { exerciseNames, useTrainingOverview } from "@/features/training/hooks/useTrainings";
 import { formatWeight } from "@/features/training/lib/numberInput";
@@ -219,13 +220,14 @@ type TrainingProgressCardProps = {
 
 /**
  * Dashboard card "Training" (#434), a full-width row: weight and reps per session as two lines —
- * of all trainings, one training or one exercise — and the way into the next session. Only
- * mounted for the owner (the server page decides). A failed load stays inside the card.
+ * of all trainings, one training or one exercise, never of warm-ups (#616) — and the way into the
+ * next session. Only mounted for the owner (the server page decides). A failed load stays inside
+ * the card.
  */
 export default function TrainingProgressCard({ fetchImpl }: TrainingProgressCardProps) {
   const { state, reload } = useTrainingOverview(fetchImpl);
   const workouts = state.phase === "ready" ? state.workouts : undefined;
-  const finished = useMemo(() => finishedSessions(workouts ?? []), [workouts]);
+  const finished = useMemo(() => withoutWarmups(finishedSessions(workouts ?? [])), [workouts]);
 
   return (
     <DashboardCard

@@ -151,6 +151,35 @@ describe("TrainingProgressCard (#434)", () => {
     expect(screen.getByRole("link", { name: "Start" })).toBeTruthy();
   });
 
+  it("leaves warm-ups out of the chart, the dropdown and 'Last' (#616)", async () => {
+    const warmup = {
+      ...session("w", "2026-12-21"),
+      title: "Mobility",
+      isWarmup: true,
+      completedAt: "2026-12-21T09:00:00.000Z",
+    };
+    show({
+      trainings: [training(), training({ id: "t2", name: "Mobility", isWarmup: true })],
+      sessions: [warmup, session("a", "2026-12-21")],
+    });
+    const options = within(await dropdown()).getAllByRole("option");
+    expect(options.map((option) => option.textContent)).not.toContain("Mobility");
+    expect(await pointsOf("Total weight and total reps, by session")).toEqual([
+      "334 kg · 53 reps · Legs · Mon 21 Dec",
+    ]);
+    expect(screen.getByText("Last: Mon 21 Dec · Legs · 29 min")).toBeTruthy();
+  });
+
+  it("shows the empty state when all finished sessions are warm-ups (#616)", async () => {
+    show({
+      trainings: [training({ isWarmup: true })],
+      sessions: [{ ...session("w", "2026-12-21"), isWarmup: true }],
+    });
+    expect(await screen.findByText("No finished trainings yet.")).toBeTruthy();
+    expect(screen.queryByText(/^Last:/)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("keeps a failed load inside the card and tries again", async () => {
     let failed = false;
     show({

@@ -21,6 +21,7 @@ import {
   trainingPeriodStats,
   type TrainingPeriod,
   type TrainingWeek,
+  withoutWarmups,
 } from "@/features/stats/lib/trainingStats";
 
 /** Bars for more weeks than this would be too thin on a phone. */
@@ -79,7 +80,7 @@ type TrainingStatsProps = { workouts: Workout[]; exercises: Exercise[] };
 function TrainingStats({ workouts, exercises }: TrainingStatsProps) {
   const [period, setPeriod] = useState<TrainingPeriod>("12w");
   const finished = useMemo(() => finishedSessions(workouts), [workouts]);
-  const exerciseIds = useMemo(() => trainedExerciseIds(finished), [finished]);
+  const exerciseIds = useMemo(() => trainedExerciseIds(withoutWarmups(finished)), [finished]);
   const now = new Date();
   const { sessions, weeks, totals, sessionsPerWeek, minutesPerSession } = trainingPeriodStats(
     finished,
@@ -162,7 +163,8 @@ function TrainingStats({ workouts, exercises }: TrainingStatsProps) {
       )}
 
       <p className="text-center text-xs text-faint">
-        Only sets with reps count. Open sessions count once you finish them.
+        Only sets with reps count. Open sessions count once you finish them. Warm-ups only count for
+        the duration.
       </p>
     </>
   );
@@ -176,7 +178,7 @@ type TrainingStatsViewProps = {
 /**
  * /stats/training (#574, owner only): sessions, duration, sets and reps per week and the progress
  * of an exercise, all for one period. Counts every finished session, also those of deleted
- * trainings; "Reset stats" is for the task stats only.
+ * trainings, but of a warm-up only the minutes (#616); "Reset stats" is for the task stats only.
  */
 export default function TrainingStatsView({ fetchImpl }: TrainingStatsViewProps) {
   const { state, reload } = useTrainingHistory(fetchImpl);
