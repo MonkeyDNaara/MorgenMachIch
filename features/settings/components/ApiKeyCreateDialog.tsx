@@ -11,9 +11,9 @@ import {
 } from "@/lib/types/apiKeys";
 import { ApiKeysRequestError, createApiKey } from "@/features/settings/lib/apiKeysApi";
 import {
-  KEYCHAIN_COMMAND,
   SCOPE_INFO,
   SOURCE_LABEL,
+  keychainCommand,
   offeredScopes,
 } from "@/features/settings/lib/apiKeyFormat";
 
@@ -306,10 +306,14 @@ function OneTimeDisplay({ created, onDone }: { created: ApiKeyCreated; onDone: (
       <div className="flex flex-col gap-2">
         <p className="text-sm">
           Store it in the macOS Keychain: run this command in the terminal and paste the key at the
-          prompt (twice). An older key stored there is replaced. The key never ends up in your shell
-          history.
+          prompt (twice). The entry is named after the key: only a key stored under the same entry
+          name is replaced. The key never ends up in your shell history.
         </p>
-        <CopyBlock label="Keychain command" value={KEYCHAIN_COMMAND} copyLabel="Copy command" />
+        <CopyBlock
+          label="Keychain command"
+          value={keychainCommand(created.key.name)}
+          copyLabel="Copy command"
+        />
       </div>
 
       <button type="button" className="btn btn-primary min-h-11" onClick={onDone}>

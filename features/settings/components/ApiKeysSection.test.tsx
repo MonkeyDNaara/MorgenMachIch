@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import ApiKeysSection from "@/features/settings/components/ApiKeysSection";
-import { KEYCHAIN_COMMAND } from "@/features/settings/lib/apiKeyFormat";
+import { keychainCommand } from "@/features/settings/lib/apiKeyFormat";
 import type { ApiKey } from "@/lib/types/apiKeys";
 
 const notify = vi.fn();
@@ -144,12 +144,18 @@ describe("ApiKeysSection (#524)", () => {
     });
     expect(dialog().textContent).toContain(SECRET);
     expect(dialog().textContent).toContain("You won't see it again.");
-    expect(dialog().textContent).toContain(KEYCHAIN_COMMAND);
+    const command = keychainCommand("Improvement Agent");
+    expect(command).toContain("-s morgenmachich-improvement-agent");
+    expect(command).not.toContain(SECRET);
+    expect(dialog().textContent).toContain(command);
+    expect(dialog().textContent).toContain(
+      "only a key stored under the same entry name is replaced",
+    );
 
     fireEvent.click(inDialog().getByRole("button", { name: "Copy key", hidden: true }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(SECRET));
     fireEvent.click(inDialog().getByRole("button", { name: "Copy command", hidden: true }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(KEYCHAIN_COMMAND));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(command));
 
     // The list shows the new key with prefix and scope — never the secret.
     const list = screen.getByRole("list", { name: "API keys" });

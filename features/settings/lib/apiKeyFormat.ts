@@ -19,11 +19,27 @@ export function offeredScopes(isOwner: boolean): ApiKeyScope[] {
 export const SOURCE_LABEL = { n8n: "n8n", claude: "Claude" } as const;
 
 /**
+ * The Keychain entry for a key, from its name (#623): "Work Agent" → "morgenmachich-work-agent",
+ * so a second key doesn't replace the first. Only a–z, 0–9 and "-" are kept, because the
+ * command is pasted into a terminal and a name must never add shell syntax to it.
+ */
+function keychainEntry(keyName: string): string {
+  const slug = keyName
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  return `morgenmachich-${slug || "api-key"}`;
+}
+
+/**
  * The macOS command that stores the key; `-w` last makes it ask for the key at the prompt
  * (twice), `-U` replaces an existing entry, so a new key needs no delete first (#513).
  */
-export const KEYCHAIN_COMMAND =
-  'security add-generic-password -U -a "$USER" -s morgenmachich-api-key -w';
+export function keychainCommand(keyName: string): string {
+  return `security add-generic-password -U -a "$USER" -s ${keychainEntry(keyName)} -w`;
+}
 
 function day(iso: string): string {
   return new Date(iso).toLocaleDateString(APP_LOCALE, {
