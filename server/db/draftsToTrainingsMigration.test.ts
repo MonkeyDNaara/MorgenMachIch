@@ -219,7 +219,8 @@ describe("migration 0006_drafts_to_trainings", () => {
     await migrateDrafts();
     const [legs] = await api().getTrainings();
     expect((await api().getTrainingWorkouts(legs.id)).map((w) => w.id)).toEqual([uuid(21)]);
-    expect(await raw(uuid(21))).toEqual({ ...before, training_id: legs.id });
+    // `is_warmup` comes from a later migration (#615).
+    expect(await raw(uuid(21))).toEqual({ ...before, training_id: legs.id, is_warmup: false });
     for (const id of [22, 23, 24]) expect((await raw(uuid(id))).training_id).toBeNull();
   });
 
