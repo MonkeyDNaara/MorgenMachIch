@@ -57,6 +57,7 @@ describe("new training (#572)", () => {
       workS: 40,
       restS: 20,
       rounds: 4,
+      isWarmup: false,
       exercises: [
         { exerciseId: "squat", reps: 12, weightKg: 14.5 },
         { exerciseId: "new", reps: null, weightKg: null },
@@ -121,6 +122,26 @@ describe("edit training (#572)", () => {
       { exerciseId: "row", reps: 10, weightKg: null },
       { exerciseId: "squat", reps: 12, weightKg: 14.5 },
     ]);
+  });
+
+  it("the switch marks the training as warm-up and takes the mark away again (#616)", async () => {
+    const api = await edit();
+    const mark = () => screen.getByRole("switch", { name: "Warm-up" }) as HTMLInputElement;
+    expect(mark().checked).toBe(false);
+    const hint = document.getElementById(mark().getAttribute("aria-describedby") ?? "");
+    expect(hint?.textContent).toContain("past sessions");
+    fireEvent.click(mark());
+    click("Save");
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/training"));
+    expect(sent(api).isWarmup).toBe(true);
+    cleanup();
+
+    const marked = await edit({ trainings: [training({ isWarmup: true })] });
+    expect(mark().checked).toBe(true);
+    fireEvent.click(mark());
+    click("Save");
+    await waitFor(() => expect(push).toHaveBeenCalledTimes(2));
+    expect(sent(marked).isWarmup).toBe(false);
   });
 
   it("removes an exercise and offers it again", async () => {

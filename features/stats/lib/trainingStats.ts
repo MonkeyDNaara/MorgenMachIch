@@ -7,7 +7,8 @@ import { addLocalDays, startOfLocalWeek } from "@/features/stats/lib/stats";
 
 /**
  * Pure numbers behind /stats/training (#574). Every finished session counts, also those of a
- * deleted training; of a session only the sets with reps entered count.
+ * deleted training; of a session only the sets with reps entered count. Of a warm-up only the
+ * minutes count (#616).
  */
 
 export type TrainingPeriod = "4w" | "12w" | "all";
@@ -35,6 +36,11 @@ export function finishedSessions(workouts: Workout[]): Workout[] {
   return workouts.filter((workout) => workout.status === "completed").sort(byDay);
 }
 
+/** The sessions that count for progress: all but the warm-ups (#616). */
+export function withoutWarmups(sessions: Workout[]): Workout[] {
+  return sessions.filter((session) => !session.isWarmup);
+}
+
 export type TrainingWeek = {
   key: string;
   /** The week's Monday. */
@@ -59,13 +65,13 @@ function periodMondays(sessions: Workout[], period: TrainingPeriod, now: Date): 
 }
 
 export type TrainingPeriodStats = {
-  /** The period's sessions, oldest first. */
+  /** The period's sessions without warm-ups, oldest first. */
   sessions: Workout[];
   weeks: TrainingWeek[];
   totals: Omit<TrainingWeek, "key" | "date">;
   /** Average per week since the first session ever, so a new start isn't watered down. */
   sessionsPerWeek: number;
-  /** Average of the sessions with a duration; `null` when none has one. */
+  /** Average of the sessions with a duration, without warm-ups; `null` when none has one. */
   minutesPerSession: number | null;
 };
 
@@ -77,7 +83,8 @@ export function trainingPeriodStats(
 ): TrainingPeriodStats {
   const mondays = periodMondays(finished, period, now);
   const from = toLocalDateKey(mondays[0]);
-  const sessions = finished.filter((session) => session.date >= from);
+  const inPeriod = finished.filter((session) => session.date >= from);
+  const sessions = withoutWarmups(inPeriod);
   const weeks = mondays.map((date) => ({
     key: toLocalDateKey(date),
     date,
@@ -87,33 +94,34 @@ export function trainingPeriodStats(
     reps: 0,
   }));
   const weekByKey = new Map(weeks.map((week) => [week.key, week]));
-  for (const session of sessions) {
+  for (const session of inPeriod) {
     const key = toLocalDateKey(startOfLocalWeek(dayToDate(session.date)));
     // A day after this week (finished in another time zone) counts for the newest week.
     const week = weekByKey.get(key) ?? weeks[weeks.length - 1];
+    week.minutes += session.durationMin ?? 0;
+    if (session.isWarmup) continue;
     const { sets, reps } = totals(session);
     week.sessions += 1;
-    week.minutes += session.durationMin ?? 0;
     week.sets += sets;
     week.reps += reps;
   }
 
   const total = (pick: (week: TrainingWeek) => number) =>
     weeks.reduce((sum, week) => sum + pick(week), 0);
-  const minutes = total((week) => week.minutes);
-  const timed = sessions.filter((session) => session.durationMin !== null).length;
-  const sinceFirst = periodMondays(finished, "all", now).length;
+  const timed = sessions.flatMap(({ durationMin }) => (durationMin === null ? [] : [durationMin]));
+  const sinceFirst = periodMondays(withoutWarmups(finished), "all", now).length;
   return {
     sessions,
     weeks,
     totals: {
       sessions: sessions.length,
-      minutes,
+      minutes: total((week) => week.minutes),
       sets: total((week) => week.sets),
       reps: total((week) => week.reps),
     },
     sessionsPerWeek: sessions.length / Math.min(weeks.length, sinceFirst),
-    minutesPerSession: timed === 0 ? null : minutes / timed,
+    minutesPerSession:
+      timed.length === 0 ? null : timed.reduce((sum, minutes) => sum + minutes, 0) / timed.length,
   };
 }
 

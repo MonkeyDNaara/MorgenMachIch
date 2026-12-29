@@ -185,7 +185,8 @@ export function sessionMinutes(startIso: string, now: Date = new Date()): number
 
 /**
  * "Last time" per exercise: reps per round and the top weight from the most recent completed
- * workout (other than `currentId`) that had the exercise. `completed` is newest first.
+ * workout (other than `currentId`) that had the exercise and is no warm-up (#616).
+ * `completed` is newest first.
  */
 export type LastValue = { reps: Map<number, number | null>; weightKg: number | null };
 export type LastValues = Map<string, LastValue>;
@@ -193,7 +194,7 @@ export type LastValues = Map<string, LastValue>;
 export function lastValues(completed: Workout[], currentId: string): LastValues {
   const result: LastValues = new Map();
   for (const workout of completed) {
-    if (workout.id === currentId || workout.status !== "completed") continue;
+    if (workout.id === currentId || workout.status !== "completed" || workout.isWarmup) continue;
     const fromThis = new Map<string, LastValue>();
     for (const set of workout.sets) {
       if (result.has(set.exerciseId)) continue; // a newer workout already had it

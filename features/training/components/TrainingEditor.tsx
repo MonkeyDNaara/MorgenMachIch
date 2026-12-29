@@ -60,7 +60,8 @@ type Problem = { place: Place; message: string };
 /**
  * The form of a training (#572): name, format, timer settings and the exercises with reps,
  * weight and order. Nothing is saved before "Save"; when saving fails, everything typed stays.
- * Changes count for future sessions only (decision 4 of the own-trainings plan).
+ * Changes count for future sessions only (decision 4 of the own-trainings plan), except for the
+ * warm-up mark, which also applies to past sessions (#615).
  */
 export default function TrainingEditor({ training, exercises, fetchImpl }: TrainingEditorProps) {
   const router = useRouter();
@@ -269,6 +270,23 @@ export default function TrainingEditor({ training, exercises, fetchImpl }: Train
           )}
         </div>
         {problemAt("timer")}
+        <div className="flex flex-col">
+          <label className="flex min-h-11 cursor-pointer items-center justify-between gap-2 text-sm">
+            Warm-up
+            <input
+              type="checkbox"
+              role="switch"
+              checked={draft.isWarmup}
+              aria-describedby="warmup-hint"
+              onChange={(event) => change({ isWarmup: event.target.checked })}
+              className="toggle toggle-accent"
+            />
+          </label>
+          <p id="warmup-hint" className="text-xs text-subtle">
+            Only the minutes count in the stats, and sessions have no reps or weight to fill in.
+            Applies to past sessions too.
+          </p>
+        </div>
 
         <section aria-labelledby="training-exercises" className="flex flex-col gap-3">
           <h2 id="training-exercises" className="font-medium">

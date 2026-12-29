@@ -87,7 +87,7 @@ type SessionRowProps = {
   initiallyOpen: boolean;
 };
 
-/** Day and duration; opened, the reps of every round and the weight per exercise. */
+/** Day and duration; opened, the weight per exercise and, unless a warm-up, the reps per round. */
 function SessionRow({ session, nameOf, initiallyOpen }: SessionRowProps) {
   const detailsId = useId();
   const [open, setOpen] = useState(initiallyOpen);
@@ -111,7 +111,7 @@ function SessionRow({ session, nameOf, initiallyOpen }: SessionRowProps) {
           <thead className="sr-only">
             <tr>
               <th scope="col">Exercise</th>
-              <th scope="col">Reps per round</th>
+              {!session.isWarmup && <th scope="col">Reps per round</th>}
               <th scope="col">Weight</th>
             </tr>
           </thead>
@@ -121,9 +121,11 @@ function SessionRow({ session, nameOf, initiallyOpen }: SessionRowProps) {
                 <th scope="row" className="py-0.5 pr-3 text-left font-normal break-words">
                   {nameOf(exerciseId)}
                 </th>
-                <td className="py-0.5 text-right text-muted tabular-nums">
-                  {reps.map((n) => n ?? "–").join(" · ")}
-                </td>
+                {!session.isWarmup && (
+                  <td className="py-0.5 text-right text-muted tabular-nums">
+                    {reps.map((n) => n ?? "–").join(" · ")}
+                  </td>
+                )}
                 <td className="py-0.5 pl-3 text-right whitespace-nowrap text-muted tabular-nums">
                   {weightKg === null ? "–" : `${formatWeight(weightKg)} kg`}
                 </td>

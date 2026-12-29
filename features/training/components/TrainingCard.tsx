@@ -71,6 +71,11 @@ export default function TrainingCard({ training, nameOf, fetchImpl }: TrainingCa
             {name}
           </h2>
           <p className="text-sm text-muted">{trainingSummary(training)}</p>
+          {training.isWarmup && (
+            <p className="mt-1 self-start rounded-full bg-line-strong px-2 py-0.5 text-xs font-medium text-muted">
+              Warm-up
+            </p>
+          )}
           {openWorkoutId && <p className="text-sm text-accent">Started, not finished yet</p>}
         </div>
         <Link

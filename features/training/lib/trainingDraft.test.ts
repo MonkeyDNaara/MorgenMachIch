@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import { NewTrainingSchema } from "@/lib/types/training";
 import {
   draftProblem,
+  draftOf,
   newDraft,
   toTraining,
   withExercise,
   withMoved,
   type TrainingDraft,
 } from "@/features/training/lib/trainingDraft";
+import { training } from "@/features/training/test/fakeApi";
 
 const draftWith = (...ids: string[]): TrainingDraft =>
   ids.reduce(withExercise, { ...newDraft(), name: "Legs" });
@@ -46,6 +48,12 @@ describe("training draft (#572)", () => {
     expect(body.name).toBe("Legs");
     expect(body.exercises).toEqual([{ exerciseId: "a", reps: null, weightKg: null }]);
     expect(NewTrainingSchema.safeParse(body).success).toBe(true);
+  });
+
+  it("keeps the warm-up mark of a training; a new one is none (#616)", () => {
+    expect(newDraft().isWarmup).toBe(false);
+    expect(toTraining(draftOf(training({ isWarmup: true }))).isWarmup).toBe(true);
+    expect(toTraining(draftOf(training())).isWarmup).toBe(false);
   });
 
   it("sends no rest for EMOM, which has none (#573)", () => {

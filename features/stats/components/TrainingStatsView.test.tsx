@@ -163,6 +163,27 @@ describe("TrainingStatsView (#574)", () => {
     expect(document.activeElement?.getAttribute("aria-label")).toBe("10 kg × 12 · Tue 08 Dec");
   });
 
+  it("counts only the minutes of a warm-up (#616)", async () => {
+    const warmup = { ...squat("w", "2026-12-22", 40, 30), isWarmup: true, durationMin: 9 };
+    show([warmup, session("a", "2026-12-22")]);
+    await screen.findByText("Sessions per week");
+    expect(section("Sessions per week").textContent).toContain("1session1.0 per week");
+    expect(section("Duration").textContent).toContain("38 min29 min per session");
+    expect(section("Sets").textContent).toContain("55.0 per session");
+    expect(section("Reps").textContent).toContain("5353 per session");
+    expect(rows()).toEqual([["22 Dec", "14,5 kg", "12", "Legs"]]);
+    expect(screen.getByText(/Warm-ups only count for the duration/)).toBeTruthy();
+  });
+
+  it("shows no error and no exercises when all sessions are warm-ups (#616)", async () => {
+    show([{ ...session("w", "2026-12-22"), isWarmup: true, durationMin: 9 }]);
+    await screen.findByText("Sessions per week");
+    expect(section("Sessions per week").textContent).toContain("0sessions0.0 per week");
+    expect(section("Duration").textContent).toContain("9 minNo average yet");
+    expect(screen.queryByRole("heading", { name: "Exercise progress" })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("shows a hint instead of empty charts without a finished session", async () => {
     show([]);
     expect(await screen.findByText("No finished trainings yet.")).toBeTruthy();

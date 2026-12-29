@@ -85,7 +85,8 @@ type SessionViewProps = {
  * /training/[id] (#433, mockup screen 2): log a training on the phone — reps per exercise for
  * the current round, previous rounds stay editable, every change is saved on its own. The
  * interval timer (#512) sits above the rows; its phases follow the round and the exercise and
- * tint the page. "Finish training" opens the finish sheet.
+ * tint the page. "Finish training" opens the finish sheet. A warm-up has no reps and weight
+ * fields, only the planned weight as text (#616).
  */
 export default function SessionView({ id, fetchImpl }: SessionViewProps) {
   const router = useRouter();
@@ -161,6 +162,7 @@ export default function SessionView({ id, fetchImpl }: SessionViewProps) {
   const nameOf = (exerciseId: string) =>
     exercises.find((e) => e.id === exerciseId)?.name ?? "Exercise";
   const completed = workout.status === "completed";
+  const { isWarmup } = workout;
   // EMOM has no rest: the next interval starts at once, so the field would do nothing.
   const emom = workout.format === "emom";
   // The timer's first start is the real start; without the timer, the draft's creation.
@@ -207,6 +209,12 @@ export default function SessionView({ id, fetchImpl }: SessionViewProps) {
             Round {current} / {rounds}
           </span>
           <span aria-hidden>·</span>
+          {isWarmup && (
+            <>
+              <span>Warm-up</span>
+              <span aria-hidden>·</span>
+            </>
+          )}
           {completed ? (
             <span className="flex items-center gap-1 text-success">
               <CircleCheck size={14} strokeWidth={2} aria-hidden /> completed
@@ -337,7 +345,8 @@ export default function SessionView({ id, fetchImpl }: SessionViewProps) {
             <ChevronLeft size={20} aria-hidden />
           </button>
           <h2 id="round-heading" className="font-medium">
-            Round {current} · reps
+            Round {current}
+            {!isWarmup && " · reps"}
           </h2>
           <button
             type="button"
@@ -356,14 +365,16 @@ export default function SessionView({ id, fetchImpl }: SessionViewProps) {
           </p>
         ) : (
           <ul className="flex flex-col gap-2">
-            <li
-              className="grid grid-cols-[1fr_5rem_5rem] gap-2 px-3 text-xs text-subtle"
-              aria-hidden
-            >
-              <span>Exercise · last time</span>
-              <span className="text-center">kg</span>
-              <span className="text-center">Reps</span>
-            </li>
+            {!isWarmup && (
+              <li
+                className="grid grid-cols-[1fr_5rem_5rem] gap-2 px-3 text-xs text-subtle"
+                aria-hidden
+              >
+                <span>Exercise · last time</span>
+                <span className="text-center">kg</span>
+                <span className="text-center">Reps</span>
+              </li>
+            )}
             {lineup.map((exerciseId, position) => {
               const name = nameOf(exerciseId);
               const set = setAt(workout, current, position);
@@ -384,37 +395,50 @@ export default function SessionView({ id, fetchImpl }: SessionViewProps) {
                       : ""
                   }`}
                 >
-                  <div className="grid grid-cols-[1fr_5rem_5rem] items-center gap-2">
-                    <span className="flex min-w-0 flex-col">
-                      <span className="truncate font-medium">{name}</span>
-                      <span className="text-xs text-subtle">
-                        {before
-                          ? `last ${lastReps ?? "–"}${
-                              before.weightKg !== null
-                                ? ` · ${formatWeight(before.weightKg)} kg`
-                                : ""
-                            }`
-                          : "first time"}
+                  {isWarmup ? (
+                    <div className="flex min-h-11 items-center justify-between gap-2">
+                      <span className="min-w-0 truncate font-medium">{name}</span>
+                      {typeof set?.weightKg === "number" && (
+                        <span className="shrink-0 text-sm text-muted tabular-nums">
+                          {`${formatWeight(set.weightKg)} kg`}
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-[1fr_5rem_5rem] items-center gap-2">
+                      <span className="flex min-w-0 flex-col">
+                        <span className="truncate font-medium">{name}</span>
+                        <span className="text-xs text-subtle">
+                          {before
+                            ? `last ${lastReps ?? "–"}${
+                                before.weightKg !== null
+                                  ? ` · ${formatWeight(before.weightKg)} kg`
+                                  : ""
+                              }`
+                            : "first time"}
+                        </span>
                       </span>
-                    </span>
-                    <NumberField
-                      label={`Weight ${name}, round ${current}`}
-                      value={set?.weightKg ?? null}
-                      inputMode="decimal"
-                      parse={parseWeight}
-                      format={formatWeight}
-                      placeholder="–"
-                      onCommit={(kg) => session.edit((w) => withWeight(w, current, position, kg))}
-                    />
-                    <NumberField
-                      label={`Reps ${name}, round ${current}`}
-                      value={set?.reps ?? null}
-                      inputMode="numeric"
-                      parse={parseReps}
-                      placeholder={lastReps === null ? "" : String(lastReps)}
-                      onCommit={(reps) => session.edit((w) => withReps(w, current, position, reps))}
-                    />
-                  </div>
+                      <NumberField
+                        label={`Weight ${name}, round ${current}`}
+                        value={set?.weightKg ?? null}
+                        inputMode="decimal"
+                        parse={parseWeight}
+                        format={formatWeight}
+                        placeholder="–"
+                        onCommit={(kg) => session.edit((w) => withWeight(w, current, position, kg))}
+                      />
+                      <NumberField
+                        label={`Reps ${name}, round ${current}`}
+                        value={set?.reps ?? null}
+                        inputMode="numeric"
+                        parse={parseReps}
+                        placeholder={lastReps === null ? "" : String(lastReps)}
+                        onCommit={(reps) =>
+                          session.edit((w) => withReps(w, current, position, reps))
+                        }
+                      />
+                    </div>
+                  )}
                   {editing && (
                     <div className="mt-2 flex justify-end gap-1">
                       <button
