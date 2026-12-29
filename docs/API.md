@@ -500,8 +500,10 @@ curl -s -X POST https://morgenmachich.de/api/v1/labels/ensure \
 Locally, use `http://localhost:3000` for both the URL and the `Origin`.
 
 With an API key (#315) from the macOS Keychain — the key never appears on the command line
-or in the shell history. Store it once (Settings → API keys shows this command; `-U` replaces
-an older key, the prompt asks for the key twice), then read it per call:
+or in the shell history. Store it once, then read it per call. Settings → API keys shows the
+command after creating a key; the entry is named after the key, e.g. `morgenmachich-work-agent`
+for "work-agent" (#623). `-U` replaces a key stored under the same entry name, the prompt asks
+for the key twice. For a key named "api-key":
 
 ```bash
 security add-generic-password -U -a "$USER" -s morgenmachich-api-key -w
