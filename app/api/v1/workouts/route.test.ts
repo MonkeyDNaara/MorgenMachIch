@@ -262,6 +262,17 @@ describe("workouts for the owner (#509)", () => {
     expect(empty.status).toBe(422);
   });
 
+  it("PATCH refuses the warm-up mark, which only the training sets (#615)", async () => {
+    const created = await createWorkout();
+    const response = await one.PATCH(
+      send("PATCH", `${BASE}/${created.id}`, { notes: "x", isWarmup: true }),
+      withId(created.id),
+    );
+    expect(response.status).toBe(422);
+    const read = await one.GET(new Request(`${BASE}/${created.id}`), withId(created.id));
+    expect((await read.json()).data).toEqual(created);
+  });
+
   it("complete is idempotent and the status filter separates drafts", async () => {
     const created = await createWorkout();
     const draft = await createWorkout(circuitBody({ date: "2026-12-11" }));

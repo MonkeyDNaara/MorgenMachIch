@@ -243,6 +243,12 @@ describe("create, list, change, delete (#571)", () => {
     expect(await listed()).toEqual([data]);
   });
 
+  it("creates a warm-up when the mark is sent (#615)", async () => {
+    const created = await create(trainingBody({ isWarmup: true }));
+    expect(created.isWarmup).toBe(true);
+    expect(await listed()).toEqual([created]);
+  });
+
   it("a PATCH sets the warm-up mark for its sessions; one without it keeps the mark (#615)", async () => {
     const created = await create();
     const { data: session } = await (await startOn(created.id)).json();

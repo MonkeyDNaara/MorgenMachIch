@@ -573,6 +573,16 @@ describe("warm-up mark (#615)", () => {
     expect((await feed()).items).toEqual([]);
   });
 
+  it("changes no session when the rest of the patch is refused", async () => {
+    const { training, done, open } = await withSessions(false);
+    const [foreign] = (await other.ensureExercises(["Swing"])).exercises;
+    await refused(me.updateTraining(training.id, { isWarmup: true, exercises: [plan(foreign)] }));
+    expect((await me.getTrainings())[0].isWarmup).toBe(false);
+    expect(await me.getWorkout(done.id)).toEqual(done);
+    expect(await me.getWorkout(open.id)).toEqual(open);
+    expect((await feed()).items).toEqual([]);
+  });
+
   it("stays on finished sessions when the training is deleted", async () => {
     const { training, done } = await withSessions(true);
     await me.deleteTraining(training.id);

@@ -183,8 +183,8 @@ completedAt, createdAt, updatedAt, sets }` with `date` a local day `YYYY-MM-DD`,
 `sets | circuit | emom | flow`, `status` `draft | completed`, and `sets` ordered by round and
 position: `{ exerciseId, round, position, reps, weightKg, durationS, distanceM }` (round 1-based,
 position 0-based, both at most 500, `weightKg` at most two decimals). `date` lies within 2000–2100 (#597). Workout routes are owner-only, like exercises.
-`isWarmup` (#615) is the mark of the workout's training, `false` without one. It is read-only here (422):
-only changing the training changes it.
+`isWarmup` (#615) is the mark of the workout's training, `false` if it never had one. A completed workout
+keeps the mark when its training is deleted. It is read-only here (422): only its training sets it.
 
 - **Create** makes a draft. `date` and `format` are required; the other fields default to
   `null`, `sets` to `[]`, and in a set everything but `exerciseId`, `round` and `position`.
