@@ -39,6 +39,7 @@ function draft(): Workout {
     title: "Circuit 40/20",
     format: "circuit",
     status: "draft",
+    isWarmup: false,
     workS: 40,
     restS: 20,
     rounds: 2,

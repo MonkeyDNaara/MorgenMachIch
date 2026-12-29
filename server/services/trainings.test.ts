@@ -495,3 +495,127 @@ describe("last sessions", () => {
     }
   });
 });
+
+describe("warm-up mark (#615)", () => {
+  const LATER = "2026-12-22T09:00:00Z";
+  const SINCE = "2026-12-22T08:30:00Z";
+  const feed = () => me.listWorkoutChanges(SINCE, new Date());
+  const marks = async () => (await me.getWorkouts()).map((w) => w.isWarmup);
+
+  /** A training with one finished and one open session, both from 08:00. */
+  async function withSessions(isWarmup: boolean) {
+    const training = await me.createTraining(newTraining({ isWarmup, exercises: [plan(squat)] }));
+    const { workout } = await me.startTraining(training.id, { date: "2026-12-21" });
+    await me.updateWorkout(workout.id, { sets: [newSet(squat.id, { reps: 9, weightKg: 12.5 })] });
+    const done = await me.completeWorkout(workout.id);
+    const { workout: open } = await me.startTraining(training.id, { date: "2026-12-22" });
+    at(LATER);
+    return { training, done, open };
+  }
+
+  it("is off without a value, and stored when it is sent", async () => {
+    const normal = await me.createTraining(newTraining());
+    const warmup = await me.createTraining(newTraining({ name: "Warm-up", isWarmup: true }));
+    expect([normal.isWarmup, warmup.isWarmup]).toEqual([false, true]);
+    const stored = await me.getTrainings();
+    expect(stored).toHaveLength(2);
+    expect(stored).toEqual(expect.arrayContaining([normal, warmup]));
+  });
+
+  it("refuses anything but true or false and saves nothing", async () => {
+    const { training } = await withSessions(true);
+    for (const isWarmup of ["yes", 1, null]) {
+      const error = await refused(me.updateTraining(training.id, { rounds: 9, isWarmup } as never));
+      expect(error.issues[0].path).toBe("isWarmup");
+    }
+    expect(await me.getTrainings()).toMatchObject([{ rounds: 3, isWarmup: true }]);
+    expect(await marks()).toEqual([true, true]);
+  });
+
+  it("is copied into a started session", async () => {
+    const training = await me.createTraining(newTraining({ isWarmup: true }));
+    const { workout } = await me.startTraining(training.id, { date: "2026-12-22" });
+    expect(workout.isWarmup).toBe(true);
+    expect(await me.getWorkout(workout.id)).toEqual(workout);
+  });
+
+  it.each([true, false])(
+    "set to %s, it reaches every session and the feed, and keeps their values",
+    async (isWarmup) => {
+      const { training, done, open } = await withSessions(!isWarmup);
+      const updated = await me.updateTraining(training.id, { isWarmup });
+      expect(updated.isWarmup).toBe(isWarmup);
+      const changed = { isWarmup, updatedAt: "2026-12-22T09:00:00.000Z" };
+      expect(await me.getWorkout(done.id)).toEqual({ ...done, ...changed });
+      expect(await me.getWorkout(open.id)).toEqual({ ...open, ...changed });
+      expect((await feed()).items.map((w) => w.id).sort()).toEqual([done.id, open.id].sort());
+    },
+  );
+
+  it("leaves other trainings' sessions and other users alone", async () => {
+    const { training } = await withSessions(false);
+    const legs = await me.createTraining(newTraining({ name: "Legs" }));
+    const { workout } = await me.startTraining(legs.id, { date: "2026-12-22" });
+    await expect(other.updateTraining(training.id, { isWarmup: true })).rejects.toThrow(
+      NotFoundError,
+    );
+    await me.updateTraining(training.id, { isWarmup: true });
+    expect(await me.getWorkout(workout.id)).toEqual(workout);
+  });
+
+  it("another change, or the same mark again, leaves the sessions as they are", async () => {
+    const { training, done, open } = await withSessions(true);
+    const updated = await me.updateTraining(training.id, { rounds: 5 });
+    expect(updated.isWarmup).toBe(true);
+    await me.updateTraining(training.id, { isWarmup: true });
+    expect(await me.getWorkout(done.id)).toEqual(done);
+    expect(await me.getWorkout(open.id)).toEqual(open);
+    expect((await feed()).items).toEqual([]);
+  });
+
+  it("stays on finished sessions when the training is deleted", async () => {
+    const { training, done } = await withSessions(true);
+    await me.deleteTraining(training.id);
+    expect(await me.getWorkouts()).toEqual([done]);
+    expect(done.isWarmup).toBe(true);
+  });
+
+  it("is taken over by sessions assigned by name; the feed gets only changed ones", async () => {
+    const session = await completed();
+    at(LATER);
+    const warmup = await me.createTraining(newTraining({ isWarmup: true }));
+    expect(await me.getWorkouts()).toEqual([
+      { ...session, isWarmup: true, updatedAt: "2026-12-22T09:00:00.000Z" },
+    ]);
+    expect((await feed()).items.map((w) => w.id)).toEqual([session.id]);
+
+    // Released with its mark, and taken over again by one with the same mark: nothing changed.
+    await me.deleteTraining(warmup.id);
+    at("2026-12-22T10:00:00Z");
+    await me.createTraining(newTraining({ isWarmup: true }));
+    expect((await me.getWorkouts())[0].updatedAt).toBe("2026-12-22T09:00:00.000Z");
+  });
+
+  it("renamed and marked at once, old and newly assigned sessions follow", async () => {
+    await withSessions(false);
+    await completed({ title: "Mobility" });
+    const [training] = await me.getTrainings();
+    await me.updateTraining(training.id, { name: "Mobility", isWarmup: true });
+    expect(await marks()).toEqual([true, true, true]);
+  });
+
+  it("can't be changed through the session", async () => {
+    const { open } = await withSessions(true);
+    await me.updateWorkout(open.id, { notes: "x", isWarmup: false } as never);
+    expect(await me.getWorkout(open.id)).toMatchObject({ notes: "x", isWarmup: true });
+  });
+
+  it("keeps warm-ups out of an exercise's progression", async () => {
+    const { training } = await withSessions(true);
+    const normal = await completed({ sets: [newSet(squat.id, { reps: 8, weightKg: 20 })] });
+    const ids = async () => (await me.getProgression(squat.id)).map((p) => p.workoutId);
+    expect(await ids()).toEqual([normal.id]);
+    await me.updateTraining(training.id, { isWarmup: false });
+    expect(await ids()).toHaveLength(2);
+  });
+});

@@ -185,6 +185,7 @@ describe("workouts for the owner (#509)", () => {
     expect(response.headers.get("Location")).toBe(`/api/v1/workouts/${created.id}`);
     expect(created).toMatchObject({
       status: "draft",
+      isWarmup: false,
       completedAt: null,
       title: null,
       workS: null,
@@ -205,6 +206,8 @@ describe("workouts for the owner (#509)", () => {
     ).exercises;
     const cases: [unknown, string][] = [
       [circuitBody({ status: "completed" }), ""],
+      // Set on the training only (#615).
+      [circuitBody({ isWarmup: true }), ""],
       [circuitBody({ format: "tabata" }), "format"],
       // #532: above the bounds is a 422, never a 500 from the integer column.
       [circuitBody({ rounds: 101 }), "rounds"],

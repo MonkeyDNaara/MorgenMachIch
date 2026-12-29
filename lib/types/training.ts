@@ -104,6 +104,8 @@ const WorkoutFieldsSchema = z.object({
   title: z.string().trim().min(1).max(WORKOUT_TITLE_MAX).nullable(),
   format: WorkoutFormatSchema,
   status: WorkoutStatusSchema,
+  /** The mark of its training (#615); only changing the training changes it. */
+  isWarmup: z.boolean(),
   workS: z.number().int().min(1).max(WORK_S_MAX).nullable(),
   restS: count.max(REST_S_MAX).nullable(),
   rounds: z.number().int().min(1).max(ROUNDS_MAX).nullable(),
@@ -128,6 +130,7 @@ export type Workout = z.infer<typeof WorkoutSchema>;
 export const NewWorkoutSchema = WorkoutFieldsSchema.omit({
   id: true,
   status: true,
+  isWarmup: true,
   completedAt: true,
   createdAt: true,
   updatedAt: true,
@@ -169,6 +172,8 @@ const TrainingFieldsSchema = z.object({
   /** Unique per user by `normalizeTrainingName` — checked by the service. */
   name: z.string().trim().min(1).max(WORKOUT_TITLE_MAX),
   format: WorkoutFormatSchema,
+  /** A warm-up doesn't count as training progress (#615). */
+  isWarmup: z.boolean(),
   workS: WorkoutFieldsSchema.shape.workS,
   restS: WorkoutFieldsSchema.shape.restS,
   rounds: WorkoutFieldsSchema.shape.rounds,
@@ -189,7 +194,7 @@ const FITS_SETS_MESSAGE = {
 
 /**
  * The owner's own training (#570): what a session is started from. A session copies it, so
- * changing a training never changes a session.
+ * changing a training never changes a session, with one exception: the warm-up mark (#615).
  */
 export const TrainingSchema = TrainingFieldsSchema.refine(fitsSets, FITS_SETS_MESSAGE);
 export type Training = z.infer<typeof TrainingSchema>;
@@ -200,8 +205,10 @@ export const NewTrainingSchema = TrainingFieldsSchema.omit({
   openWorkoutId: true,
   createdAt: true,
   updatedAt: true,
-}).refine(fitsSets, FITS_SETS_MESSAGE);
-export type NewTraining = z.infer<typeof NewTrainingSchema>;
+})
+  .extend({ isWarmup: TrainingFieldsSchema.shape.isWarmup.default(false) })
+  .refine(fitsSets, FITS_SETS_MESSAGE);
+export type NewTraining = z.input<typeof NewTrainingSchema>;
 
 /** A change to a training; `exercises`, when given, replaces the whole list. */
 export type TrainingPatch = Partial<NewTraining>;

@@ -143,6 +143,7 @@ export function workoutServices(ctx: ServiceContext) {
       ...parsed.data,
       id: crypto.randomUUID(),
       status: "draft",
+      isWarmup: false,
       completedAt: null,
       createdAt: now,
       updatedAt: now,
@@ -165,6 +166,7 @@ export function workoutServices(ctx: ServiceContext) {
         ...withoutUndefined(patch),
         id,
         status: current.status,
+        isWarmup: current.isWarmup,
         completedAt: current.completedAt,
         createdAt: current.createdAt,
         updatedAt: new Date().toISOString(),
@@ -312,7 +314,7 @@ export function workoutServices(ctx: ServiceContext) {
 
   /**
    * Top set per completed workout for one exercise (max weight, then max reps), oldest first,
-   * the last `limit` workouts. Sets without reps don't count (#574). Another user's or an unknown exercise is not found.
+   * the last `limit` workouts. Sets without reps (#574) and warm-ups (#615) don't count. Another user's or an unknown exercise is not found.
    */
   async function getProgression(exerciseId: string, limit = 10): Promise<ProgressionPoint[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > PROGRESSION_LIMIT_MAX) {
@@ -341,6 +343,7 @@ export function workoutServices(ctx: ServiceContext) {
         and(
           live,
           eq(workouts.status, "completed"),
+          eq(workouts.isWarmup, false),
           eq(workoutSets.exerciseId, exerciseId),
           // Start fills in the weight, so a skipped set has a weight but no reps (#574).
           isNotNull(workoutSets.reps),
