@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  KEYCHAIN_COMMAND,
   expiryText,
   isExpired,
+  keychainCommand,
   lastUsedText,
   offeredScopes,
 } from "@/features/settings/lib/apiKeyFormat";
@@ -53,9 +53,24 @@ describe("apiKeyFormat (#524)", () => {
   });
 
   it("stores the key with a command that replaces an older entry and asks for the key (#513)", () => {
-    expect(KEYCHAIN_COMMAND).toContain(" -U ");
-    expect(KEYCHAIN_COMMAND).toContain("-s morgenmachich-api-key");
     // `-w` last: the key is typed at the prompt, never part of the command line.
-    expect(KEYCHAIN_COMMAND.endsWith(" -w")).toBe(true);
+    expect(keychainCommand("work-agent")).toBe(
+      'security add-generic-password -U -a "$USER" -s morgenmachich-work-agent -w',
+    );
   });
+
+  it.each([
+    ["training sync", "morgenmachich-training-sync"],
+    ["  Work -- Agent!  ", "morgenmachich-work-agent"],
+    ['Büro "$(whoami)"; ls', "morgenmachich-buro-whoami-ls"],
+    ["`id`\n&& rm -rf ~", "morgenmachich-id-rm-rf"],
+    ["🔑", "morgenmachich-api-key"],
+  ])(
+    "stores the key %j in its own entry, without shell syntax from the name (#623)",
+    (name, entry) => {
+      expect(keychainCommand(name)).toBe(
+        `security add-generic-password -U -a "$USER" -s ${entry} -w`,
+      );
+    },
+  );
 });
