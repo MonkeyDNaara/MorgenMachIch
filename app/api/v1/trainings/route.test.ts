@@ -170,6 +170,7 @@ describe("create, list, change, delete (#571)", () => {
       workS: null,
       restS: null,
       rounds: null,
+      isWarmup: false,
       openWorkoutId: null,
       exercises: [{ exerciseId: squat.id, reps: null, weightKg: null }],
     });
@@ -190,6 +191,8 @@ describe("create, list, change, delete (#571)", () => {
       [{ rounds: 101 }, "rounds"],
       [{ workS: 0 }, "workS"],
       [{ restS: 3601 }, "restS"],
+      [{ isWarmup: "yes" }, "isWarmup"],
+      [{ isWarmup: null }, "isWarmup"],
       [exercise({ reps: 3_000_000_000 }), "exercises.0.reps"],
       [exercise({ weightKg: 1000 }), "exercises.0.weightKg"],
       [exercise({ round: 1 }), "exercises.0"],
@@ -238,6 +241,24 @@ describe("create, list, change, delete (#571)", () => {
     expect((await patch(created.id, {})).status).toBe(422);
     expect((await patch(created.id, { rounds: 0 })).status).toBe(422);
     expect(await listed()).toEqual([data]);
+  });
+
+  it("creates a warm-up when the mark is sent (#615)", async () => {
+    const created = await create(trainingBody({ isWarmup: true }));
+    expect(created.isWarmup).toBe(true);
+    expect(await listed()).toEqual([created]);
+  });
+
+  it("a PATCH sets the warm-up mark for its sessions; one without it keeps the mark (#615)", async () => {
+    const created = await create();
+    const { data: session } = await (await startOn(created.id)).json();
+    expect([created.isWarmup, session.isWarmup]).toEqual([false, false]);
+    expect((await patch(created.id, { isWarmup: "yes" })).status).toBe(422);
+    expect(await listed()).toEqual([{ ...created, openWorkoutId: session.id }]);
+    expect((await (await patch(created.id, { isWarmup: true })).json()).data.isWarmup).toBe(true);
+    // The default of a new training must not reach a patch, or this one would remove the mark.
+    expect((await (await patch(created.id, { rounds: 4 })).json()).data.isWarmup).toBe(true);
+    expect(await api().getWorkouts()).toMatchObject([{ id: session.id, isWarmup: true }]);
   });
 
   it("deletes with 204, discards the open session, and is 404 afterwards", async () => {

@@ -7,7 +7,7 @@ import { requireOwner } from "@/server/auth/owner";
 
 type Params = { id: string };
 
-/** `PATCH /api/v1/trainings/{id}` (#571, owner only): any subset; sessions never change. */
+/** `PATCH /api/v1/trainings/{id}` (#571, owner only): any subset; only `isWarmup` changes sessions. */
 export const PATCH = handle<Params>({ access: "session" }, async ({ api, request, params }) => {
   requireOwner(getOwnerId(), api.ctx.userId);
   readQuery(request, []);

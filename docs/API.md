@@ -57,7 +57,7 @@ contract, body parsing, CSRF checks), the request schemas in `lib/types/api.ts`.
 | `POST`   | `/api/v1/workouts/{id}/reopen`              | session     | —                                                                                         | `200 { data: Workout }`                                              | #433  |
 | `GET`    | `/api/v1/workouts/{id}/template`            | health:read | —                                                                                         | `200 { data: WorkoutTemplate }`                                      | #509  |
 | `GET`    | `/api/v1/trainings`                         | session     | —                                                                                         | `200 { data: Training[] }`                                           | #571  |
-| `POST`   | `/api/v1/trainings`                         | session     | `{ name, format, workS?, restS?, rounds?, exercises? }`                                   | `201 { data: Training }` + `Location`                                | #571  |
+| `POST`   | `/api/v1/trainings`                         | session     | `{ name, format, isWarmup?, workS?, restS?, rounds?, exercises? }`                        | `201 { data: Training }` + `Location`                                | #571  |
 | `PATCH`  | `/api/v1/trainings/{id}`                    | session     | any of the create fields (at least one); `exercises` replace the list                     | `200 { data: Training }`                                             | #571  |
 | `DELETE` | `/api/v1/trainings/{id}`                    | delete      | —                                                                                         | `204`                                                                | #571  |
 | `POST`   | `/api/v1/trainings/{id}/start`              | session     | `{ date }`                                                                                | `201 { data: Workout }` + `Location`, or `200` with the open session | #571  |
@@ -178,11 +178,13 @@ body are read, so a stranger never sees a `422`. The shared request checks of ev
 - Unknown query parameters and body fields are a `422`; an unknown, malformed or deleted
   `{id}` is `404`.
 
-`Workout` is `{ id, date, title, format, status, workS, restS, rounds, durationMin, notes,
+`Workout` is `{ id, date, title, format, status, isWarmup, workS, restS, rounds, durationMin, notes,
 completedAt, createdAt, updatedAt, sets }` with `date` a local day `YYYY-MM-DD`, `format`
 `sets | circuit | emom | flow`, `status` `draft | completed`, and `sets` ordered by round and
 position: `{ exerciseId, round, position, reps, weightKg, durationS, distanceM }` (round 1-based,
 position 0-based, both at most 500, `weightKg` at most two decimals). `date` lies within 2000–2100 (#597). Workout routes are owner-only, like exercises.
+`isWarmup` (#615) is the mark of the workout's training, `false` if it never had one. A completed workout
+keeps the mark when its training is deleted. It is read-only here (422): only its training sets it.
 
 - **Create** makes a draft. `date` and `format` are required; the other fields default to
   `null`, `sets` to `[]`, and in a set everything but `exerciseId`, `round` and `position`.
@@ -209,9 +211,9 @@ workS, restS, rounds, sourceWorkoutId, sets }` with `reps: null` and `lastReps` 
   by `id`.
 - **Progression** is the top set (heaviest, then most reps) of each of the last `limit`
   completed workouts with that exercise, oldest first: `{ workoutId, date, weightKg, reps }`.
-  Sets without reps don't count, so a skipped exercise is no point (#574).
+  Sets without reps don't count, so a skipped exercise is no point (#574); neither do warm-ups (#615).
 
-`Training` (#571) is an own training that sessions are started from: `{ id, name, format, workS,
+`Training` (#571) is an own training that sessions are started from: `{ id, name, format, isWarmup, workS,
 restS, rounds, exercises, openWorkoutId, createdAt, updatedAt }` with `exercises` in order:
 `{ exerciseId, reps, weightKg }`, the same values for every round. `openWorkoutId` is the session
 that was started and not finished, or `null`. Session only, also for reading: a `health:read`
@@ -219,8 +221,10 @@ key reads workouts, open ones too, never the trainings. Lists are oldest first.
 
 - **Create** needs `name` and `format`. The name is unique per user (trimmed, case ignored; `422`,
   path `name`), at most 50 exercises and 500 sets (rounds × exercises). Completed workouts with
-  that title that belong to no training yet are assigned to it.
+  that title that belong to no training yet are assigned to it and take over its `isWarmup`.
 - **Patch** changes only future sessions; a session is a copy. A new name also assigns workouts.
+  The exception is `isWarmup` (default `false`): changing it changes all sessions of the training, also
+  an open one, and the workouts feed delivers them again. Their reps and weights stay as they are.
 - **Delete** is a soft delete: completed sessions stay, without a training; an open session is
   deleted with it.
 - **Start** creates a draft on the local day `date`: a set per round and exercise, `reps: null`, the

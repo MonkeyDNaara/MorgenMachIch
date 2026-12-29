@@ -7,6 +7,7 @@ import {
   NewWorkoutSchema,
   TRAINING_EXERCISES_MAX,
   TrainingExerciseSchema,
+  TrainingSchema,
   WorkoutSetSchema,
   WorkoutStatusSchema,
   WORKOUT_SETS_MAX,
@@ -336,12 +337,13 @@ const trainingExercisesField = z.array(TrainingExerciseBodySchema).max(TRAINING_
 
 /**
  * `POST /api/v1/trainings` (#571) — `name` and `format` are required, the rest defaults to
- * `null` / no exercises. The service refuses a taken name and foreign exercises.
+ * `null` / no warm-up / no exercises. The service refuses a taken name and foreign exercises.
  */
 export const TrainingCreateBodySchema = z
   .object({
     name: trainingField.name,
     format: trainingField.format,
+    isWarmup: trainingField.isWarmup,
     workS: trainingField.workS.default(null),
     restS: trainingField.restS.default(null),
     rounds: trainingField.rounds.default(null),
@@ -355,6 +357,9 @@ export const TrainingPatchBodySchema = z
   .object({
     name: trainingField.name,
     format: trainingField.format,
+    // Without the default of a new training: Zod applies it to a missing field, also after
+    // `.partial()`, so every patch would remove the mark (#615).
+    isWarmup: TrainingSchema.shape.isWarmup,
     workS: trainingField.workS,
     restS: trainingField.restS,
     rounds: trainingField.rounds,

@@ -185,6 +185,7 @@ describe("workouts for the owner (#509)", () => {
     expect(response.headers.get("Location")).toBe(`/api/v1/workouts/${created.id}`);
     expect(created).toMatchObject({
       status: "draft",
+      isWarmup: false,
       completedAt: null,
       title: null,
       workS: null,
@@ -205,6 +206,8 @@ describe("workouts for the owner (#509)", () => {
     ).exercises;
     const cases: [unknown, string][] = [
       [circuitBody({ status: "completed" }), ""],
+      // Set on the training only (#615).
+      [circuitBody({ isWarmup: true }), ""],
       [circuitBody({ format: "tabata" }), "format"],
       // #532: above the bounds is a 422, never a 500 from the integer column.
       [circuitBody({ rounds: 101 }), "rounds"],
@@ -257,6 +260,17 @@ describe("workouts for the owner (#509)", () => {
     expect(data.title).toBe("Circuit 40/20");
     const empty = await one.PATCH(send("PATCH", `${BASE}/${created.id}`, {}), withId(created.id));
     expect(empty.status).toBe(422);
+  });
+
+  it("PATCH refuses the warm-up mark, which only the training sets (#615)", async () => {
+    const created = await createWorkout();
+    const response = await one.PATCH(
+      send("PATCH", `${BASE}/${created.id}`, { notes: "x", isWarmup: true }),
+      withId(created.id),
+    );
+    expect(response.status).toBe(422);
+    const read = await one.GET(new Request(`${BASE}/${created.id}`), withId(created.id));
+    expect((await read.json()).data).toEqual(created);
   });
 
   it("complete is idempotent and the status filter separates drafts", async () => {

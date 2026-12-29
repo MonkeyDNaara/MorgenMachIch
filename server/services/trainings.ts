@@ -137,7 +137,10 @@ export function trainingServices(ctx: ServiceContext) {
     );
   }
 
-  /** Completed sessions with the training's name that belong to no training yet join it. */
+  /**
+   * Completed sessions with the training's name that belong to no training yet join it and take
+   * over its warm-up mark. Only a session whose mark changes is new to the feed (#615).
+   */
   async function assignWorkouts(tx: Database, training: Training): Promise<void> {
     const key = normalizeTrainingName(training.name);
     const free = await tx
@@ -150,8 +153,20 @@ export function trainingServices(ctx: ServiceContext) {
     if (ids.length === 0) return;
     await tx
       .update(workouts)
-      .set({ trainingId: training.id, ...KEEP_UPDATED_AT })
+      .set({
+        trainingId: training.id,
+        isWarmup: training.isWarmup,
+        updatedAt: sql`case when ${workouts.isWarmup} = ${training.isWarmup} then ${workouts.updatedAt} else ${training.updatedAt}::timestamptz end`,
+      })
       .where(and(liveWorkouts, isNull(workouts.trainingId), inArray(workouts.id, ids)));
+  }
+
+  /** Gives every session of the training its warm-up mark; the feed delivers them again (#615). */
+  async function markSessions(tx: Database, { id, isWarmup, updatedAt }: Training): Promise<void> {
+    await tx
+      .update(workouts)
+      .set({ isWarmup, updatedAt: new Date(updatedAt) })
+      .where(and(liveWorkouts, eq(workouts.trainingId, id)));
   }
 
   /** The training's completed sessions, latest day first, then latest completion. */
@@ -194,7 +209,10 @@ export function trainingServices(ctx: ServiceContext) {
     });
   }
 
-  /** Applies `patch`; given `exercises` replace the whole list. Sessions stay as they are. */
+  /**
+   * Applies `patch`; given `exercises` replace the whole list. Sessions stay as they are, except
+   * for the warm-up mark: changing it also changes them (#615).
+   */
   async function updateTraining(id: string, patch: TrainingPatch): Promise<Training> {
     return db.transaction(async (tx) => {
       await lockTrainings(tx);
@@ -212,12 +230,15 @@ export function trainingServices(ctx: ServiceContext) {
         updatedAt: new Date().toISOString(),
       });
       await assertNameFree(tx, next.name, next.id);
+      // Sessions before the training, like "Delete all data", or the two can deadlock.
+      if (next.isWarmup !== current.isWarmup) await markSessions(tx, next);
       const row = trainingToRow(next, { userId, source });
       await tx
         .update(trainings)
         .set({
           name: row.name,
           format: row.format,
+          isWarmup: row.isWarmup,
           workS: row.workS,
           restS: row.restS,
           rounds: row.rounds,
@@ -304,6 +325,7 @@ export function trainingServices(ctx: ServiceContext) {
         title: training.name,
         format: training.format,
         status: "draft",
+        isWarmup: training.isWarmup,
         workS: training.workS,
         restS: training.restS,
         rounds: training.rounds,

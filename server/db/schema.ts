@@ -255,6 +255,8 @@ export const trainings = pgTable(
     /** Unique per user by `normalizeTrainingName` — checked by the service, like exercises. */
     name: text("name").notNull(),
     format: workoutFormat("format").notNull(),
+    /** A warm-up is no training progress; its sessions carry a copy (#615). */
+    isWarmup: boolean("is_warmup").notNull().default(false),
     workS: integer("work_s"),
     restS: integer("rest_s"),
     rounds: integer("rounds"),
@@ -315,6 +317,8 @@ export const workouts = pgTable(
     title: text("title"),
     format: workoutFormat("format").notNull(),
     status: workoutStatus("status").notNull().default("draft"),
+    /** The mark of its training, kept here so it survives the training's deletion (#615). */
+    isWarmup: boolean("is_warmup").notNull().default(false),
     workS: integer("work_s"),
     restS: integer("rest_s"),
     rounds: integer("rounds"),
