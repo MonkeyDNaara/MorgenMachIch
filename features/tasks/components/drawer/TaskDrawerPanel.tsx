@@ -36,6 +36,9 @@ type TaskDrawerPanelProps = {
 
 type LoadState = "loading" | "ready" | "not-found" | "failed";
 
+/** How long the delete button waits for the second click, like on the labels page. */
+const CONFIRM_DELETE_MS = 3000;
+
 const SAVE_FAILED = "Couldn't save this task — check the fields and try again.";
 
 /**
@@ -47,8 +50,8 @@ const SAVE_FAILED = "Couldn't save this task — check the fields and try again.
  *
  * On the API since #550: the task comes from the loaded task list (fetched
  * if it isn't there yet); saving waits for the server, with "Saving…" and
- * the error kept in the drawer; Delete closes the drawer at once and the
- * toast offers Undo.
+ * the error kept in the drawer. Delete asks once more (#625), then closes the
+ * drawer, and the toast offers Undo.
  */
 export default function TaskDrawerPanel({ taskId, onClose, onDelete }: TaskDrawerPanelProps) {
   const isEditing = taskId !== null;
@@ -69,6 +72,7 @@ export default function TaskDrawerPanel({ taskId, onClose, onDelete }: TaskDrawe
     interval: 1,
     daysOfWeek: [],
   });
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loadState, setLoadState] = useState<LoadState>(isEditing ? "loading" : "ready");
@@ -293,10 +297,20 @@ export default function TaskDrawerPanel({ taskId, onClose, onDelete }: TaskDrawe
     }
   }
 
-  // One click (#550): the drawer closes, the task disappears and the toast
-  // offers Undo — instead of the old "Really delete?" step.
+  useEffect(() => {
+    if (!confirmingDelete) return;
+    const timer = setTimeout(() => setConfirmingDelete(false), CONFIRM_DELETE_MS);
+    return () => clearTimeout(timer);
+  }, [confirmingDelete]);
+
+  // The first click only asks (#625). The second one closes the drawer, the
+  // task disappears and the toast offers Undo (#550).
   function handleDeleteClick() {
     if (!loaded || busy) return;
+    if (!confirmingDelete) {
+      setConfirmingDelete(true);
+      return;
+    }
     onDelete(loaded);
     onClose();
   }
@@ -489,13 +503,14 @@ export default function TaskDrawerPanel({ taskId, onClose, onDelete }: TaskDrawe
               </p>
             )}
             {isEditing && loadState === "ready" && seriesId === null && (
+              // One button that turns into the question, so keyboard focus stays on it.
               <button
                 type="button"
                 onClick={handleDeleteClick}
                 disabled={busy}
-                className="btn btn-ghost btn-sm text-error"
+                className={`btn btn-sm ${confirmingDelete ? "btn-error" : "btn-ghost text-error"}`}
               >
-                Delete
+                {confirmingDelete ? "Really delete?" : "Delete"}
               </button>
             )}
           </div>

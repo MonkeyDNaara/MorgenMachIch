@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { onlineManager, type QueryClient } from "@tanstack/react-query";
 import TaskDrawerPanel from "@/features/tasks/components/drawer/TaskDrawerPanel";
@@ -93,13 +93,46 @@ describe("TaskDrawerPanel on the API (#550)", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("deletes with one click: hands the task to the drawer and closes", async () => {
+  it("asks before deleting: the first click changes nothing, the second hands the task over (#625)", async () => {
     setup();
     await screen.findByDisplayValue("Call mom");
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(screen.getByRole("button", { name: "Really delete?" })).toBeTruthy();
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Really delete?" }));
+    expect(onDelete).toHaveBeenCalledTimes(1);
     expect(onDelete).toHaveBeenCalledWith(expect.objectContaining({ id: "a", title: "Call mom" }));
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText("Really delete?")).toBeNull();
+  });
+
+  it("keeps the focus on the delete button, so Enter twice deletes (#625)", async () => {
+    setup();
+    await screen.findByDisplayValue("Call mom");
+    screen.getByRole("button", { name: "Delete" }).focus();
+    await userEvent.keyboard("{Enter}");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Really delete?" }));
+    expect(onDelete).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Enter}");
+    expect(onDelete).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes the question back after 3 seconds; the next click asks again (#625)", async () => {
+    setup();
+    await screen.findByDisplayValue("Call mom");
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+      act(() => vi.advanceTimersByTime(2999));
+      expect(screen.getByRole("button", { name: "Really delete?" })).toBeTruthy();
+      act(() => vi.advanceTimersByTime(1));
+      fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+      expect(screen.getByRole("button", { name: "Really delete?" })).toBeTruthy();
+      expect(onDelete).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("says so when the task isn't there", async () => {
