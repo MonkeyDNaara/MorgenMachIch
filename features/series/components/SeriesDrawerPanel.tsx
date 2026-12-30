@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { messageOf, offlineError } from "@/lib/api/client";
@@ -15,18 +14,22 @@ import {
 } from "@/lib/api/series";
 import { useLabels } from "@/hooks/useServerData";
 import { buildDueDateIso, splitDueDateIso } from "@/features/tasks/lib/dueDate";
+import { formSnapshot } from "@/features/tasks/lib/formChanges";
 import { computeMonthlyDefaults } from "@/lib/domain/recurrence";
 import { FIELD_FOCUS } from "@/lib/styles/fieldFocus";
 import { FIELD_LABEL } from "@/lib/styles/fieldLabel";
 import type { Priority, RecurrenceRule, Subtask, TaskSeries } from "@/lib/types";
+import CreateLabelLink from "@/features/labels/components/CreateLabelLink";
 import LabelChip from "@/features/labels/components/LabelChip";
 import SubtaskEditor from "@/features/tasks/components/drawer/SubtaskEditor";
 import PrioritySelector from "@/features/tasks/components/drawer/PrioritySelector";
 import RecurrenceRuleBuilder from "@/features/series/components/RecurrenceRuleBuilder";
+import { useDrawerForm } from "@/components/ui/SideDrawer";
 import { APP_LOCALE } from "@/lib/constants/locale";
 
 type SeriesDrawerPanelProps = {
   seriesId: string;
+  /** Closes the drawer without asking: after a save or delete. */
   onClose: () => void;
 };
 
@@ -68,6 +71,8 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
   const [deleteCounts, setDeleteCounts] = useState<OccurrenceCounts | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadState, setLoadState] = useState<LoadState>("loading");
+  // The form as it was opened, null while the series is still loading (#626).
+  const [opened, setOpened] = useState<string | null>(null);
   const client = useQueryClient();
 
   // Load the series once — from the cached series list, fetched first if it
@@ -110,6 +115,22 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
         setDueTime(time);
         setAllDay(series.allDay);
         setRecurrence(series.recurrence);
+        setOpened(
+          formSnapshot({
+            title: series.title,
+            priority: series.priority,
+            notes: series.notes ?? "",
+            labelIds: series.labelIds,
+            subtasks: series.subtaskTemplate.map((template) => ({
+              title: template.title,
+              done: false,
+            })),
+            dueDate: date,
+            dueTime: time,
+            allDay: series.allDay,
+            recurrence: series.recurrence,
+          }),
+        );
         setLoadState("ready");
       },
       (loadError: unknown) => {
@@ -156,6 +177,19 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
   const recurrenceValid =
     recurrence.frequency !== "weekly" || (recurrence.daysOfWeek?.length ?? 0) > 0;
   const busy = saving || deleting;
+  const current = formSnapshot({
+    title,
+    priority,
+    notes,
+    labelIds,
+    // A ticked template subtask isn't saved, so it is no change.
+    subtasks: subtasks.map((subtask) => ({ title: subtask.title, done: false })),
+    dueDate: anchorDate,
+    dueTime,
+    allDay,
+    recurrence,
+  });
+  const requestClose = useDrawerForm({ dirty: opened !== null && current !== opened, busy });
   const canSave = loadState === "ready" && title.trim().length > 0 && !busy && recurrenceValid;
 
   async function handleSave() {
@@ -239,7 +273,7 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
         <h2 className="text-xl font-semibold tracking-tight">Edit Series</h2>
         <button
           type="button"
-          onClick={onClose}
+          onClick={() => requestClose()}
           disabled={busy}
           aria-label="Close"
           className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl bg-base-300 text-muted shadow-raised-sm outline-none! transition-colors hover:text-base-content focus-visible:shadow-focus disabled:opacity-40"
@@ -300,11 +334,7 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
               <p className="text-sm text-faint">Loading…</p>
             ) : labels.length === 0 ? (
               <p className="text-sm text-faint">
-                No labels yet —{" "}
-                <Link href="/labels" className="text-accent hover:underline">
-                  create one
-                </Link>
-                .
+                No labels yet — <CreateLabelLink leave={requestClose} />.
               </p>
             ) : (
               <div className="flex flex-wrap gap-2">
@@ -431,7 +461,7 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
           <div className="flex items-center justify-end gap-2">
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => requestClose()}
               disabled={busy}
               className="btn btn-ghost btn-sm"
             >

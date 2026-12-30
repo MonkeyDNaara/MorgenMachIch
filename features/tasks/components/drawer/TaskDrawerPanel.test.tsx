@@ -1,13 +1,36 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useState, type ComponentProps } from "react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { onlineManager, type QueryClient } from "@tanstack/react-query";
 import TaskDrawerPanel from "@/features/tasks/components/drawer/TaskDrawerPanel";
+import SideDrawer from "@/components/ui/SideDrawer";
 import { queryKeys } from "@/lib/api/queries";
 import type { Task } from "@/lib/types";
-import { makeTask } from "@/lib/test/factories";
+import { makeLabel, makeTask } from "@/lib/test/factories";
+import { stubModalDialogs } from "@/lib/test/modalDialogs";
 import { apiWrapper, createFakeApi, type FakeApi } from "@/lib/test/fakeApi";
+
+const push = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+// Outside the app router next/link ignores clicks; this one asks `onNavigate` like the real one.
+vi.mock("next/link", () => ({
+  default: ({
+    onNavigate,
+    ...props
+  }: ComponentProps<"a"> & { onNavigate?: (event: { preventDefault: () => void }) => void }) => (
+    <a
+      {...props}
+      onClick={(event) => {
+        event.preventDefault();
+        onNavigate?.({ preventDefault: () => {} });
+      }}
+    />
+  ),
+}));
+
+beforeAll(stubModalDialogs);
 
 let api: FakeApi;
 let client: QueryClient;
@@ -20,6 +43,8 @@ beforeEach(() => {
   vi.stubGlobal("fetch", api.fetch);
   onClose = vi.fn<() => void>();
   onDelete = vi.fn<(task: Task) => void>();
+  push.mockClear();
+  closes = false;
   onlineManager.setOnline(true);
 });
 afterEach(() => {
@@ -28,11 +53,29 @@ afterEach(() => {
   onlineManager.setOnline(true);
 });
 
-/** Renders the edit form with its own wrapper and keeps the query client for assertions. */
-function setup(id = "a") {
+/** The form inside its drawer. After `onClose` the form stays, so the tests can look at it. */
+function Drawer({ taskId }: { taskId: string | null }) {
+  const [open, setOpen] = useState(true);
+  const close = () => {
+    onClose();
+    if (closes) setOpen(false);
+  };
+  return (
+    <SideDrawer open={open} onClose={close} label="Task" initialFocus="dialog">
+      <TaskDrawerPanel taskId={taskId} onClose={close} onDelete={onDelete} />
+    </SideDrawer>
+  );
+}
+/** Set by a test that needs the drawer to really close. */
+let closes = false;
+
+const inDrawer = (taskId: string | null) => <Drawer taskId={taskId} />;
+
+/** Renders the form with its own wrapper and keeps the query client for assertions. */
+function setup(id: string | null = "a") {
   const wrapper = apiWrapper(api);
   client = wrapper.client;
-  render(<TaskDrawerPanel taskId={id} onClose={onClose} onDelete={onDelete} />, {
+  render(inDrawer(id), {
     wrapper: wrapper.Wrapper,
   });
 }
@@ -145,7 +188,7 @@ describe("TaskDrawerPanel on the API (#550)", () => {
     client = wrapper.client;
     client.removeQueries({ queryKey: queryKeys.tasks });
     const gate = api.hold();
-    render(<TaskDrawerPanel taskId={null} onClose={onClose} onDelete={onDelete} />, {
+    render(inDrawer(null), {
       wrapper: wrapper.Wrapper,
     });
     await userEvent.type(screen.getByLabelText("Title"), "New one");
@@ -160,7 +203,7 @@ describe("TaskDrawerPanel on the API (#550)", () => {
     const wrapper = apiWrapper(api); // the cached list doesn't have it yet
     client = wrapper.client;
     api.tasks = [...api.tasks, makeTask({ id: "fresh", title: "Made elsewhere" })];
-    render(<TaskDrawerPanel taskId="fresh" onClose={onClose} onDelete={onDelete} />, {
+    render(inDrawer("fresh"), {
       wrapper: wrapper.Wrapper,
     });
     expect(await screen.findByDisplayValue("Made elsewhere")).toBeTruthy();
@@ -173,7 +216,7 @@ describe("TaskDrawerPanel with an old list (#564)", () => {
     client = wrapper.client;
     client.setQueryData(queryKeys.tasks, api.tasks, { updatedAt: Date.now() - 60_000 });
     api.tasks = [{ ...api.tasks[0], title: "Call grandma" }];
-    render(<TaskDrawerPanel taskId="a" onClose={onClose} onDelete={onDelete} />, {
+    render(inDrawer("a"), {
       wrapper: wrapper.Wrapper,
     });
     expect(await screen.findByDisplayValue("Call grandma")).toBeTruthy();
@@ -188,7 +231,7 @@ describe("TaskDrawerPanel new #tags (#564)", () => {
       "/labels/ensure",
     );
     const wrapper = apiWrapper(api);
-    render(<TaskDrawerPanel taskId={null} onClose={onClose} onDelete={onDelete} />, {
+    render(inDrawer(null), {
       wrapper: wrapper.Wrapper,
     });
     await userEvent.type(screen.getByLabelText("Title"), "Plan trip #travel");
@@ -202,7 +245,7 @@ describe("TaskDrawerPanel after a timeout (#564)", () => {
     const wrapper = apiWrapper(api);
     client = wrapper.client;
     const invalidate = vi.spyOn(client, "invalidateQueries");
-    render(<TaskDrawerPanel taskId={null} onClose={onClose} onDelete={onDelete} />, {
+    render(inDrawer(null), {
       wrapper: wrapper.Wrapper,
     });
     await userEvent.type(screen.getByLabelText("Title"), "New one");
@@ -211,5 +254,99 @@ describe("TaskDrawerPanel after a timeout (#564)", () => {
     expect((await screen.findByRole("alert")).textContent).toMatch(/Check whether your change/);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.tasks });
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe("TaskDrawerPanel with unsaved changes (#626)", () => {
+  const question = () => screen.queryByRole("dialog", { name: "Discard changes?" });
+  const click = (name: string) => userEvent.click(screen.getByRole("button", { name }));
+
+  it("closes without a question when nothing changed", async () => {
+    setup();
+    await screen.findByDisplayValue("Call mom");
+    await click("Cancel");
+    expect(question()).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["Cancel", "Close"])("asks on %s after a change and keeps it", async (button) => {
+    setup();
+    await rename("Call dad");
+    await click(button);
+    expect(question()).toBeTruthy();
+    await click("Keep editing");
+    expect(screen.getByDisplayValue("Call dad")).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+    await click(button);
+    await click("Discard");
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(api.writes()).toEqual([]);
+    expect(cached()[0].title).toBe("Call mom");
+  });
+
+  it("closes without a question when the changes were taken back", async () => {
+    setup();
+    await rename("Call dad");
+    const title = screen.getByDisplayValue("Call dad");
+    await userEvent.clear(title);
+    await userEvent.type(title, "Call mom");
+    await userEvent.click(screen.getByRole("switch", { name: "All day" }));
+    await userEvent.click(screen.getByRole("switch", { name: "All day" }));
+    await click("Cancel");
+    expect(question()).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks for a new task once something was typed", async () => {
+    setup(null);
+    await userEvent.type(screen.getByLabelText("Title"), "New one");
+    await click("Cancel");
+    expect(question()).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("saves without a question", async () => {
+    setup();
+    await rename("Call dad");
+    await click("Save");
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(question()).toBeNull();
+  });
+
+  it("deletes without a second question", async () => {
+    setup();
+    await rename("Call dad");
+    await click("Delete");
+    await click("Really delete?");
+    expect(onDelete).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(question()).toBeNull();
+  });
+
+  it("closes the drawer for the labels page, after the question if something changed", async () => {
+    closes = true;
+    setup();
+    await rename("Call dad");
+    await userEvent.click(await screen.findByRole("link", { name: "create one" }));
+    expect(question()).toBeTruthy();
+    expect(push).not.toHaveBeenCalled();
+    await click("Discard");
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith("/labels");
+  });
+
+  it("doesn't count a label dropped and picked again", async () => {
+    api = createFakeApi({
+      tasks: [makeTask({ id: "a", title: "Call mom", labelIds: ["l1", "l2"] })],
+      labels: [makeLabel({ id: "l1", name: "Home" }), makeLabel({ id: "l2", name: "Work" })],
+    });
+    vi.stubGlobal("fetch", api.fetch);
+    setup();
+    await screen.findByDisplayValue("Call mom");
+    await userEvent.click(await screen.findByRole("button", { name: "Home" }));
+    await userEvent.click(screen.getByRole("button", { name: "Home" }));
+    await click("Cancel");
+    expect(question()).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

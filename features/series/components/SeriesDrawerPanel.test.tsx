@@ -1,13 +1,17 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { onlineManager, type QueryClient } from "@tanstack/react-query";
 import SeriesDrawerPanel from "@/features/series/components/SeriesDrawerPanel";
+import SideDrawer from "@/components/ui/SideDrawer";
 import { queryKeys } from "@/lib/api/queries";
 import type { TaskSeries } from "@/lib/types";
 import { makeLabel, makeSeries, makeTask } from "@/lib/test/factories";
+import { stubModalDialogs } from "@/lib/test/modalDialogs";
 import { apiWrapper, createFakeApi, type FakeApi } from "@/lib/test/fakeApi";
+
+beforeAll(stubModalDialogs);
 
 let api: FakeApi;
 let client: QueryClient;
@@ -33,11 +37,20 @@ afterEach(() => {
   onlineManager.setOnline(true);
 });
 
+/** The form inside its drawer, which stays open so the tests can look at it after `onClose`. */
+function inDrawer(seriesId: string) {
+  return (
+    <SideDrawer open onClose={onClose} label="Edit series" initialFocus="dialog">
+      <SeriesDrawerPanel seriesId={seriesId} onClose={onClose} />
+    </SideDrawer>
+  );
+}
+
 function setup(id = "s1", { cached = true } = {}) {
   const wrapper = apiWrapper(api);
   client = wrapper.client;
   if (!cached) client.removeQueries({ queryKey: queryKeys.series });
-  render(<SeriesDrawerPanel seriesId={id} onClose={onClose} />, { wrapper: wrapper.Wrapper });
+  render(inDrawer(id), { wrapper: wrapper.Wrapper });
 }
 
 const titleField = () => screen.findByPlaceholderText("What needs to be done?");
@@ -154,7 +167,45 @@ describe("SeriesDrawerPanel with an old list (#564)", () => {
     client = wrapper.client;
     client.setQueryData(queryKeys.series, api.series, { updatedAt: Date.now() - 60_000 });
     api.series = [{ ...api.series[0], title: "Swim" }];
-    render(<SeriesDrawerPanel seriesId="s1" onClose={onClose} />, { wrapper: wrapper.Wrapper });
+    render(inDrawer("s1"), { wrapper: wrapper.Wrapper });
     expect(((await titleField()) as HTMLInputElement).value).toBe("Swim");
+  });
+});
+
+describe("SeriesDrawerPanel with unsaved changes (#626)", () => {
+  const question = () => screen.queryByRole("dialog", { name: "Discard changes?" });
+  const click = (name: string) => userEvent.click(screen.getByRole("button", { name }));
+
+  it("closes without a question when nothing changed", async () => {
+    setup();
+    await titleField();
+    await click("Cancel");
+    expect(question()).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks after a change; Discard closes and saves nothing", async () => {
+    setup();
+    await userEvent.type(await titleField(), " hard");
+    await click("Close");
+    expect(question()).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+    await click("Discard");
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(api.writes()).toEqual([]);
+    expect(cachedSeries()[0].title).toBe("Gym");
+  });
+
+  it("asks after a changed rule, but not once it is taken back", async () => {
+    setup();
+    await titleField();
+    await click("Weekly");
+    await click("Cancel");
+    expect(question()).toBeTruthy();
+    await click("Keep editing");
+    await click("Daily");
+    await click("Cancel");
+    expect(question()).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

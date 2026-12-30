@@ -1,6 +1,6 @@
 "use client";
 
-import ConfirmDialog from "@/features/training/components/ConfirmDialog";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { deleteTraining, TrainingRequestError } from "@/features/training/lib/trainingApi";
 import type { Training } from "@/lib/types/training";
 

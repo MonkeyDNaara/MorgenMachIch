@@ -1,6 +1,6 @@
 "use client";
 
-import ConfirmDialog from "@/features/training/components/ConfirmDialog";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { TrainingRequestError } from "@/features/training/lib/trainingApi";
 
 type DiscardSessionDialogProps = {

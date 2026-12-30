@@ -6,6 +6,7 @@ type ConfirmDialogProps = {
   open: boolean;
   title: string;
   text: string;
+  cancelLabel?: string;
   /** The red button, and what it says while `onConfirm` runs. */
   confirm: { label: string; busy: string };
   /** Does it; a rejection keeps the dialog open and shows `errorText(cause)`. */
@@ -22,6 +23,7 @@ export default function ConfirmDialog({
   open,
   title,
   text,
+  cancelLabel = "Cancel",
   confirm,
   onConfirm,
   errorText,
@@ -86,7 +88,7 @@ export default function ConfirmDialog({
               disabled={busy}
               onClick={onClose}
             >
-              Cancel
+              {cancelLabel}
             </button>
             <button
               type="button"
