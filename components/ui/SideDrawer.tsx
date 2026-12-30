@@ -1,10 +1,21 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 
 type SideDrawerProps = {
   open: boolean;
-  /** Called on Escape, a backdrop click and when the dialog closes itself. */
+  /** Called on Escape, a backdrop click and when the dialog closes itself — after the question if
+   * the form inside has unsaved changes. */
   onClose: () => void;
   /** Accessible name of the dialog, e.g. "Edit task". */
   label: string;
@@ -17,6 +28,46 @@ type SideDrawerProps = {
   children: ReactNode;
 };
 
+/** `dirty`: something would be lost on closing. `busy`: a save or delete is on its way. */
+type FormState = { dirty: boolean; busy: boolean };
+
+type RequestClose = (then?: () => void) => void;
+
+type DrawerFormContextValue = {
+  report: (state: FormState) => void;
+  requestClose: RequestClose;
+};
+
+const CLEAN: FormState = { dirty: false, busy: false };
+
+const DrawerFormContext = createContext<DrawerFormContextValue | null>(null);
+
+/**
+ * For the form inside a SideDrawer (#626): tells the drawer whether something would be lost, and
+ * has the browser warn before the tab is closed or reloaded meanwhile. Returns what every "leave
+ * without saving" control calls: it closes the drawer and runs `then`, after "Discard changes?"
+ * if needed. After a save or delete call the drawer's own `onClose` instead.
+ */
+export function useDrawerForm({ dirty, busy }: FormState): RequestClose {
+  const drawer = useContext(DrawerFormContext);
+  if (!drawer) throw new Error("useDrawerForm must be used within a SideDrawer");
+  const { report, requestClose } = drawer;
+
+  useEffect(() => {
+    report({ dirty, busy });
+    return () => report(CLEAN);
+  }, [report, dirty, busy]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  return requestClose;
+}
+
 /**
  * Right-side slide-over for the task and series forms (#440), built on a
  * native <dialog> opened with showModal() — like the command palette — so
@@ -24,6 +75,8 @@ type SideDrawerProps = {
  * focus trapped inside, the page behind inert, Escape to close and focus
  * back on whatever opened it. The dialog stays mounted; its content only
  * while open, so every opening starts with a fresh form.
+ *
+ * With unsaved changes every way out asks first (#626), see `useDrawerForm`.
  *
  * Popovers inside (date picker, tag suggestions) must call
  * `preventDefault()` on their Escape keydown, so Escape closes only them.
@@ -36,6 +89,9 @@ export default function SideDrawer({
   children,
 }: SideDrawerProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const form = useRef<FormState>(CLEAN);
+  const afterClose = useRef<(() => void) | undefined>(undefined);
+  const [asking, setAsking] = useState(false);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -51,20 +107,78 @@ export default function SideDrawer({
     if (!open && dialog.open) dialog.close();
   }, [open, initialFocus]);
 
+  const report = useCallback((state: FormState) => {
+    form.current = state;
+  }, []);
+
+  const requestClose = useCallback<RequestClose>(
+    (then) => {
+      // While saving the form stays, so a refused save doesn't take the changes with it.
+      if (form.current.busy) return;
+      if (form.current.dirty) {
+        afterClose.current = then;
+        setAsking(true);
+        return;
+      }
+      onClose();
+      then?.();
+    },
+    [onClose],
+  );
+
+  const context = useMemo(() => ({ report, requestClose }), [report, requestClose]);
+
+  function handleClosed() {
+    const dialog = dialogRef.current;
+    // The event comes a moment after closing: by then the drawer may be open again.
+    if (!open || !dialog || dialog.open) return;
+    // Browsers let a repeated Escape close a dialog without asking the page (no "cancel" event).
+    if (form.current.dirty || form.current.busy) dialog.showModal();
+    requestClose();
+  }
+
   return (
-    <dialog
-      ref={dialogRef}
-      aria-label={label}
-      tabIndex={-1}
-      onClose={onClose}
-      // The dialog has no padding and its content fills it, so a mousedown
-      // on the dialog element itself is a click on the backdrop.
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-      className="fixed inset-y-0 right-0 left-auto m-0 h-full max-h-none w-full max-w-md overflow-hidden border-0 border-l border-line bg-base-200 p-0 text-base-content shadow-overlay outline-none backdrop:bg-scrim"
-    >
-      {open && <div className="flex h-full flex-col gap-6 p-6">{children}</div>}
-    </dialog>
+    <>
+      <dialog
+        ref={dialogRef}
+        aria-label={label}
+        tabIndex={-1}
+        onCancel={(event) => {
+          if (!form.current.dirty && !form.current.busy) return;
+          event.preventDefault();
+          requestClose();
+        }}
+        onClose={handleClosed}
+        // The dialog has no padding and its content fills it, so a mousedown
+        // on the dialog element itself is a click on the backdrop.
+        onMouseDown={(event) => {
+          if (event.target !== event.currentTarget) return;
+          // Otherwise the click takes the focus from "Keep editing" again.
+          event.preventDefault();
+          requestClose();
+        }}
+        className="fixed inset-y-0 right-0 left-auto m-0 h-full max-h-none w-full max-w-md overflow-hidden border-0 border-l border-line bg-base-200 p-0 text-base-content shadow-overlay outline-none backdrop:bg-scrim"
+      >
+        {open && (
+          <DrawerFormContext.Provider value={context}>
+            <div className="flex h-full flex-col gap-6 p-6">{children}</div>
+          </DrawerFormContext.Provider>
+        )}
+      </dialog>
+      <ConfirmDialog
+        open={open && asking}
+        title="Discard changes?"
+        text="Your changes haven't been saved."
+        cancelLabel="Keep editing"
+        confirm={{ label: "Discard", busy: "Discarding…" }}
+        onConfirm={async () => {
+          setAsking(false);
+          onClose();
+          afterClose.current?.();
+        }}
+        errorText={() => "Couldn't close the form. Try again."}
+        onClose={() => setAsking(false)}
+      />
+    </>
   );
 }
