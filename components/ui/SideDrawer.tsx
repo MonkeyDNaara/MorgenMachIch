@@ -40,6 +40,19 @@ type DrawerFormContextValue = {
 
 const CLEAN: FormState = { dirty: false, busy: false };
 
+/** How to leave the drawer that is open right now; null when none is. */
+let openDrawer: RequestClose | null = null;
+
+/**
+ * For what can run on top of an open drawer, like a command of the palette (#626): closes the
+ * drawer first, after "Discard changes?" if needed, then runs `then`. While the drawer saves
+ * nothing happens. Without an open drawer `then` runs right away.
+ */
+export function leaveOpenDrawer(then: () => void) {
+  if (openDrawer) openDrawer(then);
+  else then();
+}
+
 const DrawerFormContext = createContext<DrawerFormContextValue | null>(null);
 
 /**
@@ -91,7 +104,8 @@ export default function SideDrawer({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const form = useRef<FormState>(CLEAN);
   const afterClose = useRef<(() => void) | undefined>(undefined);
-  const [asking, setAsking] = useState(false);
+  // The open "Discard changes?" with what comes after it.
+  const [question, setQuestion] = useState<{ then?: () => void } | null>(null);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -104,27 +118,52 @@ export default function SideDrawer({
           : null;
       (field ?? dialog).focus();
     }
-    if (!open && dialog.open) dialog.close();
+    if (!open) {
+      if (dialog.open) dialog.close();
+      // Only now: `then` may open this drawer again, and that needs a fresh form.
+      const then = afterClose.current;
+      afterClose.current = undefined;
+      then?.();
+    }
   }, [open, initialFocus]);
 
   const report = useCallback((state: FormState) => {
     form.current = state;
   }, []);
 
+  const leave = useCallback<RequestClose>(
+    (then) => {
+      afterClose.current = then;
+      onClose();
+    },
+    [onClose],
+  );
+
   const requestClose = useCallback<RequestClose>(
     (then) => {
       // While saving the form stays, so a refused save doesn't take the changes with it.
       if (form.current.busy) return;
-      if (form.current.dirty) {
-        afterClose.current = then;
-        setAsking(true);
-        return;
-      }
-      onClose();
-      then?.();
+      if (form.current.dirty) setQuestion({ then });
+      else leave(then);
     },
-    [onClose],
+    [leave],
   );
+
+  // After "Keep editing" the browser gives the focus back to where it was. If that is gone (the
+  // palette's field), it would land on the page behind the drawer.
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!open || question || !dialog) return;
+    if (!dialog.contains(document.activeElement)) dialog.focus();
+  }, [open, question]);
+
+  useEffect(() => {
+    if (!open) return;
+    openDrawer = requestClose;
+    return () => {
+      openDrawer = null;
+    };
+  }, [open, requestClose]);
 
   const context = useMemo(() => ({ report, requestClose }), [report, requestClose]);
 
@@ -166,18 +205,17 @@ export default function SideDrawer({
         )}
       </dialog>
       <ConfirmDialog
-        open={open && asking}
+        open={open && question !== null}
         title="Discard changes?"
         text="Your changes haven't been saved."
         cancelLabel="Keep editing"
         confirm={{ label: "Discard", busy: "Discarding…" }}
         onConfirm={async () => {
-          setAsking(false);
-          onClose();
-          afterClose.current?.();
+          setQuestion(null);
+          leave(question?.then);
         }}
         errorText={() => "Couldn't close the form. Try again."}
-        onClose={() => setAsking(false)}
+        onClose={() => setQuestion(null)}
       />
     </>
   );

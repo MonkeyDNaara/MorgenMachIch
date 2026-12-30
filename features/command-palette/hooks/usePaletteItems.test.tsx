@@ -1,21 +1,27 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, renderHook, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { onlineManager } from "@tanstack/react-query";
+import SideDrawer, { useDrawerForm } from "@/components/ui/SideDrawer";
 import { queryKeys } from "@/lib/api/queries";
 import type { Task } from "@/lib/types";
 import { makeTask } from "@/lib/test/factories";
 import { apiWrapper, createFakeApi } from "@/lib/test/fakeApi";
+import { stubModalDialogs } from "@/lib/test/modalDialogs";
 import { parseQuickAdd } from "@/features/quick-add/lib/parseQuickAdd";
 import { usePaletteItems } from "@/features/command-palette/hooks/usePaletteItems";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+const { push, openTaskDrawer } = vi.hoisted(() => ({ push: vi.fn(), openTaskDrawer: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 vi.mock("@/features/tasks/components/drawer/TaskDrawerProvider", () => ({
-  useTaskDrawer: () => ({ openTaskDrawer: vi.fn() }),
+  useTaskDrawer: () => ({ openTaskDrawer }),
 }));
 
 afterEach(() => {
   cleanup();
+  vi.clearAllMocks();
   vi.unstubAllGlobals();
   onlineManager.setOnline(true);
 });
@@ -73,5 +79,52 @@ describe("usePaletteItems errors (#564)", () => {
     await act(async () => item("add-task").run());
     expect(await screen.findByText("You already have 200 labels.")).toBeTruthy();
     expect(cached()).toHaveLength(1);
+  });
+});
+
+describe("usePaletteItems over an open drawer (#626)", () => {
+  beforeAll(stubModalDialogs);
+
+  function ChangedForm() {
+    useDrawerForm({ dirty: true, busy: false });
+    return null;
+  }
+  function OpenDrawer() {
+    const [open, setOpen] = useState(true);
+    return (
+      <SideDrawer
+        open={open}
+        onClose={() => setOpen(false)}
+        label="Edit task"
+        initialFocus="dialog"
+      >
+        <ChangedForm />
+      </SideDrawer>
+    );
+  }
+  const question = () => screen.queryByRole("dialog", { name: "Discard changes?" });
+
+  it.each([
+    ["opening a task", "call", "task-a", () => expect(openTaskDrawer).toHaveBeenCalledWith("a")],
+    ["a new task", "", "new-task", () => expect(openTaskDrawer).toHaveBeenCalledWith()],
+    ["going to a page", "", "go-calendar", () => expect(push).toHaveBeenCalledWith("/calendar")],
+  ])("asks before %s", async (_what, query, id, expectDone) => {
+    const { item } = setup(query);
+    render(<OpenDrawer />);
+    act(() => void item(id).run());
+    expect(question()).toBeTruthy();
+    expect(openTaskDrawer).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expectDone();
+  });
+
+  it("adds a task without a question: the drawer stays as it is", async () => {
+    const { api, item } = setup("Buy milk");
+    render(<OpenDrawer />);
+    await act(async () => item("add-task").run());
+    expect(question()).toBeNull();
+    expect(api.writes()).toEqual(["POST /api/v1/tasks"]);
   });
 });

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { ComponentProps } from "react";
+import { useState, type ComponentProps } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -44,6 +44,7 @@ beforeEach(() => {
   onClose = vi.fn<() => void>();
   onDelete = vi.fn<(task: Task) => void>();
   push.mockClear();
+  closes = false;
   onlineManager.setOnline(true);
 });
 afterEach(() => {
@@ -52,14 +53,23 @@ afterEach(() => {
   onlineManager.setOnline(true);
 });
 
-/** The form inside its drawer, which stays open so the tests can look at it after `onClose`. */
-function inDrawer(taskId: string | null) {
+/** The form inside its drawer. After `onClose` the form stays, so the tests can look at it. */
+function Drawer({ taskId }: { taskId: string | null }) {
+  const [open, setOpen] = useState(true);
+  const close = () => {
+    onClose();
+    if (closes) setOpen(false);
+  };
   return (
-    <SideDrawer open onClose={onClose} label="Task" initialFocus="dialog">
-      <TaskDrawerPanel taskId={taskId} onClose={onClose} onDelete={onDelete} />
+    <SideDrawer open={open} onClose={close} label="Task" initialFocus="dialog">
+      <TaskDrawerPanel taskId={taskId} onClose={close} onDelete={onDelete} />
     </SideDrawer>
   );
 }
+/** Set by a test that needs the drawer to really close. */
+let closes = false;
+
+const inDrawer = (taskId: string | null) => <Drawer taskId={taskId} />;
 
 /** Renders the form with its own wrapper and keeps the query client for assertions. */
 function setup(id: string | null = "a") {
@@ -314,6 +324,7 @@ describe("TaskDrawerPanel with unsaved changes (#626)", () => {
   });
 
   it("closes the drawer for the labels page, after the question if something changed", async () => {
+    closes = true;
     setup();
     await rename("Call dad");
     await userEvent.click(await screen.findByRole("link", { name: "create one" }));

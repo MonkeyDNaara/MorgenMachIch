@@ -16,6 +16,7 @@ import type { QuickAddResult } from "@/features/quick-add/lib/parseQuickAdd";
 import { tokenColor, tokenLabel } from "@/features/quick-add/lib/tokenDisplay";
 import { useTaskDrawer } from "@/features/tasks/components/drawer/TaskDrawerProvider";
 import { commandIcon } from "@/features/command-palette/components/commandIcons";
+import { leaveOpenDrawer } from "@/components/ui/SideDrawer";
 import { useToast } from "@/components/ui/ToastProvider";
 import { useAddSeries } from "@/features/quick-add/hooks/useAddSeries";
 import { newLabelsNote, withNewLabels } from "@/features/quick-add/lib/newLabels";
@@ -63,8 +64,9 @@ export function usePaletteItems(
         errorMessage: `Couldn't update “${task.title}”.`,
       });
     const context: CommandContext = {
-      navigate: (path) => router.push(path),
-      openNewTask: () => openTaskDrawer(),
+      // The palette opens over a drawer too: these leave it, after its question (#626).
+      navigate: (path) => leaveOpenDrawer(() => router.push(path)),
+      openNewTask: () => leaveOpenDrawer(() => openTaskDrawer()),
       setTheme: writeThemePreference,
     };
     const items: PaletteItem[] = COMMANDS.filter((command) => !command.ownerOnly || showLearn).map(
@@ -180,7 +182,7 @@ function taskItem(
     priority: task.priority,
     muted: done,
     rankPenalty: done ? DONE_PENALTY : 0,
-    run: () => openTaskDrawer(task.id),
+    run: () => leaveOpenDrawer(() => openTaskDrawer(task.id)),
     alternate: {
       label: done ? `Marked “${task.title}” as not done` : `Marked “${task.title}” as done`,
       // Same toggle as the card's status circle.
