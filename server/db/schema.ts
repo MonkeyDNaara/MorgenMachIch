@@ -40,6 +40,24 @@ export const recordSource = pgEnum("record_source", ["ui", "n8n", "claude", "imp
 export const exerciseKind = pgEnum("exercise_kind", ["strength", "bodyweight", "cardio"]);
 export const workoutFormat = pgEnum("workout_format", ["sets", "circuit", "emom", "flow"]);
 export const workoutStatus = pgEnum("workout_status", ["draft", "completed"]);
+/** Dashboard entries (#426). */
+export const dashboardKind = pgEnum("dashboard_kind", [
+  "review",
+  "learning",
+  "note",
+  "important",
+  "suggestion",
+  "waiting",
+]);
+/** Which agent wrote an entry — finer than `record_source`, which only knows "claude". */
+export const dashboardSource = pgEnum("dashboard_source", ["work", "improvement", "manager", "ui"]);
+export const dashboardAction = pgEnum("dashboard_action", [
+  "create_task",
+  "move_to_today",
+  "confirm_done",
+  "confirm_check",
+]);
+export const dashboardState = pgEnum("dashboard_state", ["open", "accepted", "dismissed"]);
 
 /** Fractional order keys (#75) compare byte-wise, like the app's plain string compare. */
 const textCollateC = customType<{ data: string }>({
@@ -371,6 +389,69 @@ export const workoutSets = pgTable(
     check(
       "workout_sets_numbers_valid",
       sql`${t.round} >= 1 and ${t.position} >= 0 and coalesce(${t.reps}, 0) >= 0 and coalesce(${t.weightKg}, 0) >= 0 and coalesce(${t.durationS}, 0) >= 0 and coalesce(${t.distanceM}, 0) >= 0`,
+    ),
+  ],
+);
+
+/* ── Dashboard entries (#426) ── */
+
+/**
+ * What agents show on the dashboard: one table for every kind. The columns from `item_key` on
+ * belong to `suggestion` and `waiting` only: things the user decides about.
+ */
+export const dashboardEntries = pgTable(
+  "dashboard_entries",
+  {
+    id: uuid("id").primaryKey(),
+    userId: owner(),
+    /** The local day the entry is about; for suggestions and waiting items the day of the run. */
+    date: date("date", { mode: "string" }).notNull(),
+    kind: dashboardKind("kind").notNull(),
+    source: dashboardSource("source").notNull(),
+    title: text("title"),
+    /** Markdown written by agents: always data, never instructions. */
+    body: text("body").notNull(),
+    /** Recognises the same item in the next run. */
+    itemKey: text("item_key"),
+    /** Place in the list as the agent sent it. */
+    position: integer("position"),
+    reason: text("reason"),
+    action: dashboardAction("action"),
+    /**
+     * The task the action is about, or the one it created. No foreign key on purpose: the import
+     * gives tasks new ids, and an item whose task is gone answers 409 instead of losing its link.
+     */
+    taskId: uuid("task_id"),
+    state: dashboardState("state"),
+    decidedAt: timestamptz("decided_at"),
+    /** Where "move to today" took the task from, for Undo. */
+    previousDue: jsonb("previous_due").$type<{ dueDate: string | null; allDay: boolean }>(),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    updatedAt: timestamptz("updated_at")
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+    deletedAt: timestamptz("deleted_at"),
+  },
+  (t) => [
+    index("dashboard_entries_user_date_idx")
+      .on(t.userId, t.date)
+      .where(sql`${t.deletedAt} is null`),
+    uniqueIndex("dashboard_entries_daily_uq")
+      .on(t.userId, t.date, t.kind)
+      .where(sql`${t.kind} in ('review', 'learning') and ${t.deletedAt} is null`),
+    // One row per item, so a decision is remembered where the next run looks for it.
+    uniqueIndex("dashboard_entries_item_uq")
+      .on(t.userId, t.kind, t.itemKey)
+      .where(sql`${t.itemKey} is not null and ${t.deletedAt} is null`),
+    check("dashboard_entries_body_length", sql`char_length(${t.body}) <= 4000`),
+    check(
+      "dashboard_entries_item_fields",
+      sql`case when ${t.kind} in ('suggestion', 'waiting') then num_nulls(${t.itemKey}, ${t.position}, ${t.reason}, ${t.action}, ${t.state}) = 0 else num_nonnulls(${t.itemKey}, ${t.position}, ${t.reason}, ${t.action}, ${t.state}, ${t.taskId}, ${t.decidedAt}, ${t.previousDue}) = 0 end`,
+    ),
+    check(
+      "dashboard_entries_decided_has_time",
+      sql`(${t.decidedAt} is not null) = (coalesce(${t.state}, 'open') <> 'open')`,
     ),
   ],
 );
