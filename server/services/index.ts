@@ -2,6 +2,7 @@ import "server-only";
 import { apiKeyServices } from "@/server/services/apiKeys";
 import { backupServices } from "@/server/services/backup";
 import type { ServiceContext } from "@/server/services/context";
+import { dashboardServices } from "@/server/services/dashboard";
 import { exerciseServices } from "@/server/services/exercises";
 import { labelServices } from "@/server/services/labels";
 import { occurrenceServices } from "@/server/services/occurrences";
@@ -28,7 +29,8 @@ export type { WorkoutFilter } from "@/server/services/workouts";
  *   const tasks = await s.getTasks();
  *
  * Labels and settings (#405), tasks (#406), occurrences (#312), series (#407), backup (#408),
- * exercises (#432), workouts (#507), trainings (#570), API keys (#315).
+ * exercises (#432), workouts (#507), trainings (#570), API keys (#315),
+ * dashboard entries (#426).
  */
 export function services(ctx: ServiceContext) {
   return {
@@ -43,6 +45,7 @@ export function services(ctx: ServiceContext) {
     ...workoutServices(ctx),
     ...trainingServices(ctx),
     ...apiKeyServices(ctx),
+    ...dashboardServices(ctx),
   };
 }
 

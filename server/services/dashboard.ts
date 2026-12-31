@@ -1,0 +1,331 @@
+import "server-only";
+import { and, asc, between, eq, inArray, isNull, or } from "drizzle-orm";
+import { localDayIn, startOfLocalDay } from "@/lib/domain/occurrencePlan";
+import {
+  DashboardEntrySchema,
+  DISMISSED_DAYS,
+  ITEM_KINDS,
+  LIST_MAX,
+  NOTE_KINDS,
+  type DailyEntryBody,
+  type DailyKind,
+  type DashboardEntry,
+  type DashboardItem,
+  type DashboardRange,
+  type DashboardSource,
+  type Decision,
+  type ItemKind,
+  type NoteEntryBody,
+} from "@/lib/types/dashboard";
+import { dashboardEntries, tasks } from "@/server/db/schema";
+import type { Database } from "@/server/db/types";
+import type { ServiceContext } from "@/server/services/context";
+import { ConflictError, NotFoundError, ValidationError } from "@/server/services/errors";
+import { parseRows, rowToDashboardEntry, type DashboardRow } from "@/server/services/mappers";
+import { settingsServices } from "@/server/services/settings";
+import { DASHBOARD_LOCK, isUuid, lockUserScope } from "@/server/services/shared";
+import { taskServices } from "@/server/services/tasks";
+
+const DAY_MS = 86_400_000;
+
+const REOPENED = { state: "open", decidedAt: null, previousDue: null } as const;
+
+/**
+ * Dashboard entries (#426). The routes validate the bodies and pass the `source` they read from
+ * the session or key. Every write takes one lock per user, so a run and a click never mix;
+ * a decision then locks its task, always in this order.
+ */
+export function dashboardServices(ctx: ServiceContext) {
+  const { db, userId } = ctx;
+  const live = and(eq(dashboardEntries.userId, userId), isNull(dashboardEntries.deletedAt));
+
+  const write = <T>(fn: (tx: Database) => Promise<T>): Promise<T> =>
+    db.transaction(async (tx) => {
+      await lockUserScope(tx, DASHBOARD_LOCK, userId);
+      return fn(tx);
+    });
+
+  async function requireTimeZone(tx: Database): Promise<string> {
+    const { timeZone } = await settingsServices({ ...ctx, db: tx }).getSettings();
+    if (!timeZone) {
+      throw new ValidationError("dashboard", [
+        { path: "timeZone", message: "Save the time zone in the settings first" },
+      ]);
+    }
+    return timeZone;
+  }
+
+  /**
+   * The entries of these days, plus every open suggestion and waiting item whatever its day: if
+   * the Manager didn't run for a while, its last list stays visible.
+   */
+  async function getDashboardEntries({ from, to }: DashboardRange): Promise<DashboardEntry[]> {
+    const rows = await db
+      .select()
+      .from(dashboardEntries)
+      .where(
+        and(live, or(between(dashboardEntries.date, from, to), eq(dashboardEntries.state, "open"))),
+      )
+      .orderBy(
+        asc(dashboardEntries.date),
+        asc(dashboardEntries.position),
+        asc(dashboardEntries.createdAt),
+        asc(dashboardEntries.id),
+      );
+    return parseRows(DashboardEntrySchema, "dashboard entry", rows.map(rowToDashboardEntry));
+  }
+
+  /** The one review or learning entry of a day: created, or replaced by the newer text. */
+  async function putDailyEntry(
+    date: string,
+    kind: DailyKind,
+    { title, body }: DailyEntryBody,
+    source: DashboardSource,
+  ): Promise<DashboardEntry> {
+    return write(async (tx) => {
+      const [updated] = await tx
+        .update(dashboardEntries)
+        .set({ title, body, source, updatedAt: new Date() })
+        .where(and(live, eq(dashboardEntries.date, date), eq(dashboardEntries.kind, kind)))
+        .returning();
+      if (updated) return rowToDashboardEntry(updated);
+      const [row] = await tx
+        .insert(dashboardEntries)
+        .values({ id: crypto.randomUUID(), userId, date, kind, title, body, source })
+        .returning();
+      return rowToDashboardEntry(row);
+    });
+  }
+
+  async function createDashboardEntry(
+    entry: NoteEntryBody,
+    source: DashboardSource,
+  ): Promise<DashboardEntry> {
+    const [row] = await db
+      .insert(dashboardEntries)
+      .values({ ...entry, id: crypto.randomUUID(), userId, source })
+      .returning();
+    return rowToDashboardEntry(row);
+  }
+
+  /**
+   * Soft delete of a note or important item. Any other kind is a 404: deleting a suggestion
+   * would also delete the memory that it was dismissed.
+   */
+  async function deleteDashboardEntry(id: string): Promise<void> {
+    if (!isUuid(id)) throw new NotFoundError("dashboard entry", id);
+    const now = new Date();
+    const deleted = await db
+      .update(dashboardEntries)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(and(live, eq(dashboardEntries.id, id), inArray(dashboardEntries.kind, NOTE_KINDS)))
+      .returning({ id: dashboardEntries.id });
+    if (deleted.length === 0) throw new NotFoundError("dashboard entry", id);
+  }
+
+  async function checkTasks(tx: Database, items: DashboardItem[]): Promise<void> {
+    const taskIds = items.flatMap((item) => ("taskId" in item ? [item.taskId] : []));
+    if (taskIds.length === 0) return;
+    const rows = await tx
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(and(eq(tasks.userId, userId), isNull(tasks.deletedAt), inArray(tasks.id, taskIds)));
+    const known = new Set(rows.map((row) => row.id));
+    const issues = items.flatMap((item, i) =>
+      "taskId" in item && !known.has(item.taskId.toLowerCase())
+        ? [{ path: `items.${i}.taskId`, message: "Unknown task" }]
+        : [],
+    );
+    if (issues.length > 0) throw new ValidationError("dashboard", issues);
+  }
+
+  /**
+   * Replaces the open list of one kind in one step and returns it. An item is recognised by its
+   * key: an open one keeps its id, an accepted one never comes back, a dismissed one only after
+   * 30 days.
+   */
+  async function replaceDashboardItems(
+    kind: ItemKind,
+    items: DashboardItem[],
+    source: DashboardSource,
+    now: Date = new Date(),
+  ): Promise<DashboardEntry[]> {
+    return write(async (tx) => {
+      const date = localDayIn(await requireTimeZone(tx), now);
+      await checkTasks(tx, items);
+      const ofKind = and(live, eq(dashboardEntries.kind, kind));
+      const existing = await tx.select().from(dashboardEntries).where(ofKind);
+      const byKey = new Map(existing.map((row) => [row.itemKey, row]));
+      const dismissedUntil = now.getTime() - DISMISSED_DAYS * DAY_MS;
+
+      const sent = new Set(items.map((item) => item.key));
+      const dropped = existing.filter((row) => row.state === "open" && !sent.has(row.itemKey!));
+      if (dropped.length > 0) {
+        await tx.delete(dashboardEntries).where(
+          inArray(
+            dashboardEntries.id,
+            dropped.map((row) => row.id),
+          ),
+        );
+      }
+
+      for (const [position, item] of items.entries()) {
+        const row = byKey.get(item.key);
+        if (row?.state === "accepted") continue;
+        if (row?.decidedAt && row.decidedAt.getTime() > dismissedUntil) continue;
+        const values = {
+          date,
+          source,
+          title: item.title,
+          body: "body" in item ? item.body : "",
+          position,
+          reason: item.reason,
+          action: item.action,
+          taskId: "taskId" in item ? item.taskId : null,
+          updatedAt: now,
+          ...REOPENED,
+        };
+        if (row) {
+          await tx.update(dashboardEntries).set(values).where(eq(dashboardEntries.id, row.id));
+        } else {
+          await tx
+            .insert(dashboardEntries)
+            .values({ ...values, id: crypto.randomUUID(), userId, kind, itemKey: item.key });
+        }
+      }
+
+      const open = await tx
+        .select()
+        .from(dashboardEntries)
+        .where(and(ofKind, eq(dashboardEntries.state, "open")))
+        .orderBy(asc(dashboardEntries.position));
+      return open.map(rowToDashboardEntry);
+    });
+  }
+
+  /** The entry's task, locked until the decision is stored; 409 when it is gone. */
+  async function lockEntryTask(tx: Database, entry: DashboardRow) {
+    const [task] = entry.taskId
+      ? await tx
+          .select()
+          .from(tasks)
+          .where(and(eq(tasks.userId, userId), isNull(tasks.deletedAt), eq(tasks.id, entry.taskId)))
+          .for("update")
+      : [];
+    if (!task) throw new ConflictError("The task no longer exists.");
+    return task;
+  }
+
+  /** Does what the item proposes and returns what Undo needs to know. */
+  async function applyAction(
+    tx: Database,
+    entry: DashboardRow,
+    now: Date,
+  ): Promise<Partial<Pick<DashboardRow, "taskId" | "previousDue">>> {
+    const taskApi = taskServices({ ...ctx, db: tx });
+    if (entry.action === "confirm_check") return {};
+    if (entry.action === "create_task") {
+      const task = await taskApi.createTask({
+        title: entry.title ?? "",
+        ...(entry.body && { notes: entry.body }),
+        priority: "none",
+        dueDate: null,
+        allDay: false,
+        labelIds: [],
+        subtasks: [],
+        seriesId: null,
+      });
+      return { taskId: task.id };
+    }
+    const task = await lockEntryTask(tx, entry);
+    if (task.status !== "open") throw new ConflictError("The task is no longer open.");
+    if (entry.action === "confirm_done") {
+      await taskApi.updateTask(task.id, { status: "done" });
+      return {};
+    }
+    const today = startOfLocalDay(await requireTimeZone(tx), now).toISOString();
+    await taskApi.updateTask(task.id, { dueDate: today, allDay: true });
+    return {
+      previousDue: { dueDate: task.dueDate?.toISOString() ?? null, allDay: task.allDay },
+    };
+  }
+
+  /** Takes the action back; 409 when the task was changed since, so no later edit is lost. */
+  async function revertAction(tx: Database, entry: DashboardRow): Promise<void> {
+    if (entry.action === "confirm_check") return;
+    const taskApi = taskServices({ ...ctx, db: tx });
+    const task = await lockEntryTask(tx, entry);
+    if (entry.decidedAt === null || task.updatedAt > entry.decidedAt) {
+      throw new ConflictError("The task was changed since.");
+    }
+    if (entry.action === "create_task") await taskApi.deleteTask(task.id);
+    else if (entry.action === "confirm_done") await taskApi.updateTask(task.id, { status: "open" });
+    else if (entry.previousDue) await taskApi.updateTask(task.id, entry.previousDue);
+  }
+
+  /** Undo after a newer run must not push the list over its limit. */
+  async function checkRoom(tx: Database, kind: ItemKind): Promise<void> {
+    const open = await tx.$count(
+      dashboardEntries,
+      and(live, eq(dashboardEntries.kind, kind), eq(dashboardEntries.state, "open")),
+    );
+    if (open >= LIST_MAX[kind]) throw new ConflictError("The list is full by now.");
+  }
+
+  /**
+   * The user's decision about a suggestion or waiting item; the task change and the entry are
+   * stored together or not at all. Repeating the same decision returns the entry unchanged, so
+   * a double click does it once.
+   */
+  async function decideDashboardEntry(
+    id: string,
+    decision: Decision,
+    now: Date = new Date(),
+  ): Promise<DashboardEntry> {
+    if (!isUuid(id)) throw new NotFoundError("dashboard entry", id);
+    return write(async (tx) => {
+      const own = and(live, eq(dashboardEntries.id, id));
+      const [entry] = await tx.select().from(dashboardEntries).where(own);
+      if (!entry) throw new NotFoundError("dashboard entry", id);
+      const kind = ITEM_KINDS.find((itemKind) => itemKind === entry.kind);
+      if (!kind) {
+        throw new ValidationError("decision", [
+          { path: "decision", message: "Only suggestions and waiting items can be decided" },
+        ]);
+      }
+
+      const target = ({ accept: "accepted", dismiss: "dismissed", undo: "open" } as const)[
+        decision
+      ];
+      if (entry.state === target) return rowToDashboardEntry(entry);
+
+      let changes: Partial<DashboardRow>;
+      if (target === "open") {
+        await checkRoom(tx, kind);
+        if (entry.state === "accepted") await revertAction(tx, entry);
+        changes = { ...REOPENED, ...(entry.action === "create_task" && { taskId: null }) };
+      } else {
+        if (entry.state !== "open") throw new ConflictError("This was already decided.");
+        const applied = target === "accepted" ? await applyAction(tx, entry, now) : {};
+        // After the task's own change: Undo compares the two times.
+        changes = { state: target, decidedAt: new Date(), ...applied };
+      }
+      const [row] = await tx
+        .update(dashboardEntries)
+        .set({ ...changes, updatedAt: new Date() })
+        .where(own)
+        .returning();
+      if (!row) throw new NotFoundError("dashboard entry", id);
+      return rowToDashboardEntry(row);
+    });
+  }
+
+  return {
+    getDashboardEntries,
+    putDailyEntry,
+    createDashboardEntry,
+    deleteDashboardEntry,
+    replaceDashboardItems,
+    decideDashboardEntry,
+  };
+}

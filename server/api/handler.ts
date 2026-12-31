@@ -12,15 +12,16 @@ import type { RecordSource } from "@/server/services/context";
 
 /**
  * What a route needs (#455, #315). Sessions may use every route. An API key needs the
- * scope of the same name (`read`, `write`, `health:read`); `delete` and `session` routes
+ * scope of the same name (`read`, `write`, `health:read`, `dashboard:write`); `delete` and `session` routes
  * are never open to keys (decisions 5 and 2 of #315: no deletes, training writes and the
  * key management only with a session).
  */
-export type Access = "read" | "write" | "health:read" | "delete" | "session";
+export type Access = "read" | "write" | "health:read" | "dashboard:write" | "delete" | "session";
 
-/** How the request signed in: the app's session, or an API key with its scopes. */
+/** How the request signed in: the app's session, or an API key with its name and scopes. */
 export type Credential =
-  { kind: "session" } | { kind: "key"; keyId: string; scopes: readonly ApiKeyScope[] };
+  | { kind: "session" }
+  | { kind: "key"; keyId: string; name: string; scopes: readonly ApiKeyScope[] };
 
 /** Whether the credential may use a route that needs `access`. */
 export function canAccess(credential: Credential, access: Access): boolean {
@@ -105,7 +106,7 @@ export function createHandler(deps: HandlerDeps) {
       ok: true,
       userId: key.userId,
       source: key.source,
-      credential: { kind: "key", keyId: key.keyId, scopes: key.scopes },
+      credential: { kind: "key", keyId: key.keyId, name: key.name, scopes: key.scopes },
     };
   }
 

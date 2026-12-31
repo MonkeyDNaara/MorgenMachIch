@@ -35,6 +35,7 @@ vi.mock("@/server/api/handle", async () => {
           secret === `mmi_${"a".repeat(43)}` && state.userId
             ? {
                 keyId: "key-1",
+                name: "manager-agent",
                 userId: state.userId,
                 scopes: [...API_KEY_SCOPES],
                 source: "claude" as const,
@@ -145,7 +146,9 @@ describe("docs/API.md ↔ route files (#310)", () => {
   it("uses only the documented access levels", () => {
     const levels = new Set(endpoints.map((e) => e.access));
     for (const level of levels) {
-      expect(["read", "write", "delete", "session", "health:read"]).toContain(level);
+      expect(["read", "write", "delete", "session", "health:read", "dashboard:write"]).toContain(
+        level,
+      );
     }
   });
 });

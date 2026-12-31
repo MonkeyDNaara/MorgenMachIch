@@ -7,7 +7,10 @@ export const SCOPE_INFO: Record<ApiKeyScope, { label: string; hint: string; plan
   write: { label: "write", hint: "Create and change tasks, labels and settings — never delete" },
   "health:read": { label: "health:read", hint: "Read trainings and exercises" },
   "health:write": { label: "health:write", hint: "No endpoints yet", planned: true },
-  "dashboard:write": { label: "dashboard:write", hint: "No endpoints yet", planned: true },
+  "dashboard:write": {
+    label: "dashboard:write",
+    hint: "Write dashboard entries; the key's name must be work-agent, improvement-agent or manager-agent",
+  },
 };
 
 /** The scopes the create dialog offers: health scopes only to the owner (decision of #524). */

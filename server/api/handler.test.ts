@@ -26,7 +26,12 @@ const signedIn = { ok: true as const, userId: USER, source: "ui" as const };
 const noParams = { params: Promise.resolve({}) };
 
 describe("canAccess (#455, #315)", () => {
-  const key = (...scopes: ApiKeyScope[]): Credential => ({ kind: "key", keyId: KEY, scopes });
+  const key = (...scopes: ApiKeyScope[]): Credential => ({
+    kind: "key",
+    keyId: KEY,
+    name: "manager-agent",
+    scopes,
+  });
 
   it("lets sessions use every route", () => {
     for (const access of ["read", "write", "health:read", "delete", "session"] as const) {
@@ -134,7 +139,7 @@ describe("API keys in the handler (#315)", () => {
       keys: {
         authenticate: vi.fn(async (secret: string) =>
           secret === SECRET
-            ? { keyId: KEY, userId: USER, scopes, source: "claude" as const }
+            ? { keyId: KEY, name: "manager-agent", userId: USER, scopes, source: "claude" as const }
             : null,
         ),
         limiter: createRateLimiter({ limit, windowMs: 60_000 }),
@@ -225,6 +230,7 @@ describe("parallel requests per user (#609)", () => {
       keys: {
         authenticate: async () => ({
           keyId: KEY,
+          name: "manager-agent",
           userId: USER,
           scopes: ["read"],
           source: "claude",

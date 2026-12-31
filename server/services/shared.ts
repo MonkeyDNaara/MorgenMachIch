@@ -22,6 +22,9 @@ export async function lockUserScope(tx: Database, scope: string, userId: string)
   await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`${scope}:${userId}`}, 0))`);
 }
 
+/** `lockUserScope` scope of everything that writes dashboard entries (#426). */
+export const DASHBOARD_LOCK = "dashboard_entries";
+
 /**
  * Label ids sent for a task or series (#406, #407): another user's or an unknown id is
  * refused (`ForbiddenError`), an own label that was deleted meanwhile (stale tab, second
