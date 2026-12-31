@@ -1,11 +1,13 @@
 import "server-only";
-import { and, count, eq, isNull } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull } from "drizzle-orm";
 import type { BackupData } from "@/lib/domain/backup";
 import { NOTES_MAX } from "@/lib/types/api";
 import { localDayIn } from "@/lib/domain/occurrencePlan";
 import { IsoDateTimeSchema, type Task } from "@/lib/types";
+import { BACKUP_DASHBOARD_KINDS, BackupDashboardEntrySchema } from "@/lib/types/dashboard";
 import {
   appSettings,
+  dashboardEntries,
   exercises,
   labels,
   seriesLabels,
@@ -22,6 +24,8 @@ import { ValidationError } from "@/server/services/errors";
 import { labelServices } from "@/server/services/labels";
 import {
   labelToRow,
+  parseRows,
+  rowToDashboardEntry,
   seriesToRow,
   subtasksToRows,
   taskToRow,
@@ -31,6 +35,7 @@ import {
 import { occurrenceServices } from "@/server/services/occurrences";
 import { seriesServices } from "@/server/services/series";
 import { settingsServices } from "@/server/services/settings";
+import { DASHBOARD_LOCK, lockUserScope } from "@/server/services/shared";
 import { taskServices } from "@/server/services/tasks";
 import { loggableError } from "@/server/db/loggableError";
 
@@ -51,7 +56,12 @@ const STATUS_RANK: Record<Task["status"], number> = { done: 0, skipped: 1, open:
 const MAX_PROBLEMS = 20;
 
 /** Rows one import may carry (#544): enough for years of tasks, small enough for 512 MB. */
-export const IMPORT_MAX = { tasks: 5_000, taskSeries: 500, labels: 200 } as const;
+export const IMPORT_MAX = {
+  tasks: 5_000,
+  taskSeries: 500,
+  labels: 200,
+  dashboardEntries: 5_000,
+} as const;
 
 /** The domain rule (#548); `parseBackup` has already normalised older forms. */
 const isDate = (value: string) => IsoDateTimeSchema.safeParse(value).success;
@@ -73,6 +83,7 @@ export function backupProblems(data: BackupData): string[] {
     ["tasks", "tasks", data.tasks.length],
     ["series", "taskSeries", data.taskSeries.length],
     ["labels", "labels", data.labels.length],
+    ["dashboard entries", "dashboardEntries", data.dashboardEntries?.length ?? 0],
   ] as const;
   for (const [word, kind, length] of kinds) {
     if (length > IMPORT_MAX[kind]) {
@@ -112,9 +123,14 @@ export function backupProblems(data: BackupData): string[] {
 /** Backup services (#408). */
 export function backupServices(ctx: ServiceContext) {
   const { db, userId } = ctx;
+  /** Suggestions and waiting items are replaced daily, so no backup contains them (#426). */
+  const backedUpEntries = and(
+    eq(dashboardEntries.userId, userId),
+    inArray(dashboardEntries.kind, BACKUP_DASHBOARD_KINDS),
+  );
 
   /**
-   * Everything the user has, in the backup shape (format v3 unchanged): soft-deleted rows
+   * Everything the user has, in the backup shape: soft-deleted rows
    * aren't exported, and neither is the time zone. One repeatable-read transaction, so the
    * tables are a consistent snapshot.
    */
@@ -129,11 +145,21 @@ export function backupServices(ctx: ServiceContext) {
           labelServices(txCtx).getLabels(),
           settingsServices(txCtx).getSettings(),
         ]);
+        const entryRows = await tx
+          .select()
+          .from(dashboardEntries)
+          .where(and(backedUpEntries, isNull(dashboardEntries.deletedAt)))
+          .orderBy(asc(dashboardEntries.date), asc(dashboardEntries.createdAt));
         return {
           tasks: taskList,
           taskSeries: seriesList,
           labels: labelList,
           settings: { id: "app", statsSince: settings.statsSince },
+          dashboardEntries: parseRows(
+            BackupDashboardEntrySchema,
+            "dashboard entry",
+            entryRows.map(rowToDashboardEntry),
+          ),
         };
       },
       { isolationLevel: "repeatable read" },
@@ -204,13 +230,14 @@ export function backupServices(ctx: ServiceContext) {
   }
 
   /**
-   * Wipes every task, series, label, training, session and exercise of the user (#597) — a
+   * Wipes every task, series, label, dashboard entry, training, session and exercise of the user (#597) — a
    * **hard** delete, the one exception to soft delete (the user asked for it to be gone). The
    * settings row stays with its time zone; the stats start date is reset (#226).
    */
   async function deleteAllData(): Promise<void> {
     await db.transaction(async (tx) => {
       await wipe(tx, null);
+      await tx.delete(dashboardEntries).where(eq(dashboardEntries.userId, userId));
       // Sets and the exercises of a training cascade.
       await tx.delete(workouts).where(eq(workouts.userId, userId));
       await tx.delete(trainings).where(eq(trainings.userId, userId));
@@ -221,7 +248,8 @@ export function backupServices(ctx: ServiceContext) {
 
   /**
    * Replaces the user's tasks, series and labels with a backup, atomically: a failure leaves
-   * the old data exactly as it was. Training data isn't part of a backup, so it stays (#597).
+   * the old data exactly as it was. Training data isn't part of a backup, so it stays (#597);
+   * so do suggestions, waiting items and, with a file before v4, all dashboard entries (#426).
    *
    * - `data` must come from `parseBackup` (rows, references) — the route parses the body once
    *   and hands the result over (#544); here only `backupProblems` (dates, caps) runs.
@@ -318,7 +346,17 @@ export function backupServices(ctx: ServiceContext) {
       );
     }
 
+    const entryRows = backup.dashboardEntries?.map((entry) => ({
+      ...entry,
+      id: crypto.randomUUID(),
+      userId,
+      createdAt: new Date(entry.createdAt),
+      updatedAt: new Date(entry.updatedAt),
+    }));
+
     await db.transaction(async (tx) => {
+      // Before the tasks: a decision takes this lock first and a task second.
+      await lockUserScope(tx, DASHBOARD_LOCK, userId);
       await wipe(tx, backup.settings.statsSince ? new Date(backup.settings.statsSince) : null);
       for (const rows of chunks(labelRows)) await tx.insert(labels).values(rows);
       for (const rows of chunks(seriesRows)) await tx.insert(taskSeries).values(rows);
@@ -326,6 +364,10 @@ export function backupServices(ctx: ServiceContext) {
       for (const rows of chunks(taskRows)) await tx.insert(tasks).values(rows);
       for (const rows of chunks(subtaskRows)) await tx.insert(subtasks).values(rows);
       for (const rows of chunks(taskLabelRows)) await tx.insert(taskLabels).values(rows);
+      if (entryRows) {
+        await tx.delete(dashboardEntries).where(backedUpEntries);
+        for (const rows of chunks(entryRows)) await tx.insert(dashboardEntries).values(rows);
+      }
       await markReset(tx, "data");
     });
 

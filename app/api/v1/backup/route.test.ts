@@ -35,6 +35,7 @@ vi.mock("@/server/api/handle", async () => {
           secret === `mmi_${"a".repeat(43)}` && state.userId
             ? {
                 keyId: "key-1",
+                name: "manager-agent",
                 userId: state.userId,
                 scopes: ["read", "write"],
                 source: "claude" as const,
@@ -157,7 +158,13 @@ describe("GET /api/v1/backup", () => {
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     const file = await response.json();
     expect(file).toMatchObject({ app: BACKUP_APP_NAME, version: BACKUP_VERSION });
-    expect(Object.keys(file.data).sort()).toEqual(["labels", "settings", "taskSeries", "tasks"]);
+    expect(Object.keys(file.data).sort()).toEqual([
+      "dashboardEntries",
+      "labels",
+      "settings",
+      "taskSeries",
+      "tasks",
+    ]);
     expect(file.data.settings.statsSince).toBe("2026-09-01T00:00:00.000Z");
   });
 

@@ -4,6 +4,7 @@ import { LABEL_COLOR_HEXES } from "@/lib/constants/labelColors";
 import { localDayIn } from "@/lib/domain/occurrencePlan";
 import { makeTask } from "@/lib/test/factories";
 import {
+  dashboardEntries,
   exercises,
   labels,
   subtasks,
@@ -43,6 +44,7 @@ beforeEach(async () => {
 });
 
 type SoftDeleted =
+  | typeof dashboardEntries
   | typeof tasks
   | typeof taskSeries
   | typeof labels
@@ -97,6 +99,19 @@ describe("purgeDeleted", () => {
     await expect(me.restoreTask(task.id)).rejects.toThrow(NotFoundError);
   });
 
+  it("removes a dashboard entry deleted more than 30 days ago, keeps newer and live ones (#426)", async () => {
+    const note = (body: string) =>
+      me.createDashboardEntry({ date: "2026-12-01", kind: "note", title: null, body }, "ui");
+    const [old, recent, live] = [await note("old"), await note("recent"), await note("live")];
+    await deletedAgo(dashboardEntries, old.id, 30 * DAY + 60_000);
+    await deletedAgo(dashboardEntries, recent.id, 29 * DAY);
+
+    expect((await purgeDeleted(db)).dashboardEntries).toBe(1);
+    expect(await exists(dashboardEntries, old.id)).toBe(false);
+    expect(await exists(dashboardEntries, recent.id)).toBe(true);
+    expect(await exists(dashboardEntries, live.id)).toBe(true);
+  });
+
   it("keeps rows up to exactly 30 days, and those can still be restored", async () => {
     const now = new Date();
     const task = await me.createTask(makeTask({ title: "Recent" }));
@@ -145,9 +160,19 @@ describe("purgeDeleted", () => {
     await deletedAgo(tasks, theirs.id, 31 * DAY);
     await deletedAgo(labels, label.id, 31 * DAY);
 
-    expect(await purgeDeleted(db)).toEqual({ tasks: 2, taskSeries: 0, labels: 1 });
+    expect(await purgeDeleted(db)).toEqual({
+      tasks: 2,
+      taskSeries: 0,
+      labels: 1,
+      dashboardEntries: 0,
+    });
     expect((await other.getTasks()).map((t) => t.id)).toEqual([kept.id]);
-    expect(await purgeDeleted(db)).toEqual({ tasks: 0, taskSeries: 0, labels: 0 });
+    expect(await purgeDeleted(db)).toEqual({
+      tasks: 0,
+      taskSeries: 0,
+      labels: 0,
+      dashboardEntries: 0,
+    });
   });
 
   it.each([

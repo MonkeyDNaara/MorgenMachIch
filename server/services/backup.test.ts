@@ -11,7 +11,15 @@ import {
 } from "@/lib/domain/backup";
 import { makeLabel, makeSeries, makeTask } from "@/lib/test/factories";
 import { DEFAULT_APP_SETTINGS } from "@/lib/types";
-import { appSettings, exercises, labels, tasks, trainings, workouts } from "@/server/db/schema";
+import {
+  appSettings,
+  dashboardEntries,
+  exercises,
+  labels,
+  tasks,
+  trainings,
+  workouts,
+} from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
 import { backupProblems, backupServices, IMPORT_MAX } from "@/server/services/backup";
 import { NOTES_MAX } from "@/lib/types/api";
@@ -418,5 +426,68 @@ describe("deleteAllData", () => {
       statsSince: null,
       occurrencesGeneratedOn: null,
     });
+  });
+});
+
+describe("dashboard entries (#426)", () => {
+  const day = "2026-12-30";
+
+  /** One entry of every kind; the review is the Improvement Agent's. */
+  async function fill(user: Awaited<ReturnType<typeof newUser>>) {
+    const api = services(user.ctx);
+    await api.putDailyEntry(day, "review", { title: "Tuesday", body: "Good day" }, "improvement");
+    await api.createDashboardEntry({ date: day, kind: "note", title: null, body: "Hi" }, "ui");
+    await api.replaceDashboardItems(
+      "suggestion",
+      [{ key: "a", title: "A", reason: "Why", action: "create_task", body: "" }],
+      "manager",
+    );
+    return api;
+  }
+  const kinds = async (id: string) =>
+    (await db.select().from(dashboardEntries).where(eq(dashboardEntries.userId, id)))
+      .map((row) => row.kind)
+      .sort();
+
+  it("exports and restores reviews and notes with their source, but no suggestions", async () => {
+    const from = await newUser("From");
+    await fill(from);
+    const exported = await from.backup.exportAll();
+    expect(exported.dashboardEntries?.map((entry) => entry.kind).sort()).toEqual([
+      "note",
+      "review",
+    ]);
+
+    const parsed = parseBackup(serializeBackup(buildBackup(exported)));
+    if (!parsed.ok) throw new Error(parsed.errors.join());
+    const to = await newUser("To");
+    await to.backup.importAll(parsed.backup.data);
+    const without = (data: BackupData) =>
+      data.dashboardEntries?.map((entry) => ({ ...entry, id: "" }));
+    expect(without(await to.backup.exportAll())).toEqual(without(exported));
+  });
+
+  it("replaces reviews and notes on import and keeps suggestions", async () => {
+    const user = await newUser();
+    await fill(user);
+    await user.backup.importAll({ ...sample(), dashboardEntries: [] });
+    expect(await kinds(user.id)).toEqual(["suggestion"]);
+  });
+
+  it("keeps every entry when the file has none of them (before v4)", async () => {
+    const user = await newUser();
+    await fill(user);
+    await user.backup.importAll(sample());
+    expect(await kinds(user.id)).toEqual(["note", "review", "suggestion"]);
+  });
+
+  it("deletes every entry with all data, only of this user", async () => {
+    const user = await newUser();
+    const other = await newUser("Other");
+    await fill(user);
+    await fill(other);
+    await user.backup.deleteAllData();
+    expect(await kinds(user.id)).toEqual([]);
+    expect(await kinds(other.id)).toHaveLength(3);
   });
 });

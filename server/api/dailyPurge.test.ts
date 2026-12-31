@@ -11,7 +11,7 @@ let schedulePurge: typeof import("@/server/api/dailyPurge").schedulePurge;
 beforeEach(async () => {
   vi.resetModules();
   ({ schedulePurge } = await import("@/server/api/dailyPurge"));
-  purgeDeleted.mockResolvedValue({ tasks: 1, taskSeries: 0, labels: 0 });
+  purgeDeleted.mockResolvedValue({ tasks: 1, taskSeries: 0, labels: 0, dashboardEntries: 0 });
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -26,7 +26,12 @@ describe("schedulePurge", () => {
     expect(purgeDeleted).not.toHaveBeenCalled();
     await after.mock.calls[0][0]();
     expect(purgeDeleted).toHaveBeenCalledWith(db, morning);
-    expect(info).toHaveBeenCalledWith(expect.any(String), { tasks: 1, taskSeries: 0, labels: 0 });
+    expect(info).toHaveBeenCalledWith(expect.any(String), {
+      tasks: 1,
+      taskSeries: 0,
+      labels: 0,
+      dashboardEntries: 0,
+    });
 
     schedulePurge(db, new Date("2026-12-25T23:59:59Z"));
     expect(after).toHaveBeenCalledTimes(1);

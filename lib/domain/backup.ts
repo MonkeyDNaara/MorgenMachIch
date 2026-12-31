@@ -10,6 +10,7 @@ import {
   type Task,
   type TaskSeries,
 } from "@/lib/types";
+import { BackupDashboardEntrySchema, type BackupDashboardEntry } from "@/lib/types/dashboard";
 
 /** Identifies a file as one of this app's backups, so importing (#162)
  * can reject an unrelated JSON file with a clear message. */
@@ -19,14 +20,17 @@ export const BACKUP_APP_NAME = "morgenmachich";
  * and teach the importer to migrate (or reject) the older versions.
  * v2 (#226) adds `settings`; v1 files import with default settings.
  * v3 (#75) adds `sortOrder` on tasks; older files import with `null`
- * (the schema's default), i.e. the Backlog keeps its priority → age order. */
-export const BACKUP_VERSION = 3;
+ * (the schema's default), i.e. the Backlog keeps its priority → age order.
+ * v4 (#426) adds `dashboardEntries`; importing an older file keeps the account's entries. */
+export const BACKUP_VERSION = 4;
 
 export type BackupData = {
   tasks: Task[];
   taskSeries: TaskSeries[];
   labels: Label[];
   settings: AppSettings;
+  /** Reviews, learning, notes and important items; missing in files before v4. */
+  dashboardEntries?: BackupDashboardEntry[];
 };
 
 export type BackupFile = {
@@ -241,6 +245,26 @@ export function parseBackup(text: string): BackupParseResult {
     errors,
   );
 
+  // Missing (files before v4, #426) stays undefined: the import then keeps the account's entries.
+  let dashboardEntries: BackupDashboardEntry[] | undefined;
+  if (Array.isArray(data.dashboardEntries)) {
+    dashboardEntries = validateRows<BackupDashboardEntry>(
+      "Dashboard entry",
+      data.dashboardEntries,
+      BackupDashboardEntrySchema,
+      errors,
+    );
+    const days = new Set<string>();
+    for (const { kind, date } of dashboardEntries) {
+      if (kind !== "review" && kind !== "learning") continue;
+      const day = `${kind}|${date}`;
+      if (days.has(day)) errors.push(`There is more than one ${kind} entry for ${date}.`);
+      days.add(day);
+    }
+  } else if (data.dashboardEntries !== undefined) {
+    errors.push("The backup's dashboard entries are invalid.");
+  }
+
   // Reference checks only make sense against rows that are themselves
   // valid; rows already reported above are not double-counted.
   const labelIds = new Set(labels.map((label) => label.id));
@@ -274,7 +298,7 @@ export function parseBackup(text: string): BackupParseResult {
       app: BACKUP_APP_NAME,
       version,
       exportedAt,
-      data: { tasks, taskSeries, labels, settings },
+      data: { tasks, taskSeries, labels, settings, ...(dashboardEntries && { dashboardEntries }) },
     },
   };
 }
