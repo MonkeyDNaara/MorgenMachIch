@@ -84,7 +84,7 @@ export default function ManagerItemRow({ entry, title, hasTask, onDecided }: Man
           {entry.body && (
             <details className="text-xs @sm:col-span-full">
               <summary className="flex min-h-11 w-fit min-w-11 cursor-pointer items-center rounded-field text-accent outline-none focus-visible:shadow-focus md:min-h-6">
-                Details
+                {entry.action === "create_task" ? "Notes, added to the task" : "Details"}
               </summary>
               <Markdown text={entry.body} className="mt-1 text-sm text-muted" />
             </details>

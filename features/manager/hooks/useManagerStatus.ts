@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiRequestError } from "@/lib/api/client";
 import { getManagerStatus, startSuggestions } from "@/lib/api/manager";
 import { invalidateWhenSettled, queryKeys } from "@/lib/api/queries";
@@ -10,6 +10,7 @@ import { suggestionsRun } from "@/features/manager/lib/managerStatus";
 const POLL_MS = 3_000;
 /** How long to look whether the run asked for has begun. */
 const START_MS = 60_000;
+const SUGGEST_KEY = ["manager", "suggest"];
 
 const STATUS = {
   queryKey: queryKeys.managerStatus,
@@ -26,6 +27,13 @@ export const useManagerStatus = (enabled = true) =>
     // While suggestions are being made, so the new lists show up by themselves.
     refetchInterval: ({ state }) => (suggestionsRun(state.data)?.ok === null ? POLL_MS : false),
   });
+
+/** Whether new suggestions are being made, from the click until the run has ended (#646). */
+export function useIsSuggesting(enabled = true): boolean {
+  const asking = useIsMutating({ mutationKey: SUGGEST_KEY }) > 0;
+  const run = suggestionsRun(useManagerStatus(enabled).data);
+  return asking || run?.ok === null;
+}
 
 /**
  * "Suggest again" (#632): starts the daily run now. It works in the background on the Mac, so this
@@ -50,6 +58,7 @@ export function useSuggestAgain() {
   }, [client, finishedAt]);
 
   const start = useMutation({
+    mutationKey: SUGGEST_KEY,
     mutationFn: async () => {
       const newest = async () =>
         suggestionsRun(await client.fetchQuery({ ...STATUS, staleTime: 0 }));
@@ -79,7 +88,7 @@ export function useSuggestAgain() {
     networkMode: "always",
   });
 
-  const isBusy = start.isPending || run?.ok === null;
+  const isBusy = useIsSuggesting();
   return {
     start: () => start.mutate(),
     isBusy,

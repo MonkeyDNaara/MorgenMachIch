@@ -130,6 +130,19 @@ describe("Manager widget (#427)", () => {
     expect(api.tasks).toEqual([]);
   });
 
+  it("says which notes a new task takes over (#646)", async () => {
+    show({
+      entries: [
+        makeEntry({ title: "Plan trip", body: "Ask for dates" }),
+        makeEntry({ kind: "waiting", action: "confirm_check", body: "How to check" }),
+      ],
+    });
+    const label = async (text: string) =>
+      (await screen.findByText(text)).closest("details")?.querySelector("summary")?.textContent;
+    expect(await label("Ask for dates")).toBe("Notes, added to the task");
+    expect(await label("How to check")).toBe("Details");
+  });
+
   it("shows HTML in an entry as text", async () => {
     const evil = "<script>alert(1)</script><img src=x onerror=alert(1)>";
     const check = { kind: "waiting", action: "confirm_check" } as const;
