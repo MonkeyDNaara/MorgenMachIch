@@ -1,4 +1,5 @@
 import "server-only";
+import { isFlagOn } from "@/lib/utils/envFlag";
 import { parseServerEnv, type ServerEnv } from "@/server/env/parseServerEnv";
 import { parseAuthEnv, type AuthEnv } from "@/server/env/parseAuthEnv";
 import { parseLearningEnv, type LearningEnv } from "@/server/env/parseLearningEnv";
@@ -29,3 +30,9 @@ export function getLearningEnv(): LearningEnv | null {
   cachedLearning ??= { env: parseLearningEnv(process.env) };
   return cachedLearning.env;
 }
+
+/**
+ * Shows the owner what the agents wrote on the dashboard (#427). Off unless `MANAGER_WIDGET` is
+ * "1" or "true", so it reaches production only after its security review.
+ */
+export const isManagerWidgetOn = (): boolean => isFlagOn(process.env.MANAGER_WIDGET);

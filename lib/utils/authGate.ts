@@ -1,3 +1,5 @@
+import { isFlagOn } from "@/lib/utils/envFlag";
+
 /**
  * The login gate in `proxy.ts` (#446), pure so it is tested without Next.
  *
@@ -20,8 +22,7 @@ export const GATED_PATHS = [
 ];
 
 export function authRequired(value: string | undefined): boolean {
-  const flag = value?.trim().toLowerCase();
-  return flag === "1" || flag === "true";
+  return isFlagOn(value);
 }
 
 export function isGatedPath(pathname: string): boolean {

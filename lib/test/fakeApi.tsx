@@ -15,6 +15,7 @@ import {
   type Task,
   type TaskSeries,
 } from "@/lib/types";
+import type { DashboardEntry, Decision } from "@/lib/types/dashboard";
 
 /**
  * Test-only stand-in for `/api/v1` (#550) — replaces the fake IndexedDB of the Dexie era for
@@ -37,6 +38,8 @@ export type FakeApi = {
   training?: { trainings: number; workouts: number; exercises: number };
   /** Dashboard entries (#426): in the backup, and suggestions / waiting items. */
   dashboard: { dashboardEntries: number; dashboardItems: number };
+  /** What `GET /dashboard` answers (#427), whatever the range. */
+  entries: DashboardEntry[];
   calls: Call[];
   /** Calls other than GET, as "METHOD path". */
   writes: () => string[];
@@ -53,7 +56,13 @@ const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 export function createFakeApi(
-  seed: { tasks?: Task[]; labels?: Label[]; series?: TaskSeries[]; settings?: AppSettings } = {},
+  seed: {
+    tasks?: Task[];
+    labels?: Label[];
+    series?: TaskSeries[];
+    settings?: AppSettings;
+    entries?: DashboardEntry[];
+  } = {},
 ) {
   const failures: { method: string; pathPart?: string; failure: Failure }[] = [];
   let gate: Promise<void> | null = null;
@@ -66,6 +75,7 @@ export function createFakeApi(
     series: [...(seed.series ?? [])],
     settings: seed.settings ?? DEFAULT_APP_SETTINGS,
     dashboard: { dashboardEntries: 0, dashboardItems: 0 },
+    entries: [...(seed.entries ?? [])],
     calls: [],
     writes: () => api.calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`),
     failNext: (method, failure = {}, pathPart) =>
@@ -115,6 +125,17 @@ export function createFakeApi(
   };
   return api;
 }
+
+const EMPTY_TASK = {
+  status: "open",
+  priority: "none",
+  allDay: false,
+  labelIds: [],
+  subtasks: [],
+  seriesId: null,
+  completedAt: null,
+  sortOrder: null,
+} satisfies Partial<Task>;
 
 function answer(
   api: FakeApi,
@@ -292,6 +313,12 @@ function answer(
     return json(201, { data: created });
   }
 
+  if (method === "GET" && path.startsWith("/api/v1/dashboard?")) {
+    return json(200, { data: api.entries });
+  }
+  const entryPath = path.match(/^\/api\/v1\/dashboard\/entries\/([^/]+)(\/decision)?$/);
+  if (entryPath) return answerEntry(api, entryPath[1], body as { decision: Decision } | undefined);
+
   const match = path.match(/^\/api\/v1\/tasks\/([^/]+)(\/restore|\/reorder)?$/);
   if (!match) return json(404, { error: { code: "not_found", message: `No route ${path}` } });
   const id = decodeURIComponent(match[1]);
@@ -316,6 +343,42 @@ function answer(
     return new Response(null, { status: 204 });
   }
   return json(405, { error: { code: "method_not_allowed", message: method } });
+}
+
+/** Decides an entry like the server (without its conflict checks), or deletes it without a body. */
+function answerEntry(api: FakeApi, id: string, body?: { decision: Decision }): Response {
+  const entry = api.entries.find((e) => e.id === id);
+  if (!entry) return json(404, { error: { code: "not_found", message: "Entry not found" } });
+  if (!body) {
+    api.entries = api.entries.filter((e) => e.id !== id);
+    return new Response(null, { status: 204 });
+  }
+  const now = new Date().toISOString();
+  const { decision } = body;
+  const next: DashboardEntry = {
+    ...entry,
+    state: ({ accept: "accepted", dismiss: "dismissed", undo: "open" } as const)[decision],
+    decidedAt: decision === "undo" ? null : now,
+    updatedAt: now,
+  };
+  const setStatus = (status: Task["status"]) => {
+    api.tasks = api.tasks.map((t) =>
+      t.id === entry.taskId ? { ...t, status, updatedAt: now } : t,
+    );
+  };
+  const undoes = decision === "undo" && entry.state === "accepted";
+  if (entry.action === "create_task" && decision === "accept") {
+    const id = crypto.randomUUID();
+    const task = { title: entry.title ?? "", dueDate: null, createdAt: now, updatedAt: now };
+    api.tasks = [...api.tasks, { ...EMPTY_TASK, ...task, id }];
+    next.taskId = id;
+  } else if (entry.action === "create_task" && undoes) {
+    api.tasks = api.tasks.filter((t) => t.id !== entry.taskId);
+    next.taskId = null;
+  } else if (entry.action === "confirm_done" && decision === "accept") setStatus("done");
+  else if (entry.action === "confirm_done" && undoes) setStatus("open");
+  api.entries = api.entries.map((e) => (e.id === id ? next : e));
+  return json(200, { data: next });
 }
 
 /**

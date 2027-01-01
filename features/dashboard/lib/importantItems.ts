@@ -1,4 +1,5 @@
 import type { Task } from "@/lib/types";
+import type { DashboardEntry } from "@/lib/types/dashboard";
 
 /**
  * When an Important task is due, relative to today:
@@ -11,10 +12,12 @@ export type ImportantWhen =
 
 /**
  * One line in the Important card (#424). A union so later sources plug in
- * without a rewrite: agent entries marked important (#427) become
- * `{ kind: "entry" }`, calendar appointments `{ kind: "event" }`.
+ * without a rewrite: agent entries marked important (#427) are
+ * `{ kind: "entry" }`, calendar appointments become `{ kind: "event" }`.
  */
-export type ImportantItem = { kind: "task"; task: Task; when: ImportantWhen };
+export type ImportantTask = { kind: "task"; task: Task; when: ImportantWhen };
+export type ImportantEntry = { kind: "entry"; entry: DashboardEntry };
+export type ImportantItem = ImportantTask | ImportantEntry;
 
 const WHEN_RANK: Record<ImportantWhen["type"], number> = { overdue: 0, time: 1, "all-day": 2 };
 
@@ -36,8 +39,8 @@ function whenOf(task: Task & { dueDate: string }, now: Date): ImportantWhen | nu
  * earlier day. Earlier days first (oldest first), then today's timed tasks
  * by time, then today's all-day tasks. Pure, `now` passed in.
  */
-export function importantItems(tasks: readonly Task[], now: Date): ImportantItem[] {
-  const items: ImportantItem[] = [];
+export function importantItems(tasks: readonly Task[], now: Date): ImportantTask[] {
+  const items: ImportantTask[] = [];
   for (const task of tasks) {
     if (task.status !== "open" || task.priority !== "high" || task.dueDate === null) continue;
     const when = whenOf({ ...task, dueDate: task.dueDate }, now);
@@ -49,4 +52,14 @@ export function importantItems(tasks: readonly Task[], now: Date): ImportantItem
       (a.task.dueDate ?? "").localeCompare(b.task.dueDate ?? "") ||
       a.task.title.localeCompare(b.task.title),
   );
+}
+
+/** What agents marked important for `today` (local `YYYY-MM-DD`), in the order it was written. */
+export function importantEntries(
+  entries: readonly DashboardEntry[],
+  today: string,
+): ImportantEntry[] {
+  return entries
+    .filter((entry) => entry.kind === "important" && entry.date === today)
+    .map((entry) => ({ kind: "entry", entry }));
 }

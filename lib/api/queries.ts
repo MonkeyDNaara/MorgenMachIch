@@ -22,6 +22,8 @@ export const queryKeys = {
   series: ["series"],
   settings: ["settings"],
   dataCounts: ["dataCounts"],
+  /** One list per range of days: `[...queryKeys.dashboard, from, to]`. */
+  dashboard: ["dashboard"],
 } as const;
 
 export const listTasks = (fetchImpl?: typeof fetch): Promise<Task[]> =>

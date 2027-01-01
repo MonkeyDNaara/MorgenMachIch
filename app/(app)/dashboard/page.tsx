@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import DashboardView from "@/features/dashboard/components/DashboardView";
 import NewTaskFromUrl from "@/features/tasks/components/NewTaskFromUrl";
 import { isOwner } from "@/server/auth/isOwner";
+import { isManagerWidgetOn } from "@/server/env";
 
 // A static title; TitleCount (#187) still adds the open-today count in front, app-wide.
 export const metadata: Metadata = {
@@ -14,7 +15,11 @@ export default async function DashboardPage() {
   return (
     <>
       <NewTaskFromUrl />
-      <DashboardView showLearn={owner} showTraining={owner} />
+      <DashboardView
+        showLearn={owner}
+        showTraining={owner}
+        showManager={owner && isManagerWidgetOn()}
+      />
     </>
   );
 }

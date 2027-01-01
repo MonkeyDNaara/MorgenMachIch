@@ -1,4 +1,5 @@
 import type { Label, RecurrenceRule, Task, TaskSeries } from "@/lib/types";
+import type { DashboardEntry } from "@/lib/types/dashboard";
 import { LABEL_COLOR_HEXES } from "@/lib/constants/labelColors";
 
 /**
@@ -44,6 +45,36 @@ export function makeTask(overrides: Partial<Task> = {}): Task {
     sortOrder: null,
     ...overrides,
   };
+}
+
+/** An open suggestion for a new task, written Fri 9 Oct 2026 08:12 local, unless overridden. */
+export function makeEntry(overrides: Partial<DashboardEntry> = {}): DashboardEntry {
+  counter += 1;
+  return {
+    id: crypto.randomUUID(),
+    date: "2026-10-09",
+    kind: "suggestion",
+    source: "manager",
+    title: "Suggestion",
+    body: "",
+    itemKey: `key-${counter}`,
+    reason: "A reason",
+    action: "create_task",
+    taskId: null,
+    state: "open",
+    decidedAt: null,
+    createdAt: localIso(2026, 10, 9, 8, 12),
+    updatedAt: localIso(2026, 10, 9, 8, 12),
+    ...overrides,
+  };
+}
+
+/** A note, review or important entry: nothing to decide. */
+export function makeNote(
+  overrides: Partial<DashboardEntry> & Pick<DashboardEntry, "kind">,
+): DashboardEntry {
+  const plain = { title: null, itemKey: null, reason: null, action: null, state: null };
+  return makeEntry({ ...plain, body: "Text", ...overrides });
 }
 
 /** An active daily all-day series starting Tue 1 Sep 2026, unless overridden. */

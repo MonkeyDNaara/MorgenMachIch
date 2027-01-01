@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { importantItems } from "@/features/dashboard/lib/importantItems";
-import { dayKey, localDate, localIso, makeTask } from "@/lib/test/factories";
+import { importantEntries, importantItems } from "@/features/dashboard/lib/importantItems";
+import { dayKey, localDate, localIso, makeNote, makeTask } from "@/lib/test/factories";
 
 // Wed 28 Oct 2026, 10:00 local.
 const NOW = localDate(2026, 10, 28, 10);
@@ -72,6 +72,26 @@ describe("importantItems (#424)", () => {
     expect(items.map((item) => [item.task.title, item.when.type])).toEqual([
       ["Sun late", "overdue"],
       ["Mon early", "time"],
+    ]);
+  });
+});
+
+describe("importantEntries (#427)", () => {
+  it("keeps only important entries of today, in the order given", () => {
+    const first = makeNote({ kind: "important", date: "2026-10-28", body: "First" });
+    const second = makeNote({ kind: "important", date: "2026-10-28", body: "Second" });
+    const items = importantEntries(
+      [
+        makeNote({ kind: "important", date: "2026-10-27" }),
+        first,
+        makeNote({ kind: "note", date: "2026-10-28" }),
+        second,
+      ],
+      "2026-10-28",
+    );
+    expect(items).toEqual([
+      { kind: "entry", entry: first },
+      { kind: "entry", entry: second },
     ]);
   });
 });

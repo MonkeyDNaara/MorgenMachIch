@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { getSettings, listLabels, listSeries, listTasks, queryKeys } from "@/lib/api/queries";
+import { listDashboardEntries } from "@/lib/api/dashboard";
 import { getDataCounts } from "@/lib/api/data";
 
 /**
@@ -29,4 +30,12 @@ export const useDataCounts = () =>
     queryKey: queryKeys.dataCounts,
     queryFn: () => getDataCounts(),
     refetchOnMount: "always",
+  });
+
+/** What the agents wrote for these local days (#427); only asked for when `enabled`. */
+export const useDashboardEntries = (from: string, to: string, enabled = true) =>
+  useQuery({
+    queryKey: [...queryKeys.dashboard, from, to],
+    queryFn: () => listDashboardEntries(from, to),
+    enabled,
   });

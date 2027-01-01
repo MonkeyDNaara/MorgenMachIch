@@ -35,3 +35,6 @@ services:
       # its data from the server (#314); set to 1 to require sign-in.
       - key: AUTH_REQUIRED
         sync: false
+      # Manager widget on the dashboard (#427), owner only: 1 = on, after its security review.
+      - key: MANAGER_WIDGET
+        sync: false
