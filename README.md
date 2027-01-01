@@ -219,7 +219,12 @@ everyone else, before anything renders and without a request to n8n.
 The menu item "Learn" (below the Tasks group, and in the command palette) uses the same check: the app layout
 calls `isLearningOwner()` and passes the result to the navigation, which never asks the proxy.
 
-## Manager chat
+## Manager widget and chat
+
+The **Manager widget** on the dashboard (#427, owner only, `MANAGER_WIDGET=1`) shows what the agents wrote through
+`/api/v1/dashboard` ([docs/API.md](./docs/API.md)): "Waiting for you" (finished agent tasks and open checks) and at most 5
+suggestions. The agent only proposes: a decision needs the owner's session, does one action and can be undone. A
+dismissed suggestion stays away for 30 days.
 
 The owner can talk to the **Manager Agent** from the app (#629). Like the learning agent it runs on
 Niko's Mac behind n8n and ngrok, and the app calls it **server side** (`server/manager/`, #631). One run
@@ -269,7 +274,7 @@ Built epic by epic — every decision is recorded in [PLANNING.md](./docs/PLANNI
 
 - **Tasks & labels:** create/edit/delete in a drawer, subtasks with progress, priorities, colour labels, filters and sorting; a Backlog for tasks without a date, with "Plan for…"
 - **Views:** /dashboard with the briefing widgets; /today with an editorial header, day progress and a week preview; /tasks with Tasks, Recurring and Backlog columns; a /calendar month view with projected future occurrences
-- **Dashboard briefing** (/dashboard, the start page): Important (urgent high-priority tasks), Yesterday (done vs. due, what was left open) and This week (completions per day, on-time rate, comparison with last week) as a grid of cards, one column on mobile
+- **Dashboard briefing** (/dashboard, the start page): Important (urgent high-priority tasks), Yesterday (done vs. due, what was left open) and This week (completions per day, on-time rate, comparison with last week) as a grid of cards, one column on mobile; for the owner also Training, Learn and the Manager widget, where agents suggest and the owner decides
 - **Recurring tasks:** daily/weekly/monthly rules (incl. "first Monday"), independent occurrences, pause, edit, three ways to delete a series
 - **Natural-language quick-add** (English + German): `Call mom fri 3pm #family !high` or `Gym every mon and thu 6pm until 31 Dec` — live-coloured tokens, ignorable chips, new labels from unknown `#tags`
 - **Command palette** (⌘K / Ctrl+K, no library): fuzzy search, page jumps, actions
@@ -285,6 +290,6 @@ Built epic by epic — every decision is recorded in [PLANNING.md](./docs/PLANNI
 - **API keys** for n8n and Claude: hashed, scoped (`read`, `write`, `health:read`, …), never allowed to delete, rate-limited and revocable at once; created, shown once and revoked in Settings
 - **Hosting:** Render in Frankfurt on [morgenmachich.de](https://morgenmachich.de)
 
-**In progress:** Hosted Database & API (#298) — the app keeps all data in the account (#314) and older browser backups are imported (#313); open: the purge of deleted rows (#412) and an OpenAPI spec (#311). Today Dashboard phase 2 (#419): entries written by agents and Apple Health.
+**In progress:** Manager Agent on the dashboard (#629): built, the chat stays off in production until its security review (#634). Today Dashboard phase 2 (#419): Apple Health is left.
 
-**Planned:** automation and a "second brain" with n8n and Claude/Obsidian (#300), feedback & admin (#323), projects with their own backlog (#435).
+**Planned:** an OpenAPI spec (#311), automation and a "second brain" with n8n and Claude/Obsidian (#300), feedback & admin (#323), projects with their own backlog (#435).
