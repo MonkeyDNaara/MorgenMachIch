@@ -44,9 +44,10 @@ export default function DatenschutzPage() {
       <p>
         Aufgaben, Labels, Wiederholungen und Einstellungen speichert die App in deinem Konto in
         einer Datenbank von Neon, Inc. Die Server stehen in Frankfurt am Main (AWS Europe Central
-        1). Nur du kannst über dein Konto auf diese Daten zugreifen. API-Schlüssel, die du für
-        eigene Automatisierungen anlegst, werden nur als Hash gespeichert und lassen sich jederzeit
-        widerrufen.
+        1). Dazu kommen Dashboard-Einträge: Rückblicke, Hinweise, Notizen und Vorschläge, die du
+        oder deine Automatisierungen über die API anlegen. Nur du kannst über dein Konto auf diese
+        Daten zugreifen. API-Schlüssel, die du für eigene Automatisierungen anlegst, werden nur als
+        Hash gespeichert und lassen sich jederzeit widerrufen.
       </p>
 
       <h2>Im Browser</h2>
@@ -86,17 +87,18 @@ export default function DatenschutzPage() {
       <h2>Export und Löschen</h2>
       <p>
         Unter Einstellungen → „Export backup“ lädst du deine Aufgaben, Labels, Wiederholungen und
-        Einstellungen als Datei herunter. „Delete all data“ löscht alle Aufgaben, Labels und
-        Wiederholungen sofort und endgültig. Trainingsdaten gibt es derzeit nur im Konto des
-        Betreibers: „Delete all data“ löscht sie mit, der Export enthält sie nicht.
+        Einstellungen als Datei herunter, dazu Rückblicke, Hinweise und Notizen vom Dashboard, aber
+        keine Vorschläge und wartenden Punkte. „Delete all data“ löscht alle Aufgaben, Labels,
+        Wiederholungen und Dashboard-Einträge sofort und endgültig. Trainingsdaten gibt es derzeit
+        nur im Konto des Betreibers: „Delete all data“ löscht sie mit, der Export enthält sie nicht.
       </p>
       <p>
-        Einzeln gelöschte Aufgaben, Labels und Wiederholungen sind zunächst nur als gelöscht
-        markiert. Nach 30 Tagen entfernt eine automatische Bereinigung sie endgültig; sie läuft
-        einmal am Tag, sobald die App genutzt wird. Ein einzeln gelöschter Termin einer Wiederholung
-        bleibt mindestens 30 Tage und bis sein Datum vorbei ist markiert, damit er nicht neu
-        angelegt wird. Einzeln gelöschte Trainingsdaten bleiben gespeichert, bis du „Delete all
-        data“ nutzt.
+        Einzeln gelöschte Aufgaben, Labels, Wiederholungen und Dashboard-Einträge sind zunächst nur
+        als gelöscht markiert. Nach 30 Tagen entfernt eine automatische Bereinigung sie endgültig;
+        sie läuft einmal am Tag, sobald die App genutzt wird. Ein einzeln gelöschter Termin einer
+        Wiederholung bleibt mindestens 30 Tage und bis sein Datum vorbei ist markiert, damit er
+        nicht neu angelegt wird. Einzeln gelöschte Trainingsdaten bleiben gespeichert, bis du
+        „Delete all data“ nutzt.
       </p>
       <p>
         Um dein Konto selbst zu löschen, schreib eine E-Mail an die oben genannte Adresse; ich
