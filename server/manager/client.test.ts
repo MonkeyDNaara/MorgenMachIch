@@ -43,6 +43,7 @@ describe("callManager (#631)", () => {
     ["not_found", 404, "not_found"],
     ["invalid", 422, "validation"],
     ["off", 503, "manager_offline"],
+    ["failed", 502, "manager_bad_answer"],
   ])("maps the refusal %s to %i %s", async (error, status, code) => {
     expect(await failure(answer(JSON.stringify({ ok: false, error })))).toEqual([status, code]);
   });

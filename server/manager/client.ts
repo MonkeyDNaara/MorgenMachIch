@@ -14,7 +14,10 @@ export const MANAGER_TIMEOUT_MS = 20_000;
 
 const AnswerSchema = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(true), data: z.unknown() }),
-  z.object({ ok: z.literal(false), error: z.enum(["invalid", "not_found", "off", "running"]) }),
+  z.object({
+    ok: z.literal(false),
+    error: z.enum(["invalid", "not_found", "off", "running", "failed"]),
+  }),
 ]);
 
 const offline = () =>
@@ -25,17 +28,26 @@ const REFUSALS = {
   not_found: () => managerRunNotFound(),
   off: offline,
   running: () => new ApiError(409, "conflict", "The Manager is still working."),
+  /** The script itself broke; the kind of error is in its run log on the Mac. */
+  failed: () => {
+    console.error("[manager] the script failed");
+    return badAnswer();
+  },
 };
 
 export function managerRunNotFound(): ApiError {
   return new ApiError(404, "not_found", "That message doesn't exist.");
 }
 
-function badAnswer(action: string, issues: z.core.$ZodIssue[]): ApiError {
+function badAnswer(): ApiError {
+  return new ApiError(502, "manager_bad_answer", "The Manager sent an unexpected answer.");
+}
+
+function brokenContract(action: string, issues: z.core.$ZodIssue[]): ApiError {
   // Paths and codes only: an issue's message or input could hold chat text.
   const where = issues.map((issue) => `${issue.path.join(".")} ${issue.code}`);
   console.error(`[manager] ${action}: unexpected answer`, where);
-  return new ApiError(502, "manager_bad_answer", "The Manager sent an unexpected answer.");
+  return badAnswer();
 }
 
 type CallOptions = { fetchImpl?: typeof fetch; timeoutMs?: number };
@@ -46,7 +58,7 @@ type CallOptions = { fetchImpl?: typeof fetch; timeoutMs?: number };
  *
  * - `{ ok: true, data }` → the parsed data
  * - `{ ok: false, error }` → 409 `conflict` (one is running), 404, 422, or 503 when switched off
- * - JSON that breaks the contract → 502 `manager_bad_answer`
+ * - JSON that breaks the contract, or a script that failed → 502 `manager_bad_answer`
  * - everything else → 503 `manager_offline`: timeout, network error, any non-2xx (wrong key, workflow
  *   not published) or no JSON (offline ngrok sends HTML)
  */
@@ -85,9 +97,9 @@ export async function callManager<T>(
   }
 
   const answer = AnswerSchema.safeParse(json);
-  if (!answer.success) throw badAnswer(request.action, answer.error.issues);
+  if (!answer.success) throw brokenContract(request.action, answer.error.issues);
   if (!answer.data.ok) throw REFUSALS[answer.data.error]();
   const data = schema.safeParse(answer.data.data);
-  if (!data.success) throw badAnswer(request.action, data.error.issues);
+  if (!data.success) throw brokenContract(request.action, data.error.issues);
   return data.data;
 }
