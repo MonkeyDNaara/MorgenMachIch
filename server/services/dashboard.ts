@@ -1,6 +1,6 @@
 import "server-only";
 import { and, asc, between, eq, inArray, isNull, or } from "drizzle-orm";
-import { localDayIn, startOfLocalDay } from "@/lib/domain/occurrencePlan";
+import { localDayIn, sameTimeToday, startOfLocalDay } from "@/lib/domain/occurrencePlan";
 import {
   DashboardEntrySchema,
   DISMISSED_DAYS,
@@ -27,6 +27,9 @@ import { DASHBOARD_LOCK, isUuid, lockUserScope } from "@/server/services/shared"
 import { taskServices } from "@/server/services/tasks";
 
 const DAY_MS = 86_400_000;
+
+/** What an accept acts on. */
+const SEEN_FIELDS = ["title", "body", "action", "taskId"] as const;
 
 const REOPENED = { state: "open", decidedAt: null, previousDue: null } as const;
 
@@ -101,11 +104,13 @@ export function dashboardServices(ctx: ServiceContext) {
     entry: NoteEntryBody,
     source: DashboardSource,
   ): Promise<DashboardEntry> {
-    const [row] = await db
-      .insert(dashboardEntries)
-      .values({ ...entry, id: crypto.randomUUID(), userId, source })
-      .returning();
-    return rowToDashboardEntry(row);
+    return write(async (tx) => {
+      const [row] = await tx
+        .insert(dashboardEntries)
+        .values({ ...entry, id: crypto.randomUUID(), userId, source })
+        .returning();
+      return rowToDashboardEntry(row);
+    });
   }
 
   /**
@@ -115,11 +120,13 @@ export function dashboardServices(ctx: ServiceContext) {
   async function deleteDashboardEntry(id: string): Promise<void> {
     if (!isUuid(id)) throw new NotFoundError("dashboard entry", id);
     const now = new Date();
-    const deleted = await db
-      .update(dashboardEntries)
-      .set({ deletedAt: now, updatedAt: now })
-      .where(and(live, eq(dashboardEntries.id, id), inArray(dashboardEntries.kind, NOTE_KINDS)))
-      .returning({ id: dashboardEntries.id });
+    const deleted = await write((tx) =>
+      tx
+        .update(dashboardEntries)
+        .set({ deletedAt: now, updatedAt: now })
+        .where(and(live, eq(dashboardEntries.id, id), inArray(dashboardEntries.kind, NOTE_KINDS)))
+        .returning({ id: dashboardEntries.id }),
+    );
     if (deleted.length === 0) throw new NotFoundError("dashboard entry", id);
   }
 
@@ -127,22 +134,27 @@ export function dashboardServices(ctx: ServiceContext) {
     const taskIds = items.flatMap((item) => ("taskId" in item ? [item.taskId] : []));
     if (taskIds.length === 0) return;
     const rows = await tx
-      .select({ id: tasks.id })
+      .select({ id: tasks.id, seriesId: tasks.seriesId })
       .from(tasks)
       .where(and(eq(tasks.userId, userId), isNull(tasks.deletedAt), inArray(tasks.id, taskIds)));
-    const known = new Set(rows.map((row) => row.id));
-    const issues = items.flatMap((item, i) =>
-      "taskId" in item && !known.has(item.taskId.toLowerCase())
-        ? [{ path: `items.${i}.taskId`, message: "Unknown task" }]
-        : [],
-    );
+    const known = new Map(rows.map((row) => [row.id, row]));
+    const issues = items.flatMap((item, i) => {
+      if (!("taskId" in item)) return [];
+      const path = `items.${i}.taskId`;
+      const task = known.get(item.taskId.toLowerCase());
+      if (!task) return [{ path, message: "Unknown task" }];
+      return item.action === "move_to_today" && task.seriesId !== null
+        ? [{ path, message: "An occurrence of a series can't be moved" }]
+        : [];
+    });
     if (issues.length > 0) throw new ValidationError("dashboard", issues);
   }
 
   /**
    * Replaces the open list of one kind in one step and returns it. An item is recognised by its
-   * key: an open one keeps its id, an accepted one never comes back, a dismissed one only after
-   * 30 days.
+   * key: an accepted one never comes back, a dismissed one only after 30 days. It keeps its id
+   * only while it says and does the same, so a click on an older view can't accept something
+   * the user hasn't seen (404).
    */
   async function replaceDashboardItems(
     kind: ItemKind,
@@ -181,12 +193,17 @@ export function dashboardServices(ctx: ServiceContext) {
           position,
           reason: item.reason,
           action: item.action,
-          taskId: "taskId" in item ? item.taskId : null,
+          taskId: "taskId" in item ? item.taskId.toLowerCase() : null,
           updatedAt: now,
           ...REOPENED,
         };
         if (row) {
-          await tx.update(dashboardEntries).set(values).where(eq(dashboardEntries.id, row.id));
+          const same = SEEN_FIELDS.every((field) => row[field] === values[field]);
+          const id = same ? row.id : crypto.randomUUID();
+          await tx
+            .update(dashboardEntries)
+            .set({ ...values, id })
+            .where(eq(dashboardEntries.id, row.id));
         } else {
           await tx
             .insert(dashboardEntries)
@@ -243,8 +260,14 @@ export function dashboardServices(ctx: ServiceContext) {
       await taskApi.updateTask(task.id, { status: "done" });
       return {};
     }
-    const today = startOfLocalDay(await requireTimeZone(tx), now).toISOString();
-    await taskApi.updateTask(task.id, { dueDate: today, allDay: true });
+    // Same rule as `canReschedule` in the app: the next edit of the series would delete it.
+    if (task.seriesId !== null) {
+      throw new ConflictError("An occurrence of a series can't be moved.");
+    }
+    const timeZone = await requireTimeZone(tx);
+    const timed = task.dueDate !== null && !task.allDay ? task.dueDate : null;
+    const today = timed ? sameTimeToday(timeZone, timed, now) : startOfLocalDay(timeZone, now);
+    await taskApi.updateTask(task.id, { dueDate: today.toISOString(), allDay: timed === null });
     return {
       previousDue: { dueDate: task.dueDate?.toISOString() ?? null, allDay: task.allDay },
     };

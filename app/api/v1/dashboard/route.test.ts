@@ -2,11 +2,11 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiKeyScope } from "@/lib/types/apiKeys";
 import type { DashboardEntry } from "@/lib/types/dashboard";
-import { dashboardEntries } from "@/server/db/schema";
+import { dashboardEntries, tasks } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
 import { services, type Services } from "@/server/services";
 import { createTestDb, createTestUser } from "@/server/test/db";
-import { newTask } from "@/server/test/fixtures";
+import { newSeries, newTask } from "@/server/test/fixtures";
 
 /**
  * The dashboard routes (#426) against PGlite, with a fake session and a fake key whose name and
@@ -267,20 +267,19 @@ describe("reading (#426)", () => {
 
 describe("replacing the lists (#426)", () => {
   it("replaces the open list in the order sent and keeps the id of an item sent again", async () => {
-    const first = (await suggest([create("a"), create("b")])).data as DashboardEntry[];
+    await suggest([create("a"), create("b")]);
     const second = await suggest([create("c"), create("b", { title: "Renamed" })]);
     expect(second.status).toBe(200);
     expect(keysOf(second.data)).toEqual(["c", "b"]);
-    expect(second.data[1]).toMatchObject({ id: first[1].id, title: "Renamed", source: "manager" });
+    expect(second.data[1]).toMatchObject({ title: "Renamed", source: "manager" });
     expect((await suggest([])).data).toEqual([]);
   });
 
   it("refuses 6 suggestions and keeps the old list", async () => {
-    await suggest([create("old")]);
+    const before = (await suggest([create("old")])).data as DashboardEntry[];
     const tooMany = await suggest(["1", "2", "3", "4", "5", "6"].map((key) => create(key)));
     expect(tooMany.status).toBe(422);
-    const today = (await suggest([create("old")])).data[0].date;
-    expect(keysOf(await read(today, today))).toEqual(["old"]);
+    expect(await read(before[0].date, before[0].date)).toEqual(before);
   });
 
   it("keeps the old list when one item is refused", async () => {
@@ -377,6 +376,40 @@ describe("who may write (#426)", () => {
   });
 });
 
+describe("a run between reading and clicking (#426)", () => {
+  it("keeps the id when only the reason or the order changed", async () => {
+    const task = await api.createTask(newTask());
+    const list = [create("a"), move("m", task.id)];
+    const first = (await suggest(list)).data as DashboardEntry[];
+    const again = await suggest([
+      { ...move("m", task.id.toUpperCase()), reason: "Newer reason" },
+      create("a"),
+    ]);
+    expect(again.data.map((item: DashboardEntry) => item.id)).toEqual([first[1].id, first[0].id]);
+    expect(again.data[0].reason).toBe("Newer reason");
+  });
+
+  it("answers 404 to a click on an item that says or does something else now", async () => {
+    const task = await api.createTask(newTask({ title: "Untouched" }));
+    const other = await api.createTask(newTask({ title: "Untouched too" }));
+    const steps = [
+      create("k"),
+      create("k", { title: "Other title" }),
+      create("k", { title: "Other title", body: "Other notes" }),
+      { ...move("k", task.id), title: "Other title" },
+      { ...move("k", other.id), title: "Other title" },
+    ];
+    let seen: DashboardEntry | null = null;
+    for (const step of steps) {
+      const [item] = (await suggest([step])).data as DashboardEntry[];
+      if (seen) expect((await decide(seen.id, "accept")).status).toBe(404);
+      seen = item;
+    }
+    expect((await api.getTasks()).map((t) => t.dueDate)).toEqual([null, null]);
+    expect((await decide(seen!.id, "accept")).status).toBe(200);
+  });
+});
+
 describe("decisions (#426)", () => {
   it("creates exactly one task when accepted twice at the same time, and undoes it", async () => {
     const [item] = (await suggest([create("a", { body: "Details" })])).data;
@@ -409,6 +442,50 @@ describe("decisions (#426)", () => {
     });
     expect((await decide(item.id, "undo")).status).toBe(200);
     expect(await api.getTask(task.id)).toMatchObject({ dueDate: null, allDay: false });
+  });
+
+  it("keeps the time of day of a dated task and restores its day on undo", async () => {
+    const now = new Date("2026-12-31T09:00:00.000Z");
+    const due = { dueDate: "2026-12-28T14:00:00.000Z", allDay: false };
+    const task = await api.createTask(newTask(due));
+    const [item] = (await suggest([move("m", task.id)])).data;
+    await api.decideDashboardEntry(item.id, "accept", now);
+    expect(await api.getTask(task.id)).toMatchObject({
+      dueDate: "2026-12-31T14:00:00.000Z",
+      allDay: false,
+    });
+    expect((await decide(item.id, "undo")).status).toBe(200);
+    expect(await api.getTask(task.id)).toMatchObject(due);
+  });
+
+  it("never moves an occurrence of a series: 422 for the run, 409 for the click", async () => {
+    await api.createTaskSeries(newSeries());
+    const [occurrence] = await api.getTasks();
+    await suggest([create("old")]);
+    const refused = await suggest([create("a"), move("m", occurrence.id)]);
+    expect(refused.status).toBe(422);
+    expect(refused.error.details.issues).toEqual([
+      { path: "items.1.taskId", message: "An occurrence of a series can't be moved" },
+    ]);
+    // The task became an occurrence after the run.
+    const task = await api.createTask(newTask());
+    const [item] = (await suggest([move("m", task.id)])).data;
+    const { seriesId } = occurrence;
+    await db
+      .update(tasks)
+      .set({ seriesId, occurrenceDate: "2026-12-28" })
+      .where(eq(tasks.id, task.id));
+    const before = await api.getTask(task.id);
+    expect((await decide(item.id, "accept")).status).toBe(409);
+    expect(await api.getTask(task.id)).toEqual(before);
+  });
+
+  it("completes an occurrence of a series like any other task", async () => {
+    await api.createTaskSeries(newSeries());
+    const [occurrence] = await api.getTasks();
+    const [item] = (await wait([confirmDone("d", occurrence.id)])).data;
+    expect((await decide(item.id, "accept")).status).toBe(200);
+    expect((await api.getTask(occurrence.id))?.status).toBe("done");
   });
 
   it("completes only the confirmed task and reopens it on undo", async () => {
