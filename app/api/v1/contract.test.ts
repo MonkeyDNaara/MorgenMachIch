@@ -267,6 +267,8 @@ describe("one session through the whole API (#310)", () => {
       tasks: 0,
       taskSeries: 0,
       labels: 0,
+      dashboardEntries: 0,
+      dashboardItems: 0,
     });
     expect((await send("GET", "/api/v1/settings")).json.data.timeZone).toBe("Europe/Berlin");
 

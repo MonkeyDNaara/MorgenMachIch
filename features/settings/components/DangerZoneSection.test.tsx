@@ -86,6 +86,19 @@ describe("DangerZoneSection on the API (#553)", () => {
     expect(await screen.findByText("Nothing to delete.")).toBeTruthy();
   });
 
+  it("names dashboard entries and can be used when only these are left (#426)", async () => {
+    Object.assign(api, { tasks: [], series: [], labels: [] });
+    api.dashboard = { dashboardEntries: 2, dashboardItems: 1 };
+    setup();
+    await openConfirm();
+    expect(
+      screen.getByText("0 tasks, 0 recurring series, 0 labels and 3 dashboard entries"),
+    ).toBeTruthy();
+    expect(screen.getByText(/labels and dashboard entries from your account/)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Yes, delete everything" }));
+    expect(await screen.findByText("Nothing to delete.")).toBeTruthy();
+  });
+
   it("says nothing about training to everyone else (#597)", async () => {
     setup();
     await openConfirm();

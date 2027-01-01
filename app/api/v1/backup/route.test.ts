@@ -55,6 +55,7 @@ const dataRoute = await import("@/app/api/v1/data/route");
 
 const BACKUP = "http://localhost/api/v1/backup";
 const DATA = "http://localhost/api/v1/data";
+const NO_DATA = { tasks: 0, taskSeries: 0, labels: 0, dashboardEntries: 0, dashboardItems: 0 };
 const noParams = { params: Promise.resolve({}) };
 const now = new Date();
 
@@ -262,7 +263,7 @@ describe("PUT /api/v1/backup", () => {
     expect((await big.json()).error.code).toBe("payload_too_large");
     const text = await importFile(sampleFile(), { "Content-Type": "text/plain" });
     expect(text.status).toBe(415);
-    expect(await counts()).toEqual({ tasks: 0, taskSeries: 0, labels: 0 });
+    expect(await counts()).toEqual(NO_DATA);
   });
 });
 
@@ -279,7 +280,7 @@ describe("rate limit and caps (#544)", () => {
     expect((await limited.json()).error.code).toBe("rate_limited");
     expect(Number(limited.headers.get("Retry-After"))).toBeGreaterThan(0);
     expect((await deleteAll("?confirm=delete-all-data")).status).toBe(429);
-    expect(await counts()).toEqual({ tasks: 0, taskSeries: 0, labels: 0 });
+    expect(await counts()).toEqual(NO_DATA);
 
     // Another user has their own budget.
     await newUser();
@@ -313,7 +314,7 @@ describe("rate limit and caps (#544)", () => {
 
 describe("GET / DELETE /api/v1/data", () => {
   it("counts the live rows", async () => {
-    expect(await counts()).toEqual({ tasks: 0, taskSeries: 0, labels: 0 });
+    expect(await counts()).toEqual(NO_DATA);
     await importFile(sampleFile());
     const data = await counts();
     expect(data.labels).toBe((await api().getLabels()).length);
@@ -321,7 +322,7 @@ describe("GET / DELETE /api/v1/data", () => {
   });
 
   it("adds the training counts for the owner's session only, never for a key (#597)", async () => {
-    const plain = { tasks: 0, taskSeries: 0, labels: 0 };
+    const plain = NO_DATA;
     const key = { Authorization: `Bearer mmi_${"a".repeat(43)}` };
     await api().createExercise({ name: "Squat" });
     state.ownerId = null;
@@ -358,7 +359,7 @@ describe("GET / DELETE /api/v1/data", () => {
     const response = await deleteAll("?confirm=delete-all-data");
     expect(response.status).toBe(204);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
-    expect(await counts()).toEqual({ tasks: 0, taskSeries: 0, labels: 0 });
+    expect(await counts()).toEqual(NO_DATA);
     expect((await api().getSettings()).timeZone).toBe("Europe/Berlin");
   });
 });

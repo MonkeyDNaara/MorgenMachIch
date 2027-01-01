@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, count, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, notInArray, type SQL } from "drizzle-orm";
 import type { BackupData } from "@/lib/domain/backup";
 import { NOTES_MAX } from "@/lib/types/api";
 import { localDayIn } from "@/lib/domain/occurrencePlan";
@@ -39,7 +39,15 @@ import { DASHBOARD_LOCK, lockUserScope } from "@/server/services/shared";
 import { taskServices } from "@/server/services/tasks";
 import { loggableError } from "@/server/db/loggableError";
 
-export type DataCounts = { tasks: number; taskSeries: number; labels: number };
+export type DataCounts = {
+  tasks: number;
+  taskSeries: number;
+  labels: number;
+  /** Reviews, learning, notes and important items: what a backup holds (#426). */
+  dashboardEntries: number;
+  /** Suggestions and waiting items: only "Delete all data" removes them. */
+  dashboardItems: number;
+};
 export type TrainingCounts = { trainings: number; workouts: number; exercises: number };
 
 /** Postgres allows 65,535 bind parameters per statement — tasks have ~16 columns. */
@@ -172,13 +180,14 @@ export function backupServices(ctx: ServiceContext) {
     | typeof labels
     | typeof trainings
     | typeof workouts
-    | typeof exercises;
+    | typeof exercises
+    | typeof dashboardEntries;
 
-  async function countLive(table: CountedTable): Promise<number> {
+  async function countLive(table: CountedTable, filter?: SQL): Promise<number> {
     const [{ value }] = await db
       .select({ value: count() })
       .from(table)
-      .where(and(eq(table.userId, userId), isNull(table.deletedAt)));
+      .where(and(eq(table.userId, userId), isNull(table.deletedAt), filter));
     return value;
   }
 
@@ -191,6 +200,14 @@ export function backupServices(ctx: ServiceContext) {
       tasks: await countLive(tasks),
       taskSeries: await countLive(taskSeries),
       labels: await countLive(labels),
+      dashboardEntries: await countLive(
+        dashboardEntries,
+        inArray(dashboardEntries.kind, BACKUP_DASHBOARD_KINDS),
+      ),
+      dashboardItems: await countLive(
+        dashboardEntries,
+        notInArray(dashboardEntries.kind, BACKUP_DASHBOARD_KINDS),
+      ),
     };
   }
 
@@ -236,6 +253,8 @@ export function backupServices(ctx: ServiceContext) {
    */
   async function deleteAllData(): Promise<void> {
     await db.transaction(async (tx) => {
+      // Same order as the import; a run at the same moment can't leave an entry behind.
+      await lockUserScope(tx, DASHBOARD_LOCK, userId);
       await wipe(tx, null);
       await tx.delete(dashboardEntries).where(eq(dashboardEntries.userId, userId));
       // Sets and the exercises of a training cascade.

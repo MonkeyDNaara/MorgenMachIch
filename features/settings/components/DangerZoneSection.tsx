@@ -11,8 +11,10 @@ import {
   type AccountWriteError,
 } from "@/features/settings/lib/accountWriteError";
 import {
+  allEntries,
   describeCounts,
   hasTrainingCounts,
+  joinWords,
   nothingToDelete,
 } from "@/features/settings/lib/describeCounts";
 
@@ -32,6 +34,7 @@ export default function DangerZoneSection() {
   const [error, setError] = useState<AccountWriteError | null>(null);
 
   const isEmpty = counts !== undefined && nothingToDelete(counts);
+  const withEntries = counts !== undefined && allEntries(counts) > 0;
   const withTraining = counts !== undefined && hasTrainingCounts(counts);
 
   async function handleDelete() {
@@ -68,9 +71,15 @@ export default function DangerZoneSection() {
       <div className="flex flex-col gap-1">
         <h2 className="font-mono text-eyebrow text-error uppercase">Danger zone</h2>
         <p className="text-xs text-subtle">
-          {withTraining
-            ? "Permanently delete all tasks, recurring series, labels and training data from your account."
-            : "Permanently delete all tasks, recurring series and labels from your account."}
+          Permanently delete all{" "}
+          {joinWords([
+            "tasks",
+            "recurring series",
+            "labels",
+            ...(withEntries ? ["dashboard entries"] : []),
+            ...(withTraining ? ["training data"] : []),
+          ])}{" "}
+          from your account.
         </p>
       </div>
 

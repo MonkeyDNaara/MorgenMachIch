@@ -8,6 +8,7 @@ import { downloadTextFile } from "@/features/settings/lib/downloadFile";
 import { queryKeys } from "@/lib/api/queries";
 import { buildBackup, serializeBackup } from "@/lib/domain/backup";
 import { DEFAULT_APP_SETTINGS } from "@/lib/types";
+import type { BackupDashboardEntry } from "@/lib/types/dashboard";
 import { makeTask } from "@/lib/test/factories";
 import { apiWrapper, createFakeApi, type FakeApi } from "@/lib/test/fakeApi";
 
@@ -16,13 +17,14 @@ vi.mock("@/features/settings/lib/downloadFile", () => ({ downloadTextFile: vi.fn
 let api: FakeApi;
 let client: QueryClient;
 
-const backupText = (titles: string[]) =>
+const backupText = (titles: string[], dashboardEntries?: BackupDashboardEntry[]) =>
   serializeBackup(
     buildBackup({
       tasks: titles.map((title) => makeTask({ title })),
       taskSeries: [],
       labels: [],
       settings: DEFAULT_APP_SETTINGS,
+      ...(dashboardEntries && { dashboardEntries }),
     }),
   );
 
@@ -110,6 +112,32 @@ describe("ImportSection on the API (#553)", () => {
     await screen.findByText(/Import complete — 1 task /);
     expect(api.calls.some((c) => c.path === "/api/v1/backup" && c.method === "GET")).toBe(false);
     expect(downloadTextFile).not.toHaveBeenCalled();
+  });
+
+  it("saves and names dashboard entries, also when the account has nothing else (#426)", async () => {
+    api.tasks = [];
+    api.dashboard = { dashboardEntries: 3, dashboardItems: 1 };
+    const input = setup();
+    await choose(input, backupText(["New"], []));
+    expect(await screen.findByText(/· 3 dashboard entries/)).toBeTruthy();
+    expect(screen.getByText(/deletes all tasks, .*labels and dashboard entries in/)).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Replace everything with this file" }),
+    );
+    await screen.findByText(/Import complete — 1 task · 0 recurring series · 0 labels restored/);
+    expect(downloadTextFile).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't say an older file replaces the dashboard entries (#426)", async () => {
+    api.dashboard = { dashboardEntries: 3, dashboardItems: 0 };
+    const input = setup();
+    await choose(input, backupText(["New"]));
+    expect(await screen.findByText(/· 3 dashboard entries/)).toBeTruthy();
+    expect(screen.getByText(/deletes all tasks, recurring series and labels in/)).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Replace everything with this file" }),
+    );
+    await screen.findByText(/Import complete — 1 task · 0 recurring series · 0 labels restored/);
   });
 
   it("downloads the safety backup when data arrived after the screen loaded its counts", async () => {
