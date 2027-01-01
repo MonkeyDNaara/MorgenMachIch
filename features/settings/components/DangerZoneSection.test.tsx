@@ -74,7 +74,11 @@ describe("DangerZoneSection on the API (#553)", () => {
         "2 tasks, 1 recurring series, 1 label, 1 training, 3 sessions and 2 exercises",
       ),
     ).toBeTruthy();
-    expect(screen.getByText(/A backup doesn't contain your training data/)).toBeTruthy();
+    expect(
+      screen.getByText(
+        /A backup doesn't contain your training data: save it first with “Export training”/,
+      ),
+    ).toBeTruthy();
   });
 
   it("can be used when only training data is left, and not when nothing is (#597)", async () => {

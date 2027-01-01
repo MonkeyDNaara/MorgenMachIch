@@ -65,7 +65,7 @@ export default function DataSection() {
           keep your own copy.
           {counts !== undefined &&
             hasTrainingCounts(counts) &&
-            " Trainings, sessions and exercises are not part of the backup."}
+            " Trainings, sessions and exercises are not part of the backup: export them under “Training data”."}
         </p>
       </div>
 

@@ -9,6 +9,17 @@ export const joinWords = (words: string[]): string =>
 /** True for the owner: only then does the server send the training counts (#597). */
 export const hasTrainingCounts = (counts: DataCounts): boolean => counts.trainings !== undefined;
 
+/** True when the account holds any training data (#636). */
+export const hasTrainingData = (counts: DataCounts): boolean =>
+  [counts.trainings, counts.workouts, counts.exercises].some((n) => (n ?? 0) > 0);
+
+/** ["1 training", "3 sessions", "2 exercises"] */
+export const describeTrainingCounts = (counts: DataCounts): string[] => [
+  plural(counts.trainings ?? 0, "training", "trainings"),
+  plural(counts.workouts ?? 0, "session", "sessions"),
+  plural(counts.exercises ?? 0, "exercise", "exercises"),
+];
+
 export const describeEntries = (n: number): string =>
   plural(n, "dashboard entry", "dashboard entries");
 
@@ -26,11 +37,7 @@ export function describeCounts(counts: DataCounts): string {
   const entries = allEntries(counts);
   if (entries > 0) parts.push(describeEntries(entries));
   if (hasTrainingCounts(counts)) {
-    parts.push(
-      plural(counts.trainings ?? 0, "training", "trainings"),
-      plural(counts.workouts ?? 0, "session", "sessions"),
-      plural(counts.exercises ?? 0, "exercise", "exercises"),
-    );
+    parts.push(...describeTrainingCounts(counts));
   }
   return joinWords(parts);
 }

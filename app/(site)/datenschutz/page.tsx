@@ -90,7 +90,8 @@ export default function DatenschutzPage() {
         Einstellungen als Datei herunter, dazu Rückblicke, Hinweise und Notizen vom Dashboard, aber
         keine Vorschläge und wartenden Punkte. „Delete all data“ löscht alle Aufgaben, Labels,
         Wiederholungen und Dashboard-Einträge sofort und endgültig. Trainingsdaten gibt es derzeit
-        nur im Konto des Betreibers: „Delete all data“ löscht sie mit, der Export enthält sie nicht.
+        nur im Konto des Betreibers: „Delete all data“ löscht sie mit, „Export backup“ enthält sie
+        nicht. Der Betreiber lädt sie mit „Export training“ als eigene Datei herunter.
       </p>
       <p>
         Einzeln gelöschte Aufgaben, Labels, Wiederholungen und Dashboard-Einträge sind zunächst nur
