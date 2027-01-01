@@ -15,19 +15,25 @@ export type TrainingBackupData = {
   workouts: BackupWorkout[];
 };
 
-export type TrainingBackupFile = {
+export type TrainingBackup = {
+  data: TrainingBackupData;
+  /** Rows left out because what is stored breaks today's rules, so a copy with gaps says so. */
+  skipped: Record<keyof TrainingBackupData, number>;
+};
+
+export type TrainingBackupFile = TrainingBackup & {
   app: typeof TRAINING_BACKUP_APP_NAME;
   version: number;
   exportedAt: string;
-  data: TrainingBackupData;
 };
 
 /** The file's text. Not indented: with years of sets that would double its size. */
-export function serializeTrainingBackup(data: TrainingBackupData, now: Date): string {
+export function serializeTrainingBackup({ data, skipped }: TrainingBackup, now: Date): string {
   const file: TrainingBackupFile = {
     app: TRAINING_BACKUP_APP_NAME,
     version: TRAINING_BACKUP_VERSION,
     exportedAt: now.toISOString(),
+    skipped,
     data,
   };
   return JSON.stringify(file);

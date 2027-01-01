@@ -248,7 +248,7 @@ key reads workouts, open ones too, never the trainings. Lists are oldest first.
 **Training file (#636).** `GET /training/backup` is the copy of the training data, which the backup above
 never contains. Owner only and session only: a key gets a `403`, whatever its scopes. The answer is the file
 itself, with `Content-Disposition: attachment; filename="morgenmachich-backup-training-<date>.json"`:
-`{ app: "morgenmachich-training", version: 1, exportedAt, data: { exercises, trainings, workouts } }`, one
+`{ app: "morgenmachich-training", version: 1, exportedAt, skipped, data: { exercises, trainings, workouts } }`, one
 consistent snapshot. Deleted trainings and sessions are left out; an open session is included.
 
 - **`exercises`** are `Exercise` with `deletedAt`: `null`, or the time of deletion for a deleted exercise that
@@ -256,8 +256,10 @@ consistent snapshot. Deleted trainings and sessions are left out; an open sessio
 - **`trainings`** are `Training` without `openWorkoutId`; each of their exercises also has `weightChangedAt`, the
   time of the last weight change (or `null`).
 - **`workouts`** are `Workout` with `trainingId`, `null` if the session has no training or it was deleted.
-- An import will accept at most 5 MB, 5,000 sessions, 500 trainings and 500 exercises. The export has no
-  limit; the app warns when a file is above one.
+- **`skipped`** is `{ exercises, trainings, workouts }`: how many rows are missing, because what is stored
+  breaks today's rules. Normally all `0`; the app warns otherwise. Sets may still name a skipped exercise.
+- The export has no size limit. The app warns when a file has more than 5 MB, 5,000 sessions, 500 trainings
+  or 500 exercises.
 
 **Dashboard entries (#426)** are what agents show on the dashboard. `DashboardEntry` is `{ id, date, kind,
 source, title, body, itemKey, reason, action, taskId, state, decidedAt, createdAt, updatedAt }` with `kind`

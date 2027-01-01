@@ -8,7 +8,7 @@ import { useDataCounts } from "@/hooks/useServerData";
 import { describeAccountWriteError } from "@/features/settings/lib/accountWriteError";
 import { describeTrainingCounts, hasTrainingData } from "@/features/settings/lib/describeCounts";
 import { downloadTextFile } from "@/features/settings/lib/downloadFile";
-import { trainingFileExcess } from "@/features/settings/lib/trainingFileLimits";
+import { trainingFileNotes, type TrainingFileNotes } from "@/features/settings/lib/trainingFile";
 
 /**
  * "Training data" on /settings (#636), for the owner only: the trainings, exercises and sessions
@@ -18,20 +18,20 @@ export default function TrainingDataSection() {
   const { data: counts, isError } = useDataCounts();
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** Why the last file can't be imported. */
-  const [excess, setExcess] = useState<string[]>([]);
+  /** What to know about the last file. */
+  const [notes, setNotes] = useState<TrainingFileNotes | null>(null);
 
   async function handleExport() {
     if (exporting) return;
     setExporting(true);
     setError(null);
-    setExcess([]);
+    setNotes(null);
     try {
       const { text, fileName } = await downloadTrainingBackup();
       // First, so a broken answer isn't saved as a copy.
-      const reasons = trainingFileExcess(text);
+      const fileNotes = trainingFileNotes(text);
       downloadTextFile(fileName ?? backupFileName(new Date(), "training"), text);
-      setExcess(reasons);
+      setNotes(fileNotes);
     } catch (err) {
       setError(
         describeAccountWriteError(err, "Couldn't export your training data — try again.").message,
@@ -76,9 +76,16 @@ export default function TrainingDataSection() {
         )}
       </div>
 
-      {excess.length > 0 && (
+      {notes !== null && notes.missing.length > 0 && (
         <p role="alert" className="text-xs text-warning">
-          The file was downloaded, but it&apos;s too large to be imported: {excess.join(", ")}.
+          The file was downloaded, but it isn&apos;t complete: {notes.missing.join(", ")}{" "}
+          couldn&apos;t be exported, because the stored data is invalid.
+        </p>
+      )}
+      {notes !== null && notes.excess.length > 0 && (
+        <p role="alert" className="text-xs text-warning">
+          The file was downloaded, but it&apos;s too large to be imported: {notes.excess.join(", ")}
+          .
         </p>
       )}
       {error && (

@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TrainingBackupFile } from "@/lib/domain/trainingBackup";
-import { trainingExercises } from "@/server/db/schema";
+import { exercises, trainingExercises, trainings, workouts } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
 import { services } from "@/server/services";
 import { createTestDb, createTestUser } from "@/server/test/db";
@@ -101,6 +101,7 @@ describe("GET /api/v1/training/backup (#636)", () => {
       app: "morgenmachich-training",
       version: 1,
       exportedAt: "2026-12-23T08:00:00.000Z",
+      skipped: { exercises: 0, trainings: 0, workouts: 0 },
     });
     expect(data.exercises.map((e) => [e.name, e.deletedAt])).toEqual(
       expect.arrayContaining([
@@ -154,6 +155,101 @@ describe("GET /api/v1/training/backup (#636)", () => {
     const { data } = await exported();
     expect(data.trainings).toEqual([]);
     expect(data.workouts.map((w) => [w.id, w.trainingId])).toEqual([[workout.id, null]]);
+  });
+
+  it("has every value of a session and its sets", async () => {
+    const [squat] = (await api().ensureExercises(["Goblet squat"])).exercises;
+    const created = await api().createWorkout(
+      newWorkout({
+        durationMin: 25,
+        notes: "Felt good",
+        sets: [
+          newSet(squat.id, { round: 1, position: 0, reps: 12, weightKg: 14.25 }),
+          newSet(squat.id, { round: 2, position: 1, reps: null, durationS: 40, distanceM: 300 }),
+        ],
+      }),
+    );
+    at("2026-12-23T08:30:00Z");
+    await api().completeWorkout(created.id);
+    expect((await exported()).data.workouts).toEqual([
+      {
+        id: created.id,
+        trainingId: null,
+        date: "2026-12-10",
+        title: "Circuit 40/20",
+        format: "circuit",
+        status: "completed",
+        isWarmup: false,
+        workS: 40,
+        restS: 20,
+        rounds: 3,
+        durationMin: 25,
+        notes: "Felt good",
+        completedAt: "2026-12-23T08:30:00.000Z",
+        createdAt: "2026-12-23T08:00:00.000Z",
+        updatedAt: "2026-12-23T08:30:00.000Z",
+        sets: [
+          {
+            exerciseId: squat.id,
+            round: 1,
+            position: 0,
+            reps: 12,
+            weightKg: 14.25,
+            durationS: null,
+            distanceM: null,
+          },
+          {
+            exerciseId: squat.id,
+            round: 2,
+            position: 1,
+            reps: null,
+            weightKg: null,
+            durationS: 40,
+            distanceM: 300,
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("counts rows that break today's rules instead of leaving them out silently", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const [long] = (await api().ensureExercises(["Long", "Fine"])).exercises;
+    const training = await api().createTraining(newTraining());
+    const { workout } = await api().startTraining(training.id, { date: "2026-12-20" });
+    const broken = await api().createWorkout(newWorkout());
+    // Written past the services, like a row from before a limit existed.
+    await db()
+      .update(exercises)
+      .set({ name: "x".repeat(81) })
+      .where(eq(exercises.id, long.id));
+    await db().update(trainings).set({ rounds: 101 }).where(eq(trainings.id, training.id));
+    await db()
+      .update(workouts)
+      .set({ notes: "Private ".repeat(300) })
+      .where(eq(workouts.id, broken.id));
+
+    const { data, skipped } = await exported();
+    expect(skipped).toEqual({ exercises: 1, trainings: 1, workouts: 1 });
+    expect(data.exercises.map((e) => e.name)).toEqual(["Fine"]);
+    expect(data.trainings).toEqual([]);
+    // Its training isn't in the file, so the session doesn't name it.
+    expect(data.workouts.map((w) => [w.id, w.trainingId])).toEqual([[workout.id, null]]);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("Private");
+    warn.mockRestore();
+  });
+
+  it("leaves out a deleted exercise that only deleted rows use", async () => {
+    const [inSession, inTraining] = (await api().ensureExercises(["In session", "In training"]))
+      .exercises;
+    const session = await api().createWorkout(newWorkout({ sets: [newSet(inSession.id)] }));
+    const training = await api().createTraining(
+      newTraining({ exercises: [{ exerciseId: inTraining.id, reps: 5, weightKg: null }] }),
+    );
+    await api().deleteWorkout(session.id);
+    await api().deleteTraining(training.id);
+    for (const { id } of [inSession, inTraining]) await api().deleteExercise(id);
+    expect((await exported()).data).toEqual({ exercises: [], trainings: [], workouts: [] });
   });
 
   it("has a deleted exercise only while something in the file uses it", async () => {

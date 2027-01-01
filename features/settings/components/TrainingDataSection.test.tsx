@@ -8,8 +8,11 @@ import { apiWrapper, createFakeApi, type FakeApi } from "@/lib/test/fakeApi";
 
 vi.mock("@/features/settings/lib/downloadFile", () => ({ downloadTextFile: vi.fn() }));
 
-const fileWith = (sessions: number) =>
+const fileWith = (sessions: number, skippedSessions = 0) =>
   JSON.stringify({
+    app: "morgenmachich-training",
+    version: 1,
+    skipped: { exercises: 0, trainings: 0, workouts: skippedSessions },
     data: { exercises: [], trainings: [], workouts: Array.from({ length: sessions }, () => ({})) },
   });
 
@@ -72,6 +75,16 @@ describe("TrainingDataSection (#636)", () => {
     expect(downloadTextFile).toHaveBeenCalledTimes(1);
   });
 
+  it("downloads a file with gaps and says what is missing", async () => {
+    api.trainingFile = fileWith(2, 1);
+    setup();
+    await exportFile();
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "The file was downloaded, but it isn't complete: 1 session couldn't be exported, because the stored data is invalid.",
+    );
+    expect(downloadTextFile).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     [500, "internal", "Something went wrong.", "Couldn't export your training data — try again."],
     [401, "unauthorized", "Sign in to continue.", "Sign in to continue."],
@@ -83,8 +96,11 @@ describe("TrainingDataSection (#636)", () => {
     expect(downloadTextFile).not.toHaveBeenCalled();
   });
 
-  it("doesn't save an answer that is no training file", async () => {
-    api.trainingFile = '{"data":';
+  it.each([
+    ["broken JSON", '{"data":'],
+    ["another file", fileWith(1).replace("morgenmachich-training", "morgenmachich")],
+  ])("doesn't save an answer that is no training file: %s", async (_, text) => {
+    api.trainingFile = text;
     setup();
     await exportFile();
     expect((await screen.findByRole("alert")).textContent).toMatch(/Couldn't export/);
