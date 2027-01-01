@@ -257,6 +257,8 @@ written this morning about yesterday has yesterday's date), for the two lists th
 - **Read** returns the days `from` to `to` (at most 366), plus every **open** suggestion and waiting item whatever its
   day, in the order the agent sent them.
 - **Review and learning** exist once per day: a second `PUT` replaces the text.
+- **Important items and notes**: at most 50 together in the last 24 hours, by the time they were created and not by
+  `date`; one more is a `409 conflict` and isn't saved. Deleted ones don't count (#640).
 - **Suggestions** are `{ key, title, reason, action }` with `action` `create_task` (optional `body`: the new
   task's notes) or `move_to_today` (`taskId`, not an occurrence of a series: `422`). **Waiting items** have the action `confirm_done` (`taskId`) or `confirm_check`
   (optional `body`). `key` (≤ 200) recognises the same item in the next run.
@@ -343,7 +345,7 @@ Every error has the same shape:
 | 403    | `forbidden`              | The record belongs to someone else, or the credential may not do it                                                                                     |
 | 403    | `forbidden_origin`       | A write with cookies from another site (see below)                                                                                                      |
 | 404    | `not_found`              | The record doesn't exist (for this user), or the path is unknown                                                                                        |
-| 409    | `conflict`               | A limit or a taken name among API keys (10 active), a workout's state (reopen, delete with `status=draft`), or a dashboard decision that no longer fits |
+| 409    | `conflict`               | A limit (API keys, notes in 24h), a taken key name, a workout's state (reopen, delete with `status=draft`), or a dashboard decision that no longer fits |
 | 410    | `cursor_too_old`         | Changes feed: the cursor is older than 30 days, or from before an import / delete of all data; load the full list                                       |
 | 413    | `payload_too_large`      | The body is larger than 1 MB (backup import: 5 MB)                                                                                                      |
 | 415    | `unsupported_media_type` | `POST` / `PUT` / `PATCH` without `Content-Type: application/json`                                                                                       |

@@ -38,6 +38,14 @@ describe("/datenschutz (#563)", () => {
     expect(text).toContain("Um dein Konto selbst zu löschen");
   });
 
+  it("names dashboard entries in storage, export and deletion (#640)", () => {
+    const text = noticeText();
+    expect(text).toContain("Dazu kommen Dashboard-Einträge");
+    expect(text).toContain("aber keine Vorschläge und wartenden Punkte");
+    expect(text).toContain("Wiederholungen und Dashboard-Einträge sofort und endgültig");
+    expect(text).toContain("Wiederholungen und Dashboard-Einträge sind zunächst nur als gelöscht");
+  });
+
   it("says when deleted entries are gone for good (#412)", () => {
     const text = noticeText();
     expect(text).toContain("Nach 30 Tagen entfernt eine automatische Bereinigung sie endgültig");

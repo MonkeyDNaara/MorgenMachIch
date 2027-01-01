@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiKeyScope } from "@/lib/types/apiKeys";
-import type { DashboardEntry } from "@/lib/types/dashboard";
+import { NOTES_PER_DAY_MAX, type DashboardEntry } from "@/lib/types/dashboard";
 import { dashboardEntries, tasks } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
 import { services, type Services } from "@/server/services";
@@ -228,6 +228,66 @@ describe("important items and notes (#426)", () => {
   it("refuses other kinds in the body", async () => {
     const body = { date: "2026-12-31", kind: "review", body: "x" };
     expect((await call(entries.POST, "POST", { body, via: "key" })).status).toBe(422);
+  });
+});
+
+describe("limit for important items and notes (#640)", () => {
+  const post = (date = "2026-12-31", kind = "note") =>
+    call(entries.POST, "POST", { body: { date, kind, body: "x" }, via: "key" });
+  const count = () => db.$count(dashboardEntries, eq(dashboardEntries.userId, state.userId!));
+  /** Rows written directly, half of them of each kind. */
+  const fill = (rows: number, createdAt = new Date()) =>
+    db.insert(dashboardEntries).values(
+      Array.from({ length: rows }, (_, i) => ({
+        id: crypto.randomUUID(),
+        userId: state.userId!,
+        date: "2026-12-31",
+        kind: i % 2 ? ("note" as const) : ("important" as const),
+        source: "manager" as const,
+        body: "x",
+        createdAt,
+      })),
+    );
+
+  it("accepts the 50th and refuses the next one, whatever its kind and date", async () => {
+    await fill(NOTES_PER_DAY_MAX - 1);
+    expect((await post()).status).toBe(201);
+    for (const refused of [await post(), await post("2026-01-01", "important")]) {
+      expect(refused.status).toBe(409);
+      expect(refused.error.code).toBe("conflict");
+      expect(refused.error.message).toContain("50");
+    }
+    expect(await count()).toBe(NOTES_PER_DAY_MAX);
+  });
+
+  it("saves exactly one of two requests for the last place", async () => {
+    await fill(NOTES_PER_DAY_MAX - 1);
+    const answers = await Promise.all([post(), post()]);
+    expect(answers.map((answer) => answer.status).sort()).toEqual([201, 409]);
+    expect(await count()).toBe(NOTES_PER_DAY_MAX);
+  });
+
+  it("has room again after a delete", async () => {
+    await fill(NOTES_PER_DAY_MAX - 1);
+    const { data } = await post();
+    await call(entry.DELETE, "DELETE", { params: { id: data.id }, via: "key" });
+    expect((await post()).status).toBe(201);
+  });
+
+  it("doesn't count entries older than 24 hours", async () => {
+    await fill(NOTES_PER_DAY_MAX, new Date(Date.now() - 86_400_000 - 1000));
+    expect((await post()).status).toBe(201);
+  });
+
+  it("leaves the review, both lists and other users alone", async () => {
+    await fill(NOTES_PER_DAY_MAX);
+    const params = { date: "2026-12-31" };
+    const written = await call(review.PUT, "PUT", { params, body: { body: "Good" }, via: "key" });
+    expect(written.status).toBe(200);
+    expect((await suggest([create("a")])).status).toBe(200);
+    expect((await wait([check("b")])).status).toBe(200);
+    await signIn();
+    expect((await post()).status).toBe(201);
   });
 });
 
