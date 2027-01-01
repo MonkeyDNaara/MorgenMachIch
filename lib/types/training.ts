@@ -117,13 +117,17 @@ const WorkoutFieldsSchema = z.object({
   sets: z.array(WorkoutSetSchema).max(WORKOUT_SETS_MAX),
 });
 
-export const WorkoutSchema = WorkoutFieldsSchema.refine(
-  (w) => (w.status === "completed") === (w.completedAt !== null),
-  {
-    path: ["completedAt"],
-    message: "A completed workout needs a completion time, a draft none",
-  },
-).refine((w) => uniqueSlots(w.sets), SLOTS_MESSAGE);
+const completionFits = (w: { status: WorkoutStatus; completedAt: string | null }) =>
+  (w.status === "completed") === (w.completedAt !== null);
+const COMPLETION_MESSAGE = {
+  path: ["completedAt"],
+  message: "A completed workout needs a completion time, a draft none",
+};
+
+export const WorkoutSchema = WorkoutFieldsSchema.refine(completionFits, COMPLETION_MESSAGE).refine(
+  (w) => uniqueSlots(w.sets),
+  SLOTS_MESSAGE,
+);
 export type Workout = z.infer<typeof WorkoutSchema>;
 
 /** What a client sends to create a workout: always a draft, the server sets ids and times. */
@@ -212,6 +216,31 @@ export type NewTraining = z.input<typeof NewTrainingSchema>;
 
 /** A change to a training; `exercises`, when given, replaces the whole list. */
 export type TrainingPatch = Partial<NewTraining>;
+
+/* ── The file of the training export (#636) ── */
+
+/**
+ * `deletedAt` is set for a deleted exercise that a session or training in the file still uses:
+ * without it their sets would point at nothing.
+ */
+export const BackupExerciseSchema = ExerciseSchema.extend({ deletedAt: z.string().nullable() });
+export type BackupExercise = z.infer<typeof BackupExerciseSchema>;
+
+/** A training with the time of each weight change (#573), which decides the next start weight. */
+export const BackupTrainingSchema = TrainingFieldsSchema.omit({ openWorkoutId: true })
+  .extend({
+    exercises: z
+      .array(TrainingExerciseSchema.extend({ weightChangedAt: z.string().nullable() }))
+      .max(TRAINING_EXERCISES_MAX),
+  })
+  .refine(fitsSets, FITS_SETS_MESSAGE);
+export type BackupTraining = z.infer<typeof BackupTrainingSchema>;
+
+/** A session with its training, `null` if it has none. */
+export const BackupWorkoutSchema = WorkoutFieldsSchema.extend({ trainingId: z.string().nullable() })
+  .refine(completionFits, COMPLETION_MESSAGE)
+  .refine((w) => uniqueSlots(w.sets), SLOTS_MESSAGE);
+export type BackupWorkout = z.infer<typeof BackupWorkoutSchema>;
 
 /** One point of an exercise's progression: the top set of one completed workout. */
 export type ProgressionPoint = {

@@ -95,7 +95,8 @@ export default function DangerZoneSection() {
             This permanently deletes{" "}
             <span className="font-mono text-base-content">{describeCounts(counts)}</span> from your
             account on the server. It can&apos;t be undone.
-            {withTraining && " A backup doesn't contain your training data."}
+            {withTraining &&
+              " A backup doesn't contain your training data: save it first with “Export training”."}
           </p>
 
           <div className="flex items-center gap-2">

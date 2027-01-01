@@ -36,6 +36,8 @@ export type FakeApi = {
   settings: AppSettings;
   /** Only for the owner (#597); left out, `GET /data` answers without them. */
   training?: { trainings: number; workouts: number; exercises: number };
+  /** The file `GET /training/backup` answers (#636). */
+  trainingFile: string;
   /** Dashboard entries (#426): in the backup, and suggestions / waiting items. */
   dashboard: { dashboardEntries: number; dashboardItems: number };
   /** What `GET /dashboard` answers (#427), whatever the range. */
@@ -74,6 +76,7 @@ export function createFakeApi(
     labels: [...(seed.labels ?? [])],
     series: [...(seed.series ?? [])],
     settings: seed.settings ?? DEFAULT_APP_SETTINGS,
+    trainingFile: "{}",
     dashboard: { dashboardEntries: 0, dashboardItems: 0 },
     entries: [...(seed.entries ?? [])],
     calls: [],
@@ -175,6 +178,14 @@ function answer(
     return new Response(text, {
       status: 200,
       headers: { "Content-Disposition": 'attachment; filename="morgenmachich-backup-test.json"' },
+    });
+  }
+  if (method === "GET" && path === "/api/v1/training/backup") {
+    return new Response(api.trainingFile, {
+      status: 200,
+      headers: {
+        "Content-Disposition": 'attachment; filename="morgenmachich-backup-training-test.json"',
+      },
     });
   }
   if (method === "PUT" && path === "/api/v1/backup") {

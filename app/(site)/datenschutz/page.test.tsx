@@ -46,6 +46,12 @@ describe("/datenschutz (#563)", () => {
     expect(text).toContain("Wiederholungen und Dashboard-Einträge sind zunächst nur als gelöscht");
   });
 
+  it("names the operator's own export of the training data (#636)", () => {
+    const text = noticeText();
+    expect(text).toContain("„Export backup“ enthält sie nicht");
+    expect(text).toContain("mit „Export training“ als eigene Datei");
+  });
+
   it("says when deleted entries are gone for good (#412)", () => {
     const text = noticeText();
     expect(text).toContain("Nach 30 Tagen entfernt eine automatische Bereinigung sie endgültig");

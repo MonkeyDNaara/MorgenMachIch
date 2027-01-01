@@ -29,6 +29,9 @@ export const getDataCounts = (fetchImpl?: typeof fetch): Promise<DataCounts> =>
 /** The account as a backup file (text + the server's file name). */
 export const downloadBackup = () => apiDownload("/api/v1/backup");
 
+/** The owner's training data as a file of its own (#636). */
+export const downloadTrainingBackup = () => apiDownload("/api/v1/training/backup");
+
 /** Replaces all tasks, series and labels with `backup` (the file's JSON); answers the counts. */
 export const importBackup = (backup: unknown): Promise<DataCounts> =>
   apiRequest(DataCountsSchema, "/api/v1/backup", {
