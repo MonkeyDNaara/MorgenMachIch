@@ -200,8 +200,8 @@ The service layer in `server/services/`. A route builds one object per request:
   the row first (`SELECT … FOR UPDATE`), so parallel changes of different fields are both kept. Lock
   in the same order everywhere, or two requests can deadlock: series label links, series, tasks, task
   label links.
-- **Dashboard entries** (#426): every list replacement, daily entry and decision takes `DASHBOARD_LOCK` first and
-  locks a task after it, never the other way round. An entry's `task_id` has no foreign key.
+- **Dashboard entries** (#426): every write, the import and delete-all take `DASHBOARD_LOCK` first and
+  lock a task after it, never the other way round. An entry's `task_id` has no foreign key.
 - **Occurrences** (#312) are generated on the server in the user's time zone
   (`lib/domain/occurrencePlan.ts`, `@date-fns/tz` only at the edges): after series writes and
   lazily in `getTasks`, once per local day. Insert with `on conflict do nothing` on

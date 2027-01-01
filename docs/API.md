@@ -36,8 +36,8 @@ contract, body parsing, CSRF checks), the request schemas in `lib/types/api.ts`.
 | `DELETE` | `/api/v1/series/{id}?occurrences=`          | delete          | — (`occurrences` `keep \| upcoming \| all`, required)                                     | `204`                                                                | #459  |
 | `GET`    | `/api/v1/series/{id}/occurrences`           | read            | —                                                                                         | `200 { data: { upcoming: number, total: number } }`                  | #459  |
 | `GET`    | `/api/v1/backup`                            | read            | —                                                                                         | `200` the backup file itself (not in `{ data }`), as a download      | #460  |
-| `PUT`    | `/api/v1/backup`                            | delete          | a backup file (≤ 5 MB) — replaces everything                                              | `200 { data: { tasks, taskSeries, labels } }` (counts after)         | #460  |
-| `GET`    | `/api/v1/data`                              | read            | —                                                                                         | `200 { data: { tasks, taskSeries, labels } }`                        | #460  |
+| `PUT`    | `/api/v1/backup`                            | delete          | a backup file (≤ 5 MB) — replaces everything                                              | `200 { data: DataCounts }` (counts after)                            | #460  |
+| `GET`    | `/api/v1/data`                              | read            | —                                                                                         | `200 { data: DataCounts }`                                           | #460  |
 | `DELETE` | `/api/v1/data?confirm=delete-all-data`      | delete          | — (`confirm` required, exactly this value)                                                | `204`                                                                | #460  |
 | `GET`    | `/api/v1/exercises`                         | health:read     | —                                                                                         | `200 { data: Exercise[] }`                                           | #508  |
 | `GET`    | `/api/v1/exercises?updatedSince=`           | health:read     | —                                                                                         | `200 { data: { items, deleted }, meta: { cursor, hasMore, next? } }` | #508  |
@@ -161,8 +161,8 @@ so `curl … > file` and `PUT` round-trip.
   line) — the messages of the app's import preview. Without a saved time zone it is a `422`
   with the path `timeZone`. Up to 5 MB (`413` above) and at most 5,000 tasks, 500 series,
   200 labels and 5,000 dashboard entries per file, notes up to 10,000 characters (`422` above, #544).
-- **Data** (`GET /data`) counts what the user sees (deleted rows don't count) — the numbers of
-  the delete dialog. **Delete all** needs `?confirm=delete-all-data` (anything else is a `422`
+- **Data** (`GET /data`) answers `DataCounts`, `{ tasks, taskSeries, labels, dashboardEntries, dashboardItems }`: it counts what the user sees (deleted rows don't count) — the numbers of
+  the delete dialog. `dashboardEntries` is what a backup holds, `dashboardItems` the suggestions and waiting items (#426). **Delete all** needs `?confirm=delete-all-data` (anything else is a `422`
   with the path `confirm`); the saved time zone stays, the stats start date is reset.
   It also deletes all dashboard entries (#426), trainings, workouts and exercises (#597). For the owner's session the counts
   include `trainings`, `workouts` and `exercises`; an API key never gets these three.
@@ -258,15 +258,17 @@ written this morning about yesterday has yesterday's date), for the two lists th
   day, in the order the agent sent them.
 - **Review and learning** exist once per day: a second `PUT` replaces the text.
 - **Suggestions** are `{ key, title, reason, action }` with `action` `create_task` (optional `body`: the new
-  task's notes) or `move_to_today` (`taskId`). **Waiting items** have the action `confirm_done` (`taskId`) or `confirm_check`
+  task's notes) or `move_to_today` (`taskId`, not an occurrence of a series: `422`). **Waiting items** have the action `confirm_done` (`taskId`) or `confirm_check`
   (optional `body`). `key` (≤ 200) recognises the same item in the next run.
 - **Replacing** is all or nothing: on a `422` (6 suggestions, a key twice, an unknown task, no saved time zone) the old
-  list stays. An open item that isn't sent again disappears, one that is keeps its id. An accepted item never
+  list stays. An open item that isn't sent again disappears, one that is keeps its id as long as `title`, `body`, `action` and
+  `taskId` are the same; otherwise it gets a new one, so a click on an older view is a `404` and never accepts
+  something the user hasn't seen. An accepted item never
   comes back, a dismissed one is skipped for 30 days.
 - **Decisions** need the session: the agent that writes an item can't accept it. `accept` does the action (creates a Backlog
-  task, moves the task to today as all-day, completes it; `confirm_check` only notes it) and closes the item in one
+  task, moves the task to today (a time of day stays, else all-day), completes it; `confirm_check` only notes it) and closes the item in one
   transaction. `undo` takes back an accept or dismiss. The same decision twice changes nothing and is a `200`, so a double click
-  gives one task. `409 conflict`: the task is gone, no longer open or (undo) changed since, the item was decided the other way, or
+  gives one task. `409 conflict`: the task is gone, no longer open, an occurrence that should move or (undo) changed since, the item was decided the other way, or
   5 suggestions are open again. `404` for an unknown or another user's `{id}`, `422` for other kinds.
 
 ## Conventions
