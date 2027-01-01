@@ -564,7 +564,8 @@ describe("status line and Suggest again (#632)", () => {
     const api = show((api) => (api.manager.status = [status("suggestions", 9, true)]));
     await screen.findByText(/^Online/);
     await user.click(button("Suggest again"));
-    await user.click(button("Suggest again"));
+    await user.click(button("Looking…"));
+    expect(document.activeElement).toBe(button("Looking…"));
     expect(await screen.findByText(/^Looking for new suggestions/)).toBeTruthy();
     await pass(4_000);
     expect(api.writes()).toEqual(["POST /api/manager/suggestions"]);
@@ -576,6 +577,31 @@ describe("status line and Suggest again (#632)", () => {
     expect(await screen.findByText("Water plants")).toBeTruthy();
     expect(screen.getByText("The lists are up to date.")).toBeTruthy();
     expect(screen.queryByText("Plan trip")).toBeNull();
+  });
+
+  it("shows from the click to the end that suggestions are being made (#646)", async () => {
+    const api = show((api) => (api.manager.status = [status("suggestions", 9, true)]));
+    await screen.findByText(/^Online/);
+    await screen.findByText("Plan trip");
+    // The name also holds the count: "Suggestions 1".
+    const moves = (name: string) =>
+      screen.getByRole("region", { name: new RegExp(`^${name}`) }).className;
+    expect(moves("Suggestions")).not.toContain("animate");
+
+    await user.click(button("Suggest again"));
+    // At once, and still after the run has shown up in the status.
+    for (const ms of [0, 4_000]) {
+      await pass(ms);
+      expect(button("Looking…").getAttribute("aria-disabled")).toBe("true");
+      expect(button("Looking…").querySelector(".motion-safe\\:animate-spin")).toBeTruthy();
+      expect(moves("Suggestions")).toContain("motion-safe:animate-soft-pulse");
+      expect(moves("Waiting for you")).not.toContain("animate");
+    }
+
+    api.manager.status = [status("suggestions", 10, false)];
+    await pass(4_000);
+    expect(button("Suggest again").querySelector("[class*=animate]")).toBeNull();
+    expect(moves("Suggestions")).not.toContain("animate");
   });
 
   it("keeps looking when one status request fails while the run is starting", async () => {

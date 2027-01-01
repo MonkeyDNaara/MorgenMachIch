@@ -56,10 +56,14 @@ export default function ManagerBar({ now }: { now: Date }) {
           type="button"
           aria-disabled={suggest.isBusy}
           onClick={() => !suggest.isBusy && suggest.start()}
-          className={`${BTN} btn-ghost text-muted aria-disabled:opacity-50`}
+          className={`${BTN} min-w-34 btn-ghost text-muted aria-disabled:cursor-default aria-disabled:text-accent`}
         >
-          <RefreshCw size={14} aria-hidden />
-          Suggest again
+          <RefreshCw
+            size={14}
+            aria-hidden
+            className={suggest.isBusy ? "motion-safe:animate-spin" : undefined}
+          />
+          {suggest.isBusy ? "Looking…" : "Suggest again"}
         </button>
         <button
           type="button"

@@ -7,7 +7,7 @@ import LoadError from "@/components/ui/LoadError";
 import DashboardCard from "@/features/dashboard/components/DashboardCard";
 import ManagerItemRow from "@/features/dashboard/components/ManagerItemRow";
 import ManagerBar from "@/features/manager/components/ManagerBar";
-import { useManagerStatus } from "@/features/manager/hooks/useManagerStatus";
+import { useIsSuggesting, useManagerStatus } from "@/features/manager/hooks/useManagerStatus";
 import { suggestionsRun } from "@/features/manager/lib/managerStatus";
 import {
   ACTION_COPY,
@@ -61,6 +61,7 @@ export default function ManagerCard({
   const [message, setMessage] = useState("");
   const taskById = useMemo(() => new Map(tasks?.map((task) => [task.id, task])), [tasks]);
   const lastRun = suggestionsRun(useManagerStatus(showChat).data);
+  const isSuggesting = useIsSuggesting(showChat);
 
   const isReady = entries !== undefined && tasks !== undefined && !error;
   const waiting = managerItems(entries ?? [], "waiting", taskById, touched);
@@ -81,6 +82,7 @@ export default function ManagerCard({
       items={items}
       empty={empty}
       tasks={taskById}
+      isRenewing={kind === "suggestion" && isSuggesting}
       onDecided={onDecided}
     />
   );
@@ -119,16 +121,21 @@ type ManagerListProps = {
   items: DashboardEntry[];
   empty: string;
   tasks: ReadonlyMap<string, Task>;
+  /** A new list is being made: this one pulses until it is there. */
+  isRenewing: boolean;
   onDecided: (entry: DashboardEntry, index: number) => void;
 };
 
-function ManagerList({ title, items, empty, tasks, onDecided }: ManagerListProps) {
+function ManagerList({ title, items, empty, tasks, isRenewing, onDecided }: ManagerListProps) {
   const headingId = useId();
   const [showAll, setShowAll] = useState(false);
   const open = items.filter((item) => item.state === "open").length;
 
   return (
-    <section aria-labelledby={headingId} className="@container min-w-0">
+    <section
+      aria-labelledby={headingId}
+      className={`@container min-w-0 ${isRenewing ? "motion-safe:animate-soft-pulse" : ""}`}
+    >
       <h3 id={headingId} className="flex items-baseline gap-2 text-heading font-medium">
         {title}
         {open > 0 && <span className="font-mono text-meta text-muted">{open}</span>}
