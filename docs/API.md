@@ -62,6 +62,7 @@ contract, body parsing, CSRF checks), the request schemas in `lib/types/api.ts`.
 | `DELETE` | `/api/v1/trainings/{id}`                    | delete          | —                                                                                         | `204`                                                                | #571  |
 | `POST`   | `/api/v1/trainings/{id}/start`              | session         | `{ date }`                                                                                | `201 { data: Workout }` + `Location`, or `200` with the open session | #571  |
 | `GET`    | `/api/v1/trainings/{id}/workouts?limit=`    | session         | — (`limit` 1–50, default 10)                                                              | `200 { data: Workout[] }` (completed, newest first)                  | #571  |
+| `GET`    | `/api/v1/training/backup`                   | session         | —                                                                                         | `200` the training file itself (not in `{ data }`), as a download    | #636  |
 | `GET`    | `/api/v1/api-keys`                          | session         | —                                                                                         | `200 { data: ApiKey[] }` (not revoked, newest first)                 | #315  |
 | `POST`   | `/api/v1/api-keys`                          | session         | `{ name, scopes: Scope[], source: "n8n" \| "claude", expiresInDays?: 90 \| 365 \| null }` | `201 { data: { key: ApiKey, secret } }`                              | #315  |
 | `DELETE` | `/api/v1/api-keys/{id}`                     | session         | —                                                                                         | `200 { data: ApiKey }` (revoked; again → unchanged)                  | #315  |
@@ -244,6 +245,20 @@ key reads workouts, open ones too, never the trainings. Lists are oldest first.
   ignored. The session is a `Workout`: edit, complete or delete it with the workout routes.
 - **Workouts** are the last `limit` completed sessions of the training.
 
+**Training file (#636).** `GET /training/backup` is the copy of the training data, which the backup above
+never contains. Owner only and session only: a key gets a `403`, whatever its scopes. The answer is the file
+itself, with `Content-Disposition: attachment; filename="morgenmachich-backup-training-<date>.json"`:
+`{ app: "morgenmachich-training", version: 1, exportedAt, data: { exercises, trainings, workouts } }`, one
+consistent snapshot. Deleted trainings and sessions are left out; an open session is included.
+
+- **`exercises`** are `Exercise` with `deletedAt`: `null`, or the time of deletion for a deleted exercise that
+  a training or session in the file still uses. Other deleted exercises are left out.
+- **`trainings`** are `Training` without `openWorkoutId`; each of their exercises also has `weightChangedAt`, the
+  time of the last weight change (or `null`).
+- **`workouts`** are `Workout` with `trainingId`, `null` if the session has no training or it was deleted.
+- An import will accept at most 5 MB, 5,000 sessions, 500 trainings and 500 exercises. The export has no
+  limit; the app warns when a file is above one.
+
 **Dashboard entries (#426)** are what agents show on the dashboard. `DashboardEntry` is `{ id, date, kind,
 source, title, body, itemKey, reason, action, taskId, state, decidedAt, createdAt, updatedAt }` with `kind`
 `review | learning | note | important | suggestion | waiting`. The fields from `itemKey` to `decidedAt` are
@@ -291,14 +306,14 @@ Every endpoint needs a signed-in user or an API key:
 The **Access** column says what a key needs; scopes are granted one by one, none implies
 another:
 
-| Access            | Key needs                             | Routes                                                                         |
-| ----------------- | ------------------------------------- | ------------------------------------------------------------------------------ |
-| `read`            | `read`                                | reading tasks, series, labels, settings, the backup                            |
-| `write`           | `write`                               | creating and changing tasks, labels, settings                                  |
-| `health:read`     | `health:read`                         | reading exercises, workouts, progression, templates                            |
-| `dashboard:write` | `dashboard:write` and an agent's name | writing dashboard entries, deleting notes and important items                  |
-| `delete`          | — (never a key)                       | every other `DELETE` on data, the backup import                                |
-| `session`         | — (never a key)                       | own trainings, training writes, the key management, decisions on the dashboard |
+| Access            | Key needs                             | Routes                                                                                            |
+| ----------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `read`            | `read`                                | reading tasks, series, labels, settings, the backup                                               |
+| `write`           | `write`                               | creating and changing tasks, labels, settings                                                     |
+| `health:read`     | `health:read`                         | reading exercises, workouts, progression, templates                                               |
+| `dashboard:write` | `dashboard:write` and an agent's name | writing dashboard entries, deleting notes and important items                                     |
+| `delete`          | — (never a key)                       | every other `DELETE` on data, the backup import                                                   |
+| `session`         | — (never a key)                       | own trainings, training writes, the training file, the key management, decisions on the dashboard |
 
 `health:write` can be granted already; its routes (health metrics) come with the Today Dashboard
 epic. Health scopes are granted only to the
@@ -509,10 +524,12 @@ curl -s -X DELETE 'https://morgenmachich.de/api/v1/series/<id>?occurrences=keep'
 ```
 
 Backup — export to a file, import it (into this or another account; replaces everything there),
-count, delete all. Import and delete-all need the session, never a key:
+count, delete all. Import and delete-all need the session, never a key; so does the training file (owner only):
 
 ```bash
 curl -s https://morgenmachich.de/api/v1/backup -H "Cookie: $COOKIE" -o backup.json
+
+curl -s https://morgenmachich.de/api/v1/training/backup -H "Cookie: $COOKIE" -o training.json
 
 curl -s -X PUT https://morgenmachich.de/api/v1/backup \
   -H "Cookie: $COOKIE" \
