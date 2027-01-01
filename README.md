@@ -241,6 +241,12 @@ means the Mac can't be reached (the message was not accepted as far as the app k
 shows if it was), `502 manager_bad_answer` that the answer breaks the contract. The app neither stores
 nor logs chat text: the conversation stays on the Mac.
 
+In the app (#632, `features/manager/`) the chat is a drawer, opened from the Manager widget on the
+dashboard; it needs `MANAGER_WIDGET=1` **and** both `MANAGER_API_*` variables. Closing it stops nothing:
+the next opening loads the conversation again. While a run is going on the app asks for that run every 2 to
+10 seconds. The widget's last row shows whether the Mac answers and which scheduled runs failed, and
+"Suggest again" starts the daily suggestions. The Manager can create tasks; completing one stays a click.
+
 ## Project structure & conventions
 
 See [CONVENTIONS.md](./docs/CONVENTIONS.md) for folder layout and naming rules.

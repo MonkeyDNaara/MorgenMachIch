@@ -22,6 +22,7 @@ One folder per feature. Each feature owns its UI, hooks and the logic only it us
 | `site/`            | public landing page and legal pages, their content                                                                          |
 | `training/`        | `/training` (owner only, #506): own trainings + editor, sessions, timer, beeps, wake lock, API client; card in `dashboard/` |
 | `learning/`        | Learn today: `useLearning({ slot })`, today + review stores, `/learn` (#467, #481); cards live in `dashboard/` (#468, #480) |
+| `manager/`         | chat with the Manager Agent: drawer, `useManagerChat()`, status line, "Suggest again" (#632); widget in `dashboard/`        |
 
 Inside a feature: `components/`, `hooks/`, `lib/` (pure, tested next to the file), optional `types.ts`.
 Rules for imports between layers are in [docs/CONVENTIONS.md](../docs/CONVENTIONS.md#layers-and-import-rules).

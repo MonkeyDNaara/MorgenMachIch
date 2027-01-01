@@ -16,6 +16,7 @@ import {
   type TaskSeries,
 } from "@/lib/types";
 import type { DashboardEntry, Decision } from "@/lib/types/dashboard";
+import type { ManagerRun, ManagerStatus } from "@/lib/types/manager";
 
 /**
  * Test-only stand-in for `/api/v1` (#550) — replaces the fake IndexedDB of the Dexie era for
@@ -42,6 +43,8 @@ export type FakeApi = {
   dashboard: { dashboardEntries: number; dashboardItems: number };
   /** What `GET /dashboard` answers (#427), whatever the range. */
   entries: DashboardEntry[];
+  /** The Manager Agent behind `/api/manager` (#632): its conversation and its scheduled runs. */
+  manager: { online: boolean; runs: ManagerRun[]; status: ManagerStatus["runs"] };
   calls: Call[];
   /** Calls other than GET, as "METHOD path". */
   writes: () => string[];
@@ -79,6 +82,7 @@ export function createFakeApi(
     trainingFile: "{}",
     dashboard: { dashboardEntries: 0, dashboardItems: 0 },
     entries: [...(seed.entries ?? [])],
+    manager: { online: true, runs: [], status: [] },
     calls: [],
     writes: () => api.calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`),
     failNext: (method, failure = {}, pathPart) =>
@@ -147,6 +151,7 @@ function answer(
   path: string,
   body: unknown,
 ): Response {
+  if (path.startsWith("/api/manager/")) return answerManager(api.manager, method, path, body);
   if (method === "GET" && path === "/api/v1/tasks") return json(200, { data: api.tasks });
   if (method === "GET" && path === "/api/v1/labels") return json(200, { data: api.labels });
   if (method === "GET" && path === "/api/v1/series") return json(200, { data: api.series });
@@ -354,6 +359,66 @@ function answer(
     return new Response(null, { status: 204 });
   }
   return json(405, { error: { code: "method_not_allowed", message: method } });
+}
+
+/** Like the proxy and the script behind it (#631). A run goes on until the test ends it. */
+function answerManager(
+  manager: FakeApi["manager"],
+  method: string,
+  path: string,
+  body: unknown,
+): Response {
+  const refuse = (status: number, code: string, message: string) =>
+    json(status, { error: { code, message } });
+  const working = () => refuse(409, "conflict", "The Manager is still working.");
+  const isRunning = manager.runs.some((run) => run.status === "running");
+  if (!manager.online) {
+    return refuse(503, "manager_offline", "The Manager is offline. Is the Mac on?");
+  }
+  if (path === "/api/manager/status") return json(200, { data: { runs: manager.status } });
+  if (path === "/api/manager/suggestions") {
+    if (manager.status.some((run) => run.kind === "suggestions" && run.ok === null)) {
+      return working();
+    }
+    const run = { kind: "suggestions", finishedAt: null, ok: null } as const;
+    manager.status = [
+      { ...run, startedAt: new Date().toISOString() },
+      ...manager.status.filter(({ kind }) => kind !== "suggestions"),
+    ];
+    return json(202, { data: null });
+  }
+  if (path === "/api/manager/messages") {
+    if (method === "GET") return json(200, { data: { runs: manager.runs } });
+    if (isRunning) return working();
+    if (method === "DELETE") {
+      manager.runs = [];
+      return new Response(null, { status: 204 });
+    }
+    const { text } = body as { text: string };
+    const id = crypto.randomUUID();
+    const startedAt = new Date().toISOString();
+    manager.runs = [...manager.runs, { id, text, startedAt, status: "running" }];
+    return json(202, { data: { id } });
+  }
+  const run = manager.runs.find(({ id }) => path === `/api/manager/runs/${id}`);
+  if (!run) return refuse(404, "not_found", "That message doesn't exist.");
+  if (method === "GET") return json(200, { data: run });
+  if (run.status === "running") endRun(manager, { status: "failed", reason: "cancelled" });
+  return new Response(null, { status: 204 });
+}
+
+type RunEnd =
+  | { status: "answered"; answer: string }
+  | { status: "failed"; reason: Extract<ManagerRun, { status: "failed" }>["reason"] };
+
+/** Ends the run that is going on. */
+export function endRun(manager: FakeApi["manager"], end: RunEnd): void {
+  const finishedAt = new Date().toISOString();
+  manager.runs = manager.runs.map((run) =>
+    run.status === "running"
+      ? { id: run.id, text: run.text, startedAt: run.startedAt, finishedAt, ...end }
+      : run,
+  );
 }
 
 /** Decides an entry like the server (without its conflict checks), or deletes it without a body. */

@@ -33,12 +33,15 @@ type DashboardViewProps = {
    * Decided on the server; without it nothing of it is requested.
    */
   showManager?: boolean;
+  /** Show the chat with the Manager in its widget (#632). Decided on the server. */
+  showManagerChat?: boolean;
 };
 
 export default function DashboardView({
   showLearn = false,
   showTraining = false,
   showManager = false,
+  showManagerChat = false,
 }: DashboardViewProps) {
   const tasksQuery = useTasks();
   const settingsQuery = useSettings();
@@ -84,6 +87,7 @@ export default function DashboardView({
                         tasks={tasks}
                         error={entriesError ?? undefined}
                         now={now}
+                        showChat={showManagerChat}
                       />
                     ),
                   },

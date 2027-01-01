@@ -1,8 +1,6 @@
-import { APP_LOCALE } from "@/lib/constants/locale";
 import type { Task } from "@/lib/types";
 import type { DashboardEntry, ItemKind } from "@/lib/types/dashboard";
-import { formatTime } from "@/features/tasks/lib/formatDueDate";
-import { isSameLocalDay } from "@/features/tasks/lib/isDueToday";
+import { whenLabel } from "@/features/manager/lib/managerStatus";
 
 /** Pure logic of the Manager widget (#427). */
 
@@ -96,12 +94,4 @@ export function managerUpdatedAt(entries: readonly DashboardEntry[]): string | n
 }
 
 /** "Updated 08:12", with the day when it wasn't today. */
-export function updatedLabel(iso: string, now: Date): string {
-  if (isSameLocalDay(iso, now)) return `Updated ${formatTime(iso)}`;
-  const day = new Date(iso).toLocaleDateString(APP_LOCALE, {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-  });
-  return `Updated ${day}, ${formatTime(iso)}`;
-}
+export const updatedLabel = (iso: string, now: Date): string => `Updated ${whenLabel(iso, now)}`;

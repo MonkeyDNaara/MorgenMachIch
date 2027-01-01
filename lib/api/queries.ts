@@ -24,6 +24,10 @@ export const queryKeys = {
   dataCounts: ["dataCounts"],
   /** One list per range of days: `[...queryKeys.dashboard, from, to]`. */
   dashboard: ["dashboard"],
+  /** The chat with the Manager Agent and its scheduled runs (#632). */
+  managerChat: ["manager", "chat"],
+  managerRun: ["manager", "run"],
+  managerStatus: ["manager", "status"],
 } as const;
 
 export const listTasks = (fetchImpl?: typeof fetch): Promise<Task[]> =>
