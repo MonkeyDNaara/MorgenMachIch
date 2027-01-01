@@ -4,6 +4,7 @@ import { useState } from "react";
 import { MessageCircle, RefreshCw } from "lucide-react";
 import ManagerChat from "@/features/manager/components/ManagerChat";
 import { useManagerStatus, useSuggestAgain } from "@/features/manager/hooks/useManagerStatus";
+import { isTouchScreen } from "@/features/manager/lib/managerChat";
 import { runSummary } from "@/features/manager/lib/managerStatus";
 
 // 44 px touch targets on mobile, compact from md.
@@ -41,7 +42,7 @@ export default function ManagerBar({ now }: { now: Date }) {
         <p role="status">
           {suggest.isBusy
             ? "Looking for new suggestions. This takes about a minute."
-            : suggest.isDone && "The lists are up to date."}
+            : suggest.result}
         </p>
         {suggest.error && (
           <p role="alert" className="text-error">
@@ -62,9 +63,7 @@ export default function ManagerBar({ now }: { now: Date }) {
         </button>
         <button
           type="button"
-          onClick={() =>
-            setChat(window.matchMedia?.("(pointer: coarse)").matches ? "dialog" : "field")
-          }
+          onClick={() => setChat(isTouchScreen() ? "dialog" : "field")}
           className={`${BTN} btn-primary`}
         >
           <MessageCircle size={14} aria-hidden />

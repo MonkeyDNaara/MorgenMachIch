@@ -1,20 +1,12 @@
 "use client";
 
-import {
-  useEffect,
-  useRef,
-  useState,
-  type Dispatch,
-  type FormEvent,
-  type KeyboardEvent,
-  type SetStateAction,
-} from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { MessageCircle, SendHorizontal, X } from "lucide-react";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import EmptyState from "@/components/ui/EmptyState";
 import ManagerMessage from "@/features/manager/components/ManagerMessage";
-import { useManagerChat } from "@/features/manager/hooks/useManagerChat";
-import { FAILURE_COPY, QUICK_MESSAGES } from "@/features/manager/lib/managerChat";
+import type { ManagerChatState } from "@/features/manager/hooks/useManagerChat";
+import { FAILURE_COPY, isTouchScreen, QUICK_MESSAGES } from "@/features/manager/lib/managerChat";
 import { messageOf } from "@/lib/api/client";
 import { FIELD_FOCUS } from "@/lib/styles/fieldFocus";
 import { MANAGER_TEXT_MAX, type ManagerRun } from "@/lib/types/manager";
@@ -22,8 +14,9 @@ import { MANAGER_TEXT_MAX, type ManagerRun } from "@/lib/types/manager";
 const QUICK_BTN = "btn btn-sm min-h-11 md:min-h-8 aria-disabled:opacity-50";
 
 type ManagerChatPanelProps = {
+  chat: ManagerChatState;
   draft: string;
-  setDraft: Dispatch<SetStateAction<string>>;
+  setDraft: (text: string) => void;
   onClose: () => void;
 };
 
@@ -35,9 +28,13 @@ function announcement(running: ManagerRun | undefined, ended: ManagerRun | undef
 }
 
 /** The content of the chat drawer (#632), mounted only while it is open. */
-export default function ManagerChatPanel({ draft, setDraft, onClose }: ManagerChatPanelProps) {
-  const { runs, running, ended, isLoading, problem, reload, send, cancel, reset } =
-    useManagerChat();
+export default function ManagerChatPanel({
+  chat,
+  draft,
+  setDraft,
+  onClose,
+}: ManagerChatPanelProps) {
+  const { runs, running, ended, isLoading, problem, reload, send, cancel, reset } = chat;
   const [askReset, setAskReset] = useState(false);
   const log = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -47,18 +44,25 @@ export default function ManagerChatPanel({ draft, setDraft, onClose }: ManagerCh
   // The newest message at the top of the view, so a long answer is read from its beginning.
   const last = runs?.at(-1);
   useEffect(() => {
-    const box = log.current;
-    const message = box?.querySelector<HTMLElement>(":scope > ol > li:last-child");
-    if (box && message) box.scrollTop = message.offsetTop;
+    // A frame later: on opening, the dialog is shown only after this effect.
+    const frame = requestAnimationFrame(() => {
+      const box = log.current;
+      const message = box?.querySelector<HTMLElement>(":scope > ol > li:last-child");
+      if (box && message) box.scrollTop = message.offsetTop;
+    });
+    return () => cancelAnimationFrame(frame);
   }, [last?.id, last?.status]);
+
+  // "Cancel" and "Try again" disappear by themselves; the focus must not leave the drawer with them.
+  const runningId = running?.id;
+  useEffect(() => {
+    if (document.activeElement === document.body) log.current?.focus({ preventScroll: true });
+  }, [runningId, problem]);
 
   const submit = (text: string) => {
     const message = text.trim();
     if (!message || isBusy) return;
-    // Kept until the Manager has it; what was typed meanwhile stays.
-    send.mutate(message, {
-      onSuccess: () => setDraft((current) => (current.trim() === message ? "" : current)),
-    });
+    send.mutate(message);
   };
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -67,7 +71,7 @@ export default function ManagerChatPanel({ draft, setDraft, onClose }: ManagerCh
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
     // On a touch keyboard there is no Shift+Enter, so Enter stays a new line there.
-    if (window.matchMedia?.("(pointer: coarse)").matches) return;
+    if (isTouchScreen()) return;
     event.preventDefault();
     submit(draft);
   };
@@ -75,7 +79,7 @@ export default function ManagerChatPanel({ draft, setDraft, onClose }: ManagerCh
     if (cancel.isPending) return;
     cancel.mutate(id);
     // The button disappears with the run.
-    field.current?.focus();
+    (isTouchScreen() ? log : field).current?.focus();
   };
 
   return (
@@ -125,6 +129,7 @@ export default function ManagerChatPanel({ draft, setDraft, onClose }: ManagerCh
       </p>
 
       <div className="flex flex-col gap-3">
+        {send.isPending && <p className="text-sm text-subtle">Sending…</p>}
         {problem && (
           <div role="alert" className="flex items-center justify-between gap-3 text-sm text-error">
             <p>{problem}</p>
@@ -175,7 +180,7 @@ export default function ManagerChatPanel({ draft, setDraft, onClose }: ManagerCh
           />
           <button
             type="submit"
-            aria-label={send.isPending ? "Sending…" : "Send"}
+            aria-label="Send"
             aria-disabled={isBusy || draft.trim() === ""}
             className="btn btn-square size-11 btn-primary aria-disabled:opacity-50"
           >

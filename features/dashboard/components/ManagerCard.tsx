@@ -65,8 +65,7 @@ export default function ManagerCard({
   const isReady = entries !== undefined && tasks !== undefined && !error;
   const waiting = managerItems(entries ?? [], "waiting", taskById, touched);
   const suggestions = managerItems(entries ?? [], "suggestion", taskById, touched);
-  // The run knows its time also when it found nothing; the items only know their own.
-  const updatedAt = (lastRun?.ok && lastRun.finishedAt) || managerUpdatedAt(entries ?? []);
+  const updatedAt = managerUpdatedAt(entries ?? [], lastRun?.ok ? lastRun.finishedAt : null);
 
   const onDecided = (entry: DashboardEntry, index: number) => {
     setTouched((items) => [

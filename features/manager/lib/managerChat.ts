@@ -18,6 +18,10 @@ export const QUICK_MESSAGES = [
   { label: "Next step?", text: "Was ist der nächste Schritt?" },
 ];
 
+/** On a touch screen, where focusing a text field opens the keyboard. */
+export const isTouchScreen = (): boolean =>
+  window.matchMedia?.("(pointer: coarse)").matches ?? false;
+
 export const secondsSince = (iso: string, now: number): number =>
   Math.max(0, Math.floor((now - Date.parse(iso)) / 1000));
 
@@ -31,6 +35,15 @@ export function formatSeconds(seconds: number): string {
 export function pollDelay(seconds: number): number {
   if (seconds < 30) return 2_000;
   return seconds < 120 ? 4_000 : 10_000;
+}
+
+/** Adds a run that was just sent, unless a reload was faster and already knows it. */
+export function withRun(
+  conversation: ManagerConversation | undefined,
+  run: ManagerRun,
+): ManagerConversation {
+  const runs = conversation?.runs ?? [];
+  return runs.some(({ id }) => id === run.id) ? { runs } : { runs: [...runs, run] };
 }
 
 /** Puts the result of a run into the conversation; a late "running" never reopens an ended one. */

@@ -4,6 +4,7 @@ import {
   pollDelay,
   secondsSince,
   withResult,
+  withRun,
 } from "@/features/manager/lib/managerChat";
 import type { ManagerRun } from "@/lib/types/manager";
 
@@ -38,4 +39,11 @@ it("puts a result in its place, and a late 'running' never reopens an ended run"
   expect(withResult({ runs: [other, running] }, answered)).toEqual({ runs: [other, answered] });
   expect(withResult({ runs: [answered] }, running)).toEqual({ runs: [answered] });
   expect(withResult(undefined, answered)).toBeUndefined();
+});
+
+it("adds a sent run once, also when a reload was faster", () => {
+  expect(withRun(undefined, running)).toEqual({ runs: [running] });
+  const other = { ...answered, id: "b" };
+  expect(withRun({ runs: [other] }, running)).toEqual({ runs: [other, running] });
+  expect(withRun({ runs: [other, answered] }, running)).toEqual({ runs: [other, answered] });
 });

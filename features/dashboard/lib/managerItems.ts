@@ -83,14 +83,25 @@ export function managerItems(
 /**
  * When the Manager last wrote its lists, or null without an open item. A run gives all its items
  * the same time and an Undo gives one item its own, so a shared time beats a newer single one.
+ * `runAt` is the end of the last good suggestions run (#632): it is known without items too, but
+ * another run may have written later.
  */
-export function managerUpdatedAt(entries: readonly DashboardEntry[]): string | null {
+export function managerUpdatedAt(
+  entries: readonly DashboardEntry[],
+  runAt: string | null = null,
+): string | null {
   const counts = new Map<string, number>();
   for (const { state, updatedAt } of entries) {
     if (state === "open") counts.set(updatedAt, (counts.get(updatedAt) ?? 0) + 1);
   }
   const times = [...counts.keys()].sort();
-  return times.findLast((time) => counts.get(time)! > 1) ?? times.at(-1) ?? null;
+  const shared = times.findLast((time) => counts.get(time)! > 1);
+  if (runAt === null) return shared ?? times.at(-1) ?? null;
+  // An Undo never changes when an item was created.
+  const created = entries.filter(({ state }) => state === "open").map((entry) => entry.createdAt);
+  return [runAt, ...(shared ? [shared] : []), ...created].reduce((latest, time) =>
+    Date.parse(time) > Date.parse(latest) ? time : latest,
+  );
 }
 
 /** "Updated 08:12", with the day when it wasn't today. */

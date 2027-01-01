@@ -4,21 +4,25 @@ import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiRequestError } from "@/lib/api/client";
 import { getManagerStatus, startSuggestions } from "@/lib/api/manager";
-import { queryKeys } from "@/lib/api/queries";
+import { invalidateWhenSettled, queryKeys } from "@/lib/api/queries";
 import { suggestionsRun } from "@/features/manager/lib/managerStatus";
 
 const POLL_MS = 3_000;
-/** How often to look whether the run asked for has begun: for about a minute. */
-const START_CHECKS = 20;
+/** How long to look whether the run asked for has begun. */
+const START_MS = 60_000;
+
+const STATUS = {
+  queryKey: queryKeys.managerStatus,
+  queryFn: getManagerStatus,
+  networkMode: "always",
+  retry: false,
+} as const;
 
 /** Whether the Mac answers and how its scheduled runs went (#632); only asked for when `enabled`. */
 export const useManagerStatus = (enabled = true) =>
   useQuery({
-    queryKey: queryKeys.managerStatus,
-    queryFn: getManagerStatus,
+    ...STATUS,
     enabled,
-    networkMode: "always",
-    retry: false,
     // While suggestions are being made, so the new lists show up by themselves.
     refetchInterval: ({ state }) => (suggestionsRun(state.data)?.ok === null ? POLL_MS : false),
   });
@@ -42,15 +46,13 @@ export function useSuggestAgain() {
     if (finishedAt === null && before !== undefined) return;
     seen.current = finishedAt;
     // Nothing to reload on the first status: the lists were loaded at the same time.
-    if (before !== undefined) void client.invalidateQueries({ queryKey: queryKeys.dashboard });
+    if (before !== undefined) invalidateWhenSettled(client, queryKeys.dashboard);
   }, [client, finishedAt]);
 
   const start = useMutation({
     mutationFn: async () => {
-      const newest = async () => {
-        const options = { queryKey: queryKeys.managerStatus, queryFn: getManagerStatus };
-        return suggestionsRun(await client.fetchQuery({ ...options, staleTime: 0, retry: false }));
-      };
+      const newest = async () =>
+        suggestionsRun(await client.fetchQuery({ ...STATUS, staleTime: 0 }));
       const before = await newest();
       try {
         await startSuggestions();
@@ -59,11 +61,20 @@ export function useSuggestAgain() {
         if (!(error instanceof ApiRequestError && error.status === 409)) throw error;
         if (before?.ok === null) return;
       }
-      for (let check = 0; check < START_CHECKS; check++) {
+      let problem: unknown;
+      // By the clock: a Mac that hangs needs up to 20 s for every answer.
+      const giveUpAt = Date.now() + START_MS;
+      while (Date.now() < giveUpAt) {
         await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-        if ((await newest())?.startedAt !== before?.startedAt) return;
+        try {
+          if ((await newest())?.startedAt !== before?.startedAt) return;
+          problem = undefined;
+        } catch (error) {
+          // The run was accepted, so one lost answer is no reason to stop looking.
+          problem = error;
+        }
       }
-      throw new Error("The run didn't start. Try again.");
+      throw problem ?? new Error("The run didn't start. Try again.");
     },
     networkMode: "always",
   });
@@ -73,7 +84,12 @@ export function useSuggestAgain() {
     start: () => start.mutate(),
     isBusy,
     error: start.error?.message,
-    /** The run asked for on this page has written new lists. */
-    isDone: start.isSuccess && !isBusy && run?.ok === true,
+    /** How the run asked for on this page went. */
+    result:
+      start.isSuccess && !isBusy && run
+        ? run.ok
+          ? "The lists are up to date."
+          : "That didn't work, the lists are still the old ones."
+        : undefined,
   };
 }

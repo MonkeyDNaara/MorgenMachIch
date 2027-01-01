@@ -44,7 +44,13 @@ export type FakeApi = {
   /** What `GET /dashboard` answers (#427), whatever the range. */
   entries: DashboardEntry[];
   /** The Manager Agent behind `/api/manager` (#632): its conversation and its scheduled runs. */
-  manager: { online: boolean; runs: ManagerRun[]; status: ManagerStatus["runs"] };
+  manager: {
+    online: boolean;
+    runs: ManagerRun[];
+    status: ManagerStatus["runs"];
+    /** ms until accepted suggestions show up as a run: the Mac starts them in the background. */
+    startDelay: number;
+  };
   calls: Call[];
   /** Calls other than GET, as "METHOD path". */
   writes: () => string[];
@@ -82,7 +88,7 @@ export function createFakeApi(
     trainingFile: "{}",
     dashboard: { dashboardEntries: 0, dashboardItems: 0 },
     entries: [...(seed.entries ?? [])],
-    manager: { online: true, runs: [], status: [] },
+    manager: { online: true, runs: [], status: [], startDelay: 1_000 },
     calls: [],
     writes: () => api.calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`),
     failNext: (method, failure = {}, pathPart) =>
@@ -381,10 +387,12 @@ function answerManager(
       return working();
     }
     const run = { kind: "suggestions", finishedAt: null, ok: null } as const;
-    manager.status = [
-      { ...run, startedAt: new Date().toISOString() },
-      ...manager.status.filter(({ kind }) => kind !== "suggestions"),
-    ];
+    setTimeout(() => {
+      manager.status = [
+        { ...run, startedAt: new Date().toISOString() },
+        ...manager.status.filter(({ kind }) => kind !== "suggestions"),
+      ];
+    }, manager.startDelay);
     return json(202, { data: null });
   }
   if (path === "/api/manager/messages") {
