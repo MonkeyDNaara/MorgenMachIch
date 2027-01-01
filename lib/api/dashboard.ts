@@ -26,4 +26,4 @@ export const decideDashboardEntry = (id: string, decision: Decision): Promise<Da
 
 /** Only important items and notes can be deleted. */
 export const deleteDashboardEntry = (id: string): Promise<void> =>
-  apiRequest(z.undefined(), entryPath(id), { method: "DELETE" });
+  apiRequest(z.undefined(), entryPath(id), { method: "DELETE" }).catch(asChanged);

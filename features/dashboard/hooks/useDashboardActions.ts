@@ -24,5 +24,7 @@ export const useRemoveEntry = (onRemoved: () => void) =>
   useOptimisticMutation<string, void>({
     mutationFn: deleteDashboardEntry,
     queryKey: queryKeys.dashboard,
+    // Also for a decision still running: only the last change reloads, and it may need the tasks.
+    invalidate: [queryKeys.tasks],
     onSuccess: onRemoved,
   });

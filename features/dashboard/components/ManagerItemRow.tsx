@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type MouseEvent } from "react";
 import { Undo2, X } from "lucide-react";
 import Markdown from "@/components/ui/Markdown";
 import { useTaskDrawer } from "@/features/tasks/components/drawer/TaskDrawerProvider";
@@ -28,8 +28,8 @@ type ManagerItemRowProps = {
 
 /**
  * One item of the Manager widget (#427): what it is about, why, and the buttons to decide. The
- * row stays in place afterwards and says what happened, with Undo. From md the buttons sit on the
- * right, so a full list stays short.
+ * row stays in place afterwards and says what happened, with Undo. In a wide enough
+ * list the buttons sit on the right, so it stays short.
  */
 export default function ManagerItemRow({ entry, title, hasTask, onDecided }: ManagerItemRowProps) {
   const { openTaskDrawer } = useTaskDrawer();
@@ -51,14 +51,15 @@ export default function ManagerItemRow({ entry, title, hasTask, onDecided }: Man
   // The request also counts as pending while the lists reload; Undo must not wait for that.
   const sending = isPending && entry.state !== STATE_AFTER[variables.decision];
   // `aria-disabled` while sending, not `disabled`: that would drop the focus.
-  const decide = (decision: Decision) => {
-    if (!sending) mutate({ id: entry.id, decision });
+  const decide = (event: MouseEvent, decision: Decision) => {
+    // The second half of a double click may land on the button that replaced the first one.
+    if (!sending && event.detail < 2) mutate({ id: entry.id, decision });
   };
 
   return (
     <li
       ref={row}
-      className="flex flex-col gap-2 surface-raised p-3 md:grid md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:gap-x-3 md:gap-y-1 md:py-2"
+      className="flex flex-col gap-2 surface-raised p-3 @sm:grid @sm:grid-cols-[minmax(0,1fr)_auto] @sm:items-center @sm:gap-x-3 @sm:gap-y-1 @sm:py-2"
       aria-busy={sending}
     >
       <div className="min-w-0">
@@ -81,20 +82,20 @@ export default function ManagerItemRow({ entry, title, hasTask, onDecided }: Man
       {entry.state === "open" ? (
         <>
           {entry.body && (
-            <details className="text-xs md:col-span-full">
+            <details className="text-xs @sm:col-span-full">
               <summary className="flex min-h-11 w-fit min-w-11 cursor-pointer items-center rounded-field text-accent outline-none focus-visible:shadow-focus md:min-h-6">
                 Details
               </summary>
               <Markdown text={entry.body} className="mt-1 text-sm text-muted" />
             </details>
           )}
-          <div className="flex flex-wrap items-center gap-2 md:col-start-2 md:row-start-1 md:flex-nowrap">
+          <div className="flex flex-wrap items-center gap-2 @sm:col-start-2 @sm:row-start-1 @sm:flex-nowrap">
             <button
               ref={mainButton}
               type="button"
               aria-label={`${copy.accept}: ${title}`}
               aria-disabled={sending}
-              onClick={() => decide("accept")}
+              onClick={(event) => decide(event, "accept")}
               className={`${BTN} ${SOFT_PRIMARY}`}
             >
               {copy.accept}
@@ -104,7 +105,7 @@ export default function ManagerItemRow({ entry, title, hasTask, onDecided }: Man
                 type="button"
                 aria-label={`${copy.dismiss}: ${title}`}
                 aria-disabled={sending}
-                onClick={() => decide("dismiss")}
+                onClick={(event) => decide(event, "dismiss")}
                 className={`${BTN} gap-1 btn-ghost text-muted`}
               >
                 {entry.kind === "suggestion" && <X size={14} aria-hidden />}
@@ -114,7 +115,7 @@ export default function ManagerItemRow({ entry, title, hasTask, onDecided }: Man
           </div>
         </>
       ) : (
-        <div className="flex flex-wrap items-center justify-between gap-2 md:flex-nowrap">
+        <div className="flex flex-wrap items-center justify-between gap-2 @sm:flex-nowrap">
           <p className="text-xs text-muted">
             {entry.state === "accepted" ? copy.accepted : copy.dismissed}
           </p>
@@ -123,8 +124,7 @@ export default function ManagerItemRow({ entry, title, hasTask, onDecided }: Man
             type="button"
             aria-label={`Undo: ${title}`}
             aria-disabled={sending}
-            // The second half of a double click on the first button must not undo it.
-            onClick={(event) => event.detail < 2 && decide("undo")}
+            onClick={(event) => decide(event, "undo")}
             className={`${BTN} gap-1 btn-ghost text-accent`}
           >
             <Undo2 size={14} aria-hidden />

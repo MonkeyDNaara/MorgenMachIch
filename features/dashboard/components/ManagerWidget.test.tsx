@@ -77,6 +77,33 @@ describe("Manager widget (#427)", () => {
     expect(button("Done: Write docs")).toBeTruthy();
   });
 
+  it("reopens a completed task, and only that one, with Undo", async () => {
+    const tasks = [
+      makeTask({ id: uuid(), title: "Write docs" }),
+      makeTask({ id: uuid(), title: "Old one", status: "done" }),
+    ];
+    const entry = makeEntry({ kind: "waiting", action: "confirm_done", taskId: tasks[0].id });
+    const { api } = show({ tasks, entries: [entry] });
+    await userEvent.click(await findButton("Done: Write docs"));
+    await userEvent.click(await findButton("Undo: Write docs"));
+    expect(await findButton("Done: Write docs")).toBeTruthy();
+    expect(api.tasks.map((task) => task.status)).toEqual(["open", "done"]);
+  });
+
+  it.each([
+    { kind: "suggestion", action: "move_to_today", label: "Do today", after: "Moved to today" },
+    { kind: "waiting", action: "confirm_check", label: "Checked", after: "Checked" },
+  ] as const)("accepts with '$label'", async ({ kind, action, label, after }) => {
+    const task = makeTask({ id: uuid(), title: "Sort list" });
+    const taskId = action === "move_to_today" ? task.id : null;
+    const entry = makeEntry({ kind, action, taskId, title: "Sort list" });
+    const { api } = show({ tasks: [task], entries: [entry] });
+    await userEvent.click(await findButton(`${label}: Sort list`));
+    await findButton("Undo: Sort list");
+    expect(within(card()).getByText(after)).toBeTruthy();
+    expect(api.calls.find((call) => call.method === "POST")?.body).toEqual({ decision: "accept" });
+  });
+
   it("'Not yet' puts the item away and leaves the task open", async () => {
     const task = makeTask({ id: uuid(), title: "Write docs" });
     const entry = makeEntry({ kind: "waiting", action: "confirm_done", taskId: task.id });
@@ -180,5 +207,26 @@ describe("agent entries in the other cards (#427)", () => {
     expect(api.writes()).toEqual([`DELETE /api/v1/dashboard/entries/${entries[1].id}`]);
     expect(screen.getByText("Removed from Important.")).toBeTruthy();
     expect(document.activeElement?.textContent).toContain("Call bank");
+  });
+
+  it("keeps an important entry when dismissing fails", async () => {
+    const entry = makeNote({ kind: "important", date: "2026-10-09", title: "Passport" });
+    const { api } = show({ entries: [entry] });
+    await findButton("Dismiss: Passport");
+    api.failNext("DELETE", { message: "Something went wrong." });
+    await userEvent.click(button("Dismiss: Passport"));
+    expect(await screen.findByText("Something went wrong.")).toBeTruthy();
+    expect(button("Dismiss: Passport")).toBeTruthy();
+  });
+
+  it("never lets agent entries push out the tasks", async () => {
+    const entries = Array.from({ length: 6 }, (_, i) =>
+      makeNote({ kind: "important", date: "2026-10-09", title: `Note ${i}` }),
+    );
+    const dueDate = localIso(2026, 10, 9, 15);
+    show({ tasks: [makeTask({ title: "Call bank", priority: "high", dueDate })], entries });
+    expect(await screen.findAllByRole("button", { name: /^Dismiss: Note/ })).toHaveLength(3);
+    expect(button(/Call bank/)).toBeTruthy();
+    expect(screen.getByText("+ 3 more")).toBeTruthy();
   });
 });

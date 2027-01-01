@@ -124,7 +124,7 @@ function ManagerList({ title, items, empty, tasks, onDecided }: ManagerListProps
   const open = items.filter((item) => item.state === "open").length;
 
   return (
-    <section aria-labelledby={headingId} className="min-w-0">
+    <section aria-labelledby={headingId} className="@container min-w-0">
       <h3 id={headingId} className="flex items-baseline gap-2 text-heading font-medium">
         {title}
         {open > 0 && <span className="font-mono text-meta text-muted">{open}</span>}

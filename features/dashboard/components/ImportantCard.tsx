@@ -16,6 +16,8 @@ import { APP_LOCALE } from "@/lib/constants/locale";
 
 /** How many items are listed before "+ n more". */
 const MAX_LISTED = 5;
+/** Agent entries listed at once, so they never push out every task; the next moves up. */
+const MAX_ENTRIES = 3;
 
 const EMPTY_TITLE = "Nothing urgent.";
 const EMPTY_HINT = "Morgen can wait.";
@@ -36,6 +38,9 @@ type ImportantCardProps = {
 export default function ImportantCard({ items }: ImportantCardProps) {
   const { openTaskDrawer } = useTaskDrawer();
   const count = items?.length ?? 0;
+  const entries = items?.filter((item) => item.kind === "entry").slice(0, MAX_ENTRIES) ?? [];
+  const tasks = items?.filter((item) => item.kind === "task") ?? [];
+  const listed = [...entries, ...tasks].slice(0, MAX_LISTED);
 
   return (
     <DashboardCard
@@ -56,7 +61,7 @@ export default function ImportantCard({ items }: ImportantCardProps) {
       ) : (
         <div>
           <ul className="-mx-1.5 flex flex-col">
-            {items.slice(0, MAX_LISTED).map((item) => {
+            {listed.map((item) => {
               if (item.kind === "entry") return <EntryRow key={item.entry.id} entry={item.entry} />;
               return (
                 <li key={item.task.id}>
@@ -75,8 +80,8 @@ export default function ImportantCard({ items }: ImportantCardProps) {
               );
             })}
           </ul>
-          {count > MAX_LISTED && (
-            <p className="mt-1 text-xs text-subtle">+ {count - MAX_LISTED} more</p>
+          {count > listed.length && (
+            <p className="mt-1 text-xs text-subtle">+ {count - listed.length} more</p>
           )}
         </div>
       )}
@@ -105,7 +110,7 @@ function EntryRow({ entry }: { entry: DashboardEntry }) {
 
   return (
     <li ref={row} className="flex items-start gap-2 px-1.5 py-1 text-sm">
-      <Bot size={14} className="mt-1 shrink-0 text-subtle" aria-label="From an agent" />
+      <Bot size={14} className="mt-1 shrink-0 text-subtle" role="img" aria-label="From an agent" />
       <div className="min-w-0 flex-1">
         {entry.title && <p className="font-medium break-words">{entry.title}</p>}
         <Markdown text={entry.body} className={`text-sm ${entry.title ? "text-muted" : ""}`} />
