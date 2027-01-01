@@ -4,7 +4,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import YesterdayCard from "@/features/dashboard/components/YesterdayCard";
 import type { YesterdayReview } from "@/features/dashboard/lib/yesterdayReview";
-import { localDate, makeTask } from "@/lib/test/factories";
+import { localDate, localIso, makeNote, makeTask } from "@/lib/test/factories";
 
 const openTaskDrawer = vi.fn();
 vi.mock("@/features/tasks/components/drawer/TaskDrawerProvider", () => ({
@@ -57,9 +57,26 @@ describe("YesterdayCard (#423)", () => {
     expect(openTaskDrawer).toHaveBeenCalledWith(missed[1].id);
   });
 
-  it("shows an agent note with its source", () => {
-    render(<YesterdayCard review={review({ done: 1, total: 1 })} note="Solid day." />);
-    expect(screen.getByText("Solid day.")).toBeTruthy();
-    expect(screen.getByText("improvement agent")).toBeTruthy();
+  const note = makeNote({
+    kind: "review",
+    source: "improvement",
+    body: "**Solid** day. <script>alert(1)</script>",
+    updatedAt: localIso(2026, 10, 28, 7, 2),
+  });
+
+  it("shows the written review as safe Markdown with its source and time (#427)", () => {
+    const { container } = render(
+      <YesterdayCard review={review({ done: 1, total: 1 })} note={note} />,
+    );
+    expect(screen.getByText("Solid").tagName).toBe("STRONG");
+    expect(container.querySelector("script")).toBeNull();
+    expect(container.textContent).toContain("<script>alert(1)</script>");
+    expect(screen.getByText("improvement agent · 07:02")).toBeTruthy();
+  });
+
+  it("shows the review also when nothing was due", () => {
+    render(<YesterdayCard review={review()} note={note} />);
+    expect(screen.getByText("Nothing was due yesterday.")).toBeTruthy();
+    expect(screen.getByText("Solid")).toBeTruthy();
   });
 });

@@ -7,15 +7,25 @@ import PriorityDot from "@/features/tasks/components/card/PriorityDot";
 import { useTaskDrawer } from "@/features/tasks/components/drawer/TaskDrawerProvider";
 import type { YesterdayReview } from "@/features/dashboard/lib/yesterdayReview";
 import { APP_LOCALE } from "@/lib/constants/locale";
+import type { DashboardEntry, DashboardSource } from "@/lib/types/dashboard";
+import Markdown from "@/components/ui/Markdown";
+import { formatTime } from "@/features/tasks/lib/formatDueDate";
 
 /** How many left-over tasks are listed before "+ n more". */
 const MAX_LISTED = 3;
 
+const SOURCE_LABEL: Record<DashboardSource, string> = {
+  work: "work agent",
+  improvement: "improvement agent",
+  manager: "manager agent",
+  ui: "you",
+};
+
 type YesterdayCardProps = {
   /** undefined while tasks are still loading. */
   review: YesterdayReview | undefined;
-  /** Short written review from the Improvement Agent (#427); plain text for now. */
-  note?: string;
+  /** The written review of that day, usually from the Improvement Agent (#427). */
+  note?: DashboardEntry;
 };
 
 /**
@@ -34,7 +44,11 @@ export default function YesterdayCard({ review, note }: YesterdayCardProps) {
   });
 
   return (
-    <DashboardCard title="Yesterday" meta={meta} source={note ? "improvement agent" : undefined}>
+    <DashboardCard
+      title="Yesterday"
+      meta={meta}
+      source={note && `${SOURCE_LABEL[note.source]} · ${formatTime(note.updatedAt)}`}
+    >
       {!review ? (
         <div className="min-h-16" />
       ) : review.total === 0 ? (
@@ -76,7 +90,12 @@ export default function YesterdayCard({ review, note }: YesterdayCardProps) {
               )}
             </div>
           )}
-          {note && <p className="text-sm text-base-content/80">{note}</p>}
+        </div>
+      )}
+      {review && note && (
+        <div className="mt-3 flex flex-col gap-1 border-t border-line pt-3">
+          {note.title && <p className="text-sm font-medium break-words">{note.title}</p>}
+          <Markdown text={note.body} className="text-sm text-muted" />
         </div>
       )}
     </DashboardCard>
