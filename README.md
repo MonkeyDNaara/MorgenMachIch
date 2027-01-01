@@ -219,6 +219,28 @@ everyone else, before anything renders and without a request to n8n.
 The menu item "Learn" (below the Tasks group, and in the command palette) uses the same check: the app layout
 calls `isLearningOwner()` and passes the result to the navigation, which never asks the proxy.
 
+## Manager chat
+
+The owner can talk to the **Manager Agent** from the app (#629). Like the learning agent it runs on
+Niko's Mac behind n8n and ngrok, and the app calls it **server side** (`server/manager/`, #631). One run
+can take 15 minutes, so sending a message only starts it, and the app asks for the result:
+
+| Route                                   | Does                                                    | Answers                                  |
+| --------------------------------------- | ------------------------------------------------------- | ---------------------------------------- |
+| `POST /api/manager/messages` `{ text }` | starts a run, text up to 4,000 characters               | `202 { id }`, `409` while one is running |
+| `GET /api/manager/messages`             | the current conversation, latest 50 messages            | `200 { runs }`                           |
+| `DELETE /api/manager/messages`          | new conversation                                        | `204`, `409` while one is running        |
+| `GET /api/manager/runs/{id}`            | `running`, `answered` (`answer`) or `failed` (`reason`) | `200`, `404`                             |
+| `DELETE /api/manager/runs/{id}`         | cancels the run                                         | `204`, `404`                             |
+| `POST /api/manager/suggestions`         | runs the daily suggestions now                          | `202`, `409` while that is running       |
+| `GET /api/manager/status`               | newest scheduled run of every kind, without texts       | `200 { runs }`                           |
+
+Every route is **owner only with a session**: anyone else, and everyone while `MANAGER_API_URL` and
+`MANAGER_API_KEY` are unset, gets the 404 of an unknown path; API keys get a 403. `503 manager_offline`
+means the Mac can't be reached (the message was not accepted as far as the app knows; the conversation
+shows if it was), `502 manager_bad_answer` that the answer breaks the contract. The app neither stores
+nor logs chat text: the conversation stays on the Mac.
+
 ## Project structure & conventions
 
 See [CONVENTIONS.md](./docs/CONVENTIONS.md) for folder layout and naming rules.
