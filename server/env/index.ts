@@ -3,6 +3,7 @@ import { isFlagOn } from "@/lib/utils/envFlag";
 import { parseServerEnv, type ServerEnv } from "@/server/env/parseServerEnv";
 import { parseAuthEnv, type AuthEnv } from "@/server/env/parseAuthEnv";
 import { parseLearningEnv, type LearningEnv } from "@/server/env/parseLearningEnv";
+import { parseManagerEnv, type ManagerEnv } from "@/server/env/parseManagerEnv";
 
 let cached: ServerEnv | undefined;
 
@@ -29,6 +30,14 @@ let cachedLearning: { env: LearningEnv | null } | undefined;
 export function getLearningEnv(): LearningEnv | null {
   cachedLearning ??= { env: parseLearningEnv(process.env) };
   return cachedLearning.env;
+}
+
+let cachedManager: { env: ManagerEnv | null } | undefined;
+
+/** Manager chat settings (#631), or null while the feature is off. */
+export function getManagerEnv(): ManagerEnv | null {
+  cachedManager ??= { env: parseManagerEnv(process.env) };
+  return cachedManager.env;
 }
 
 /**

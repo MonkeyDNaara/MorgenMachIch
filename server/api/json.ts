@@ -128,6 +128,11 @@ export function created(data: unknown, location: string): Response {
   return Response.json({ data }, { status: 201, headers: { ...NO_STORE, Location: location } });
 }
 
+/** `202 { data }`: started, the result comes later. */
+export function accepted(data: unknown): Response {
+  return Response.json({ data }, { status: 202, headers: NO_STORE });
+}
+
 /** `204` without a body (deletes). */
 export function noContent(): Response {
   return new Response(null, { status: 204, headers: NO_STORE });

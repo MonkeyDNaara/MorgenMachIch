@@ -321,7 +321,7 @@ another:
 epic. Health scopes are granted only to the
 owner. Each key may send **120 requests a minute**; more is a `429 rate_limited` with
 `Retry-After` (seconds). The count lives in memory on the one Render instance and starts over
-after a deploy. The learning routes `/api/learning/*` are session only, like `session` above. A user holds at most 10 active keys, names unique among them (`409`).
+after a deploy. The learning routes `/api/learning/*` and the Manager chat `/api/manager/*` are session only, like `session` above. A user holds at most 10 active keys, names unique among them (`409`).
 
 `ApiKey` is `{ id, name, prefix, scopes, source, createdAt, lastUsedAt, expiresAt, revokedAt }`
 — never the hash; the `secret` is only in the create answer. `lastUsedAt` is updated at most

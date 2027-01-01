@@ -38,3 +38,8 @@ services:
       # Manager widget on the dashboard (#427), owner only: 1 = on, after its security review.
       - key: MANAGER_WIDGET
         sync: false
+      # Manager chat (#631), owner only: both or none; unset until its security review (#634).
+      - key: MANAGER_API_URL
+        sync: false
+      - key: MANAGER_API_KEY
+        sync: false
