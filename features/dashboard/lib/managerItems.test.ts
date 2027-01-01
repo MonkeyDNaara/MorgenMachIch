@@ -85,6 +85,17 @@ describe("managerUpdatedAt and updatedLabel (#427)", () => {
     );
   });
 
+  it("takes the end of the last good run, unless items were written later (#632)", () => {
+    const runAt = localIso(2026, 10, 9, 9);
+    const undone = makeEntry({ updatedAt: localIso(2026, 10, 9, 14) });
+    expect(managerUpdatedAt([], runAt)).toBe(runAt);
+    expect(managerUpdatedAt([makeEntry(), undone], runAt)).toBe(runAt);
+    const later = localIso(2026, 10, 9, 15);
+    expect(managerUpdatedAt([undone, makeEntry({ createdAt: later })], runAt)).toBe(later);
+    const rewritten = [makeEntry({ updatedAt: later }), makeEntry({ updatedAt: later })];
+    expect(managerUpdatedAt(rewritten, runAt)).toBe(later);
+  });
+
   it("names the day only when it wasn't today", () => {
     const iso = localIso(2026, 10, 9, 8, 12);
     expect(updatedLabel(iso, localDate(2026, 10, 9, 23))).toBe("Updated 08:12");

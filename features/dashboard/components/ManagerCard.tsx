@@ -6,6 +6,9 @@ import EmptyState from "@/components/ui/EmptyState";
 import LoadError from "@/components/ui/LoadError";
 import DashboardCard from "@/features/dashboard/components/DashboardCard";
 import ManagerItemRow from "@/features/dashboard/components/ManagerItemRow";
+import ManagerBar from "@/features/manager/components/ManagerBar";
+import { useManagerStatus } from "@/features/manager/hooks/useManagerStatus";
+import { suggestionsRun } from "@/features/manager/lib/managerStatus";
 import {
   ACTION_COPY,
   itemTitle,
@@ -28,6 +31,8 @@ type ManagerCardProps = {
   /** Set when the first load failed. */
   error?: { message: string; retry: () => void };
   now: Date;
+  /** Show the status line, "Suggest again" and the chat (#632). Without it nothing asks the Mac. */
+  showChat?: boolean;
 };
 
 /** What a screen reader hears after a click. */
@@ -42,33 +47,25 @@ function announcement(entry: DashboardEntry, title: string): string {
  * Dashboard widget "Manager" (#427), a full-width row: what waits for the owner's decision on
  * the left, what the Manager Agent suggests on the right, stacked below md. Every click acts
  * with the owner's own session; the agent itself can't accept anything. Only mounted for the
- * owner (the server page decides).
+ * owner (the server page decides). The last row (#632) stays when the lists can't be loaded, and the
+ * lists stay when the Mac is offline.
  */
-export default function ManagerCard({ entries, tasks, error, now }: ManagerCardProps) {
+export default function ManagerCard({
+  entries,
+  tasks,
+  error,
+  now,
+  showChat = false,
+}: ManagerCardProps) {
   const [touched, setTouched] = useState<TouchedItem[]>([]);
   const [message, setMessage] = useState("");
   const taskById = useMemo(() => new Map(tasks?.map((task) => [task.id, task])), [tasks]);
+  const lastRun = suggestionsRun(useManagerStatus(showChat).data);
 
-  if (error) {
-    return (
-      <DashboardCard title="Manager">
-        <LoadError compact message={error.message} onRetry={error.retry} />
-      </DashboardCard>
-    );
-  }
-  if (!entries || !tasks) {
-    return (
-      <DashboardCard title="Manager">
-        <div role="status" className="min-h-40">
-          <span className="sr-only">Loading the Manager&apos;s list…</span>
-        </div>
-      </DashboardCard>
-    );
-  }
-
-  const waiting = managerItems(entries, "waiting", taskById, touched);
-  const suggestions = managerItems(entries, "suggestion", taskById, touched);
-  const updatedAt = managerUpdatedAt(entries);
+  const isReady = entries !== undefined && tasks !== undefined && !error;
+  const waiting = managerItems(entries ?? [], "waiting", taskById, touched);
+  const suggestions = managerItems(entries ?? [], "suggestion", taskById, touched);
+  const updatedAt = managerUpdatedAt(entries ?? [], lastRun?.ok ? lastRun.finishedAt : null);
 
   const onDecided = (entry: DashboardEntry, index: number) => {
     setTouched((items) => [
@@ -89,8 +86,14 @@ export default function ManagerCard({ entries, tasks, error, now }: ManagerCardP
   );
 
   return (
-    <DashboardCard title="Manager" meta={updatedAt && updatedLabel(updatedAt, now)}>
-      {waiting.length + suggestions.length === 0 ? (
+    <DashboardCard title="Manager" meta={isReady && updatedAt && updatedLabel(updatedAt, now)}>
+      {error ? (
+        <LoadError compact message={error.message} onRetry={error.retry} />
+      ) : !isReady ? (
+        <div role="status" className="min-h-40">
+          <span className="sr-only">Loading the Manager&apos;s list…</span>
+        </div>
+      ) : waiting.length + suggestions.length === 0 ? (
         <EmptyState
           compact
           icon={Inbox}
@@ -106,6 +109,7 @@ export default function ManagerCard({ entries, tasks, error, now }: ManagerCardP
       <p role="status" className="sr-only">
         {message}
       </p>
+      {showChat && <ManagerBar now={now} />}
     </DashboardCard>
   );
 }

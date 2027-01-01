@@ -26,7 +26,7 @@ features/                  # one folder per feature (see features/README.md)
     lib/                   # pure logic used only by this feature (+ tests next to it)
     types.ts               # optional: types shared inside the feature
   tasks/ series/ backlog/ today/ calendar/ labels/ quick-add/ command-palette/
-  stats/ settings/ dnd/ pwa/ theme/ site/ dashboard/ auth/ learning/
+  stats/ settings/ dnd/ pwa/ theme/ site/ dashboard/ auth/ learning/ manager/
 components/
   ui/                      # shared UI building blocks: date-field/, charts/, EmptyState, PageHeader,
                            # StatusPage, LogoMark, ToastProvider, Markdown
