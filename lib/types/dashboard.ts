@@ -27,6 +27,8 @@ export const ITEM_KEY_MAX = 200;
 export const ITEM_REASON_MAX = 500;
 /** Most items one list may hold; the suggestions are limited on purpose (decision 2.4). */
 export const LIST_MAX: Record<ItemKind, number> = { suggestion: 5, waiting: 50 };
+/** Most important items and notes, together, a user may create in 24 hours (#640). */
+export const NOTES_PER_DAY_MAX = 50;
 /** A dismissed item stays away this long. */
 export const DISMISSED_DAYS = 30;
 /** Longest range `GET /api/v1/dashboard` answers. */

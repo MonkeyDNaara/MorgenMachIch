@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, between, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, asc, between, eq, gt, inArray, isNull, or } from "drizzle-orm";
 import { localDayIn, sameTimeToday, startOfLocalDay } from "@/lib/domain/occurrencePlan";
 import {
   DashboardEntrySchema,
@@ -7,6 +7,7 @@ import {
   ITEM_KINDS,
   LIST_MAX,
   NOTE_KINDS,
+  NOTES_PER_DAY_MAX,
   type DailyEntryBody,
   type DailyKind,
   type DashboardEntry,
@@ -100,11 +101,29 @@ export function dashboardServices(ctx: ServiceContext) {
     });
   }
 
+  /**
+   * An important item or a note. Limited, so a faulty agent can't fill the account beyond what a
+   * backup can hold. Counted by creation: `date` comes from the agent and could be any day.
+   */
   async function createDashboardEntry(
     entry: NoteEntryBody,
     source: DashboardSource,
+    now: Date = new Date(),
   ): Promise<DashboardEntry> {
     return write(async (tx) => {
+      const recent = await tx.$count(
+        dashboardEntries,
+        and(
+          live,
+          inArray(dashboardEntries.kind, NOTE_KINDS),
+          gt(dashboardEntries.createdAt, new Date(now.getTime() - DAY_MS)),
+        ),
+      );
+      if (recent >= NOTES_PER_DAY_MAX) {
+        throw new ConflictError(
+          `At most ${NOTES_PER_DAY_MAX} important items and notes in 24 hours.`,
+        );
+      }
       const [row] = await tx
         .insert(dashboardEntries)
         .values({ ...entry, id: crypto.randomUUID(), userId, source })
