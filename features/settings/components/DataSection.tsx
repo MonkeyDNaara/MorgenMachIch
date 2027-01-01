@@ -4,7 +4,7 @@ import { useState, useSyncExternalStore } from "react";
 import { Download } from "lucide-react";
 import { downloadBackup } from "@/lib/api/data";
 import { backupFileName } from "@/lib/domain/backup";
-import { hasTrainingCounts } from "@/features/settings/lib/describeCounts";
+import { describeEntries, hasTrainingCounts } from "@/features/settings/lib/describeCounts";
 import { useDataCounts } from "@/hooks/useServerData";
 import { downloadTextFile } from "@/features/settings/lib/downloadFile";
 import { describeAccountWriteError } from "@/features/settings/lib/accountWriteError";
@@ -74,7 +74,7 @@ export default function DataSection() {
           ? isError
             ? "Couldn't load the counts."
             : "Loading…"
-          : `${counts.tasks} ${counts.tasks === 1 ? "task" : "tasks"} · ${counts.taskSeries} recurring series · ${counts.labels} ${counts.labels === 1 ? "label" : "labels"}`}
+          : `${counts.tasks} ${counts.tasks === 1 ? "task" : "tasks"} · ${counts.taskSeries} recurring series · ${counts.labels} ${counts.labels === 1 ? "label" : "labels"}${counts.dashboardEntries > 0 ? ` · ${describeEntries(counts.dashboardEntries)}` : ""}`}
       </p>
 
       <div className="flex flex-wrap items-center gap-3">

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { localDayIn, planOccurrences, startOfLocalDay } from "@/lib/domain/occurrencePlan";
+import {
+  localDayIn,
+  planOccurrences,
+  sameTimeToday,
+  startOfLocalDay,
+} from "@/lib/domain/occurrencePlan";
 import type { RecurrenceRule } from "@/lib/types";
 
 /**
@@ -91,6 +96,17 @@ describe("localDayIn", () => {
     expect(localDayIn("Europe/Berlin", now)).toBe("2026-10-17");
     expect(localDayIn("America/New_York", now)).toBe("2026-10-16");
     expect(localDayIn("UTC", now)).toBe("2026-10-16");
+  });
+});
+
+describe("sameTimeToday", () => {
+  it("keeps the local time of day, also across a DST change", () => {
+    const due = at("2026-10-20T13:00:00Z"); // 15:00 in Berlin (summer time)
+    const winter = at("2026-12-30T23:30:00Z"); // already the 31st there
+    expect(sameTimeToday("Europe/Berlin", due, winter).toISOString()).toBe(
+      "2026-12-31T14:00:00.000Z",
+    );
+    expect(sameTimeToday("UTC", due, winter).toISOString()).toBe("2026-12-30T13:00:00.000Z");
   });
 });
 

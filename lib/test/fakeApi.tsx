@@ -35,6 +35,8 @@ export type FakeApi = {
   settings: AppSettings;
   /** Only for the owner (#597); left out, `GET /data` answers without them. */
   training?: { trainings: number; workouts: number; exercises: number };
+  /** Dashboard entries (#426): in the backup, and suggestions / waiting items. */
+  dashboard: { dashboardEntries: number; dashboardItems: number };
   calls: Call[];
   /** Calls other than GET, as "METHOD path". */
   writes: () => string[];
@@ -63,6 +65,7 @@ export function createFakeApi(
     labels: [...(seed.labels ?? [])],
     series: [...(seed.series ?? [])],
     settings: seed.settings ?? DEFAULT_APP_SETTINGS,
+    dashboard: { dashboardEntries: 0, dashboardItems: 0 },
     calls: [],
     writes: () => api.calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`),
     failNext: (method, failure = {}, pathPart) =>
@@ -132,6 +135,7 @@ function answer(
     tasks: api.tasks.length,
     taskSeries: api.series.length,
     labels: api.labels.length,
+    ...api.dashboard,
   });
   if (method === "GET" && path === "/api/v1/data")
     return json(200, { data: { ...counts(), ...api.training } });
@@ -139,6 +143,7 @@ function answer(
     api.tasks = [];
     api.series = [];
     api.labels = [];
+    api.dashboard = { dashboardEntries: 0, dashboardItems: 0 };
     if (api.training) api.training = { trainings: 0, workouts: 0, exercises: 0 };
     api.settings = { ...api.settings, statsSince: null };
     return new Response(null, { status: 204 });
@@ -159,10 +164,11 @@ function answer(
         error: { code: "validation", message: "Invalid backup", details: { issues } },
       });
     }
-    const { tasks, taskSeries, labels, settings } = parsed.backup.data;
+    const { tasks, taskSeries, labels, settings, dashboardEntries } = parsed.backup.data;
     api.tasks = tasks;
     api.series = taskSeries;
     api.labels = labels;
+    if (dashboardEntries) api.dashboard.dashboardEntries = dashboardEntries.length;
     api.settings = { ...api.settings, statsSince: settings.statsSince };
     return json(200, { data: counts() });
   }

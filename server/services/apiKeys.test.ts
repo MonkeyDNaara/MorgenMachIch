@@ -140,6 +140,7 @@ describe("authenticate (#315)", () => {
     );
     expect(await authenticateApiKey(db, secret, NOW)).toEqual({
       keyId: key.id,
+      name: "Improvement Agent",
       userId: meId,
       scopes: ["read", "write"],
       source: "n8n",

@@ -13,6 +13,9 @@ export const DataCountsSchema = z.object({
   tasks: z.number().int(),
   taskSeries: z.number().int(),
   labels: z.number().int(),
+  /** Dashboard entries a backup holds, and suggestions / waiting items (#426). */
+  dashboardEntries: z.number().int(),
+  dashboardItems: z.number().int(),
   /** Training data, only for the owner (#597). */
   trainings: z.number().int().optional(),
   workouts: z.number().int().optional(),

@@ -151,6 +151,7 @@ export function apiKeyServices(ctx: ServiceContext) {
 /** Who a valid key belongs to and what it may do. */
 export type KeyIdentity = {
   keyId: string;
+  name: string;
   userId: string;
   scopes: ApiKeyScope[];
   source: ApiKeySource;
@@ -190,6 +191,7 @@ export async function authenticateApiKey(
   }
   return {
     keyId: row.id,
+    name: row.name,
     userId: row.userId,
     scopes: scopesOf(row),
     source: ApiKeySourceSchema.parse(row.source),

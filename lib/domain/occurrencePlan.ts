@@ -69,3 +69,19 @@ export function startOfLocalDay(timeZone: string, now: Date): Date {
     new TZDate(local.getFullYear(), local.getMonth(), local.getDate(), 0, 0, timeZone).getTime(),
   );
 }
+
+/** `due` on the user's current local day in `timeZone`, at the same local time of day. */
+export function sameTimeToday(timeZone: string, due: Date, now: Date): Date {
+  const day = new TZDate(now.getTime(), timeZone);
+  const time = new TZDate(due.getTime(), timeZone);
+  return new Date(
+    new TZDate(
+      day.getFullYear(),
+      day.getMonth(),
+      day.getDate(),
+      time.getHours(),
+      time.getMinutes(),
+      timeZone,
+    ).getTime(),
+  );
+}

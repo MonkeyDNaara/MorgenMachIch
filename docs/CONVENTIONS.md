@@ -180,7 +180,7 @@ The service layer in `server/services/`. A route builds one object per request:
 - **Label links** (#612): every query that reads `task_labels` or `series_labels` for their labels joins
   `labels` and skips deleted ones. A label deleted while it is being added can leave its link behind until
   the purge; returned, its id would make a backup that the import refuses.
-- **Purge** (#412): `purgeDeleted` removes tasks, series and labels 30 days after their deletion, for
+- **Purge** (#412): `purgeDeleted` removes tasks, series, labels and dashboard entries (#426) 30 days after their deletion, for
   **all accounts** — the one service without a `userId`. The day's first `GET /api/v1/tasks` starts
   it after the answer (`server/api/dailyPurge.ts`); there is no scheduled job. It gives up
   when a row stays locked for 500 ms, so a user's request wins; after a failure it tries again
@@ -200,6 +200,8 @@ The service layer in `server/services/`. A route builds one object per request:
   the row first (`SELECT … FOR UPDATE`), so parallel changes of different fields are both kept. Lock
   in the same order everywhere, or two requests can deadlock: series label links, series, tasks, task
   label links.
+- **Dashboard entries** (#426): every write, the import and delete-all take `DASHBOARD_LOCK` first and
+  lock a task after it, never the other way round. An entry's `task_id` has no foreign key.
 - **Occurrences** (#312) are generated on the server in the user's time zone
   (`lib/domain/occurrencePlan.ts`, `@date-fns/tz` only at the edges): after series writes and
   lazily in `getTasks`, once per local day. Insert with `on conflict do nothing` on
@@ -222,7 +224,8 @@ backup #460); the contract for callers is in `docs/API.md`.
   (`server/api/handle.ts`): it runs the CSRF checks, authenticates (session or API key), checks
   `access` and maps every thrown error to the error contract. A route never builds an error
   response itself — it throws (`ValidationError`, `NotFoundError`, `ApiError`, or lets Zod throw).
-- **Access:** `read` / `write` for what a key with that scope may do, `delete` for every delete and
+- **Access:** `read` / `write` / `dashboard:write` for what a key with that scope may do (`dashboard:write`
+  also deletes notes, #426), `delete` for every other delete and
   for anything that erases data (backup import), `session` for what a key may never do (training
   writes, key management). Owner-only routes check `requireOwner()` first.
 - **Parallel requests** (#609): `handle()` runs at most 3 requests of a user at a time, session and

@@ -21,6 +21,7 @@ vi.mock("@/server/api/handle", async () => {
       keys: {
         authenticate: async () => ({
           keyId: "2b7d4c2e-5f1a-4c3b-9d8e-7a6f5e4d3c2b",
+          name: "manager-agent",
           userId: "0b7d4c2e-5f1a-4c3b-9d8e-7a6f5e4d3c2b",
           scopes: ["read", "write", "health:read", "health:write", "dashboard:write"],
           source: "claude",

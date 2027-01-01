@@ -1,6 +1,7 @@
 import "server-only";
 import type { ZodType } from "zod";
 import { keysBetween } from "@/lib/domain/orderKey";
+import type { DashboardEntry } from "@/lib/types/dashboard";
 import type { AppSettings, Label, Subtask, Task, TaskSeries } from "@/lib/types";
 import type {
   Exercise,
@@ -12,6 +13,7 @@ import type {
 import { loggableIssues } from "@/server/db/loggableIssues";
 import type {
   appSettings,
+  dashboardEntries,
   exercises,
   labels,
   subtasks,
@@ -356,6 +358,29 @@ export function settingsToRow(
   userId: string,
 ): SettingsInsert {
   return { userId, statsSince: dateOrNull(settings.statsSince), timeZone: settings.timeZone };
+}
+
+/* ── Dashboard entries (#426) ── */
+
+export type DashboardRow = typeof dashboardEntries.$inferSelect;
+
+export function rowToDashboardEntry(row: DashboardRow): DashboardEntry {
+  return {
+    id: row.id,
+    date: row.date,
+    kind: row.kind,
+    source: row.source,
+    title: row.title,
+    body: row.body,
+    itemKey: row.itemKey,
+    reason: row.reason,
+    action: row.action,
+    taskId: row.taskId,
+    state: row.state,
+    decidedAt: isoOrNull(row.decidedAt),
+    createdAt: iso(row.createdAt),
+    updatedAt: iso(row.updatedAt),
+  };
 }
 
 /* ── Reading ── */

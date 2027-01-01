@@ -1,9 +1,9 @@
 import "server-only";
 import { and, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
-import { labels, taskSeries, tasks } from "@/server/db/schema";
+import { dashboardEntries, labels, taskSeries, tasks } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
 
-/** How long a deleted task, series or label stays in the database (#412). */
+/** How long a deleted task, series, label or dashboard entry stays in the database (#412). */
 export const RETENTION_MS = 30 * 86_400_000;
 
 /** Rows deleted before this moment are purged; a feed cursor must not be older (#412). */
@@ -13,10 +13,15 @@ export const retentionCutoff = (now: Date): Date => new Date(now.getTime() - RET
 const earliestLocalDay = (now: Date): string =>
   new Date(now.getTime() - 12 * 3_600_000).toISOString().slice(0, 10);
 
-export type PurgeCounts = { tasks: number; taskSeries: number; labels: number };
+export type PurgeCounts = {
+  tasks: number;
+  taskSeries: number;
+  labels: number;
+  dashboardEntries: number;
+};
 
 /**
- * Removes tasks, series and labels for good that were deleted more than 30 days ago (#412);
+ * Removes tasks, series, labels and dashboard entries (#426) for good that were deleted more than 30 days ago (#412);
  * subtasks and links cascade. The one service that isn't scoped to a user: it runs for **all
  * accounts**, so it only ever selects by `deleted_at` and returns counts, never content.
  *
@@ -58,10 +63,15 @@ export async function purgeDeleted(db: Database, now: Date = new Date()): Promis
       .delete(labels)
       .where(lt(labels.deletedAt, cutoff))
       .returning({ id: labels.id });
+    const purgedEntries = await tx
+      .delete(dashboardEntries)
+      .where(lt(dashboardEntries.deletedAt, cutoff))
+      .returning({ id: dashboardEntries.id });
     return {
       tasks: purgedTasks.length,
       taskSeries: purgedSeries.length,
       labels: purgedLabels.length,
+      dashboardEntries: purgedEntries.length,
     };
   });
 }

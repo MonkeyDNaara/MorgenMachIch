@@ -84,7 +84,7 @@ export const WORKOUT_DATE_MIN = "2000-01-01";
 export const WORKOUT_DATE_MAX = "2100-12-31";
 
 /** A local day, `YYYY-MM-DD`; days in this form compare as text. */
-const LocalDateSchema = z.iso
+export const LocalDateSchema = z.iso
   .date()
   .refine((day) => day >= WORKOUT_DATE_MIN && day <= WORKOUT_DATE_MAX, {
     message: `Must be between ${WORKOUT_DATE_MIN} and ${WORKOUT_DATE_MAX}`,

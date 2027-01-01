@@ -8,7 +8,13 @@ afterEach(() => {
 
 describe("timeouts of the account-wide calls (#564)", () => {
   it("gives import, export and delete-all 180 s, the counts the normal 90 s", async () => {
-    const counts = { tasks: 0, taskSeries: 0, labels: 0 };
+    const counts = {
+      tasks: 0,
+      taskSeries: 0,
+      labels: 0,
+      dashboardEntries: 0,
+      dashboardItems: 0,
+    };
     vi.stubGlobal("fetch", async (_path: string, init?: RequestInit) =>
       init?.method === "DELETE"
         ? new Response(null, { status: 204 })

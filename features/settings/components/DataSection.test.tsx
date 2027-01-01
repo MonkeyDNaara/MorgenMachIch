@@ -37,6 +37,14 @@ describe("DataSection on the API (#553)", () => {
     expect(screen.getByText(/stored in your account/)).toBeTruthy();
   });
 
+  it("counts the dashboard entries of the backup, if there are any (#426)", async () => {
+    api.dashboard = { dashboardEntries: 1, dashboardItems: 4 };
+    setup();
+    expect(
+      await screen.findByText("1 task · 0 recurring series · 1 label · 1 dashboard entry"),
+    ).toBeTruthy();
+  });
+
   it("tells only the owner that training data is not in the backup (#597)", async () => {
     setup();
     await screen.findByText("1 task · 0 recurring series · 1 label");

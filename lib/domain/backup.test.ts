@@ -112,7 +112,7 @@ describe("parseBackup — versions (#226)", () => {
   });
 
   it("rejects newer and invalid versions", () => {
-    expect(errorsOf(file({ ...good, settings }, { version: 4 }))[0]).toContain("newer version");
+    expect(errorsOf(file({ ...good, settings }, { version: 5 }))[0]).toContain("newer version");
     expect(errorsOf(file(good, { version: 0 })).join()).toContain("format version");
     expect(errorsOf(file(good, { version: "1" })).join()).toContain("format version");
   });
@@ -233,5 +233,36 @@ describe("backupFileName", () => {
     expect(backupFileName(localDate(2026, 9, 5), "before-import")).toBe(
       "morgenmachich-backup-before-import-2026-09-05.json",
     );
+  });
+});
+
+describe("parseBackup — dashboard entries (#426)", () => {
+  const entry = {
+    id: "e1",
+    date: "2026-12-30",
+    kind: "review",
+    source: "improvement",
+    title: null,
+    body: "Good day",
+    createdAt: NOW,
+    updatedAt: NOW,
+  };
+  const withEntries = (dashboardEntries: unknown) =>
+    file({ ...good, settings, dashboardEntries }, { version: 4 });
+
+  it("reads them, and leaves them out when the file has none", () => {
+    const result = parseBackup(withEntries([entry]));
+    expect(result.ok && result.backup.data.dashboardEntries).toEqual([entry]);
+    const older = parseBackup(file({ ...good, settings }));
+    expect(older.ok && "dashboardEntries" in older.backup.data).toBe(false);
+  });
+
+  it("refuses two reviews of a day, other kinds and a broken list", () => {
+    expect(errorsOf(withEntries([entry, { ...entry, id: "e2" }]))).toEqual([
+      "There is more than one review entry for 2026-12-30.",
+    ]);
+    expect(errorsOf(withEntries([{ ...entry, kind: "suggestion" }]))[0]).toContain("kind");
+    expect(errorsOf(withEntries([{ ...entry, date: "0000-01-01" }]))[0]).toContain("date");
+    expect(errorsOf(withEntries("none"))).toEqual(["The backup's dashboard entries are invalid."]);
   });
 });

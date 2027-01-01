@@ -1,6 +1,7 @@
 import { getTableColumns } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { AppSettingsSchema, LabelSchema, TaskSchema, TaskSeriesSchema } from "@/lib/types";
+import { DashboardEntrySchema } from "@/lib/types/dashboard";
 import {
   ExerciseSchema,
   TrainingExerciseSchema,
@@ -10,6 +11,7 @@ import {
 } from "@/lib/types/training";
 import {
   appSettings,
+  dashboardEntries,
   exercises,
   labels,
   seriesLabels,
@@ -50,6 +52,12 @@ describe("schema covers the API types", () => {
       expect(columnsOf(taskSeries), `task_series.${field}`).toContain(field);
     }
     expect(columnsOf(seriesLabels)).toEqual(["seriesId", "labelId"]);
+  });
+
+  it("DashboardEntry (#426)", () => {
+    for (const field of Object.keys(DashboardEntrySchema.shape)) {
+      expect(columnsOf(dashboardEntries), `dashboard_entries.${field}`).toContain(field);
+    }
   });
 
   it("Label", () => {

@@ -22,6 +22,7 @@ describe("PGlite test database", () => {
     expect(result.rows.map((r) => r.table_name)).toEqual([
       "api_keys",
       "app_settings",
+      "dashboard_entries",
       "exercises",
       "labels",
       "series_labels",

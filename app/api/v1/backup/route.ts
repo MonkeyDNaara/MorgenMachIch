@@ -8,7 +8,7 @@ import { ValidationError } from "@/server/services/errors";
 
 /**
  * `GET /api/v1/backup` (#460): the whole account as a backup file — the raw envelope
- * (format v3), not wrapped in `{ data }`, as a download. `curl … > file` and `PUT` round-trip.
+ * (format v4), not wrapped in `{ data }`, as a download. `curl … > file` and `PUT` round-trip.
  */
 export const GET = handle({ access: "read" }, async ({ api, request }) => {
   readQuery(request, []);

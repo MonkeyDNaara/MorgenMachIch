@@ -7,6 +7,7 @@ import { downloadBackup, getDataCounts, importBackup, type DataCounts } from "@/
 import { offlineError } from "@/lib/api/client";
 import { queryKeys, refetchAfterTimeout } from "@/lib/api/queries";
 import { backupFileName, parseBackup, type BackupFile } from "@/lib/domain/backup";
+import { describeEntries } from "@/features/settings/lib/describeCounts";
 import { useDataCounts } from "@/hooks/useServerData";
 import { downloadTextFile } from "@/features/settings/lib/downloadFile";
 import {
@@ -23,19 +24,28 @@ type Stage =
   // `raw` is the file's JSON as written: the server parses it itself (#553).
   | { kind: "preview"; fileName: string; backup: BackupFile; raw: unknown }
   // `added`: upcoming occurrences the server created for the imported series.
-  | { kind: "done"; restored: DataCounts; added: number; savedSafetyBackup: boolean };
+  | { kind: "done"; restored: BackupCounts; added: number; savedSafetyBackup: boolean };
 
-function describe(counts: DataCounts): string {
+/** What an import replaces: suggestions and waiting items stay, so they aren't shown (#426). */
+type BackupCounts = Omit<DataCounts, "dashboardItems">;
+
+function describe(counts: BackupCounts): string {
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   return [
     plural(counts.tasks, "task", "tasks"),
     plural(counts.taskSeries, "recurring series", "recurring series"),
     plural(counts.labels, "label", "labels"),
+    ...(counts.dashboardEntries > 0 ? [describeEntries(counts.dashboardEntries)] : []),
   ].join(" · ");
 }
 
-function isEmpty(counts: DataCounts): boolean {
-  return counts.tasks === 0 && counts.taskSeries === 0 && counts.labels === 0;
+function isEmpty(counts: BackupCounts): boolean {
+  return (
+    counts.tasks === 0 &&
+    counts.taskSeries === 0 &&
+    counts.labels === 0 &&
+    counts.dashboardEntries === 0
+  );
 }
 
 /**
@@ -126,7 +136,12 @@ export default function ImportSection() {
       setStage({
         kind: "done",
         savedSafetyBackup: hasData,
-        restored: { ...counts, tasks: Math.min(counts.tasks, inFile) },
+        restored: {
+          ...counts,
+          tasks: Math.min(counts.tasks, inFile),
+          // A file before v4 has none and leaves the account's entries alone.
+          dashboardEntries: stage.backup.data.dashboardEntries?.length ?? 0,
+        },
         added: Math.max(0, counts.tasks - inFile),
       });
       void queryClient.resetQueries();
@@ -143,6 +158,12 @@ export default function ImportSection() {
       setImporting(false);
     }
   }
+
+  const replacesEntries =
+    stage.kind === "preview" &&
+    stage.backup.data.dashboardEntries !== undefined &&
+    currentCounts !== undefined &&
+    currentCounts.dashboardEntries > 0;
 
   return (
     <section className="flex flex-col gap-4 surface-panel p-4">
@@ -212,6 +233,7 @@ export default function ImportSection() {
                     tasks: stage.backup.data.tasks.length,
                     taskSeries: stage.backup.data.taskSeries.length,
                     labels: stage.backup.data.labels.length,
+                    dashboardEntries: stage.backup.data.dashboardEntries?.length ?? 0,
                   })}
                 </p>
                 <p className="text-subtle">
@@ -236,7 +258,7 @@ export default function ImportSection() {
               <p className="text-xs text-muted">
                 {currentCounts !== undefined && isEmpty(currentCounts)
                   ? "Your account is empty, so nothing will be overwritten."
-                  : "Replacing deletes all tasks, recurring series and labels in your account on the server. They are downloaded first as a safety backup."}
+                  : `Replacing deletes all ${replacesEntries ? "tasks, recurring series, labels and dashboard entries" : "tasks, recurring series and labels"} in your account on the server. They are downloaded first as a safety backup.`}
               </p>
 
               <div className="flex items-center gap-2">
