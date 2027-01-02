@@ -91,7 +91,13 @@ function roomForEndedRead(read: Promise<unknown>): Promise<void> {
   endedReads++;
   read.then(finished, finished);
   if (endedReads <= MAX_ENDED_READS) return Promise.resolve();
-  return new Promise((resolve) => keptSlots.push(resolve));
+  const room = new Promise<void>((resolve) => keptSlots.push(resolve));
+  try {
+    console.warn("[reads] the slot is kept until an ended read finishes");
+  } catch {
+    // A failing log call must not reject the wait.
+  }
+  return room;
 }
 
 /** That a read was ended, and how it finished. Never its result: that is the user's data. */

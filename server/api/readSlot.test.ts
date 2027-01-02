@@ -277,15 +277,16 @@ describe("ended reads that still run (#663)", () => {
     const ended = await endedReads(3);
     await startNext();
     await pass(10 * FULL_READ_LIMIT_MS);
-    expect(warn).toHaveBeenCalledTimes(3);
+    expect(warn).toHaveBeenCalledTimes(4); // 3 ended reads and the kept slot
     ended[2].finish("late");
     await pass(0);
-    expect(warn).toHaveBeenCalledTimes(4);
+    expect(warn).toHaveBeenCalledTimes(5);
   });
 });
 
 describe("server log of complete reads (#663)", () => {
   const ENDED = "[reads] a complete read was ended after 60000 ms";
+  const KEPT = "[reads] the slot is kept until an ended read finishes";
 
   /** A read that has just been ended by the limit. */
   async function endedRead() {
@@ -300,6 +301,40 @@ describe("server log of complete reads (#663)", () => {
     await pass(FULL_READ_LIMIT_MS);
     expect(warn.mock.calls).toEqual([[ENDED]]);
     expect(logError).not.toHaveBeenCalled();
+  });
+
+  it("logs the kept slot once, not for the first and second ended read", async () => {
+    await endedRead();
+    await endedRead();
+    expect(warn.mock.calls).toEqual([[ENDED], [ENDED]]);
+
+    await endedRead();
+    await pass(10 * FULL_READ_LIMIT_MS);
+    expect(warn.mock.calls).toEqual([[ENDED], [ENDED], [ENDED], [KEPT]]);
+  });
+
+  it("keeps and hands on the slot when logging that it is kept fails", async () => {
+    warn.mockImplementation((message: unknown) => {
+      if (message === KEPT) throw new Error("log is broken");
+    });
+    const unhandled = await unhandledDuring(async () => {
+      const first = await endedRead();
+      await endedRead();
+      await endedRead();
+      const next = manualRead();
+      const client = watch(runFullRead(next.fn));
+      await pass(0);
+      expect(next.fn).not.toHaveBeenCalled();
+
+      first.finish("late");
+      await pass(0);
+      expect(next.fn).toHaveBeenCalledTimes(1);
+      next.finish("data");
+      await pass(0);
+      expect(client.value).toBe("data");
+    });
+    expect(warn).toHaveBeenCalledWith(KEPT);
+    expect(unhandled).toEqual([]);
   });
 
   it("logs a late success with its duration, not its data", async () => {
