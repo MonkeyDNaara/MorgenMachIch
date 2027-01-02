@@ -12,6 +12,7 @@ import QuickAddHighlight from "@/features/quick-add/components/QuickAddHighlight
 import QuickAddChips from "@/features/quick-add/components/QuickAddChips";
 import QuickAddLimits from "@/features/quick-add/components/QuickAddLimits";
 import { isQuickAddTooLong } from "@/features/quick-add/lib/isQuickAddTooLong";
+import { removeControlCharactersFromInput } from "@/features/quick-add/lib/removeControlCharactersFromInput";
 import TagSuggestionList from "@/features/quick-add/components/TagSuggestionList";
 import { useTagAutocomplete } from "@/features/quick-add/hooks/useTagAutocomplete";
 
@@ -141,6 +142,7 @@ export default function QuickAddInput({
           type="text"
           value={text}
           onChange={(event) => {
+            removeControlCharactersFromInput(event.target); // first: both read the input
             setText(event.target.value);
             autocomplete.onInputChange(event.target);
             onEdit?.();

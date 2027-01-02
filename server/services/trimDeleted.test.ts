@@ -248,20 +248,37 @@ describe("when deleted rows are removed (#664)", () => {
     ["a label of a quick add", async () => () => me.ensureLabels(["New"])],
     ["a new series", async () => aSeries],
     [
-      "a changed series",
+      "a resumed series",
       async () => {
-        const { id } = await aSeries();
-        return () => me.updateTaskSeries(id, { active: false });
+        const { id } = await me.createTaskSeries(newSeries({ active: false }));
+        return () => me.updateTaskSeries(id, { active: true });
+      },
+    ],
+    [
+      "a series that gets more subtasks of the same length",
+      async () => {
+        const { id } = await me.createTaskSeries(
+          newSeries({ startDate: ago(DAY), subtaskTemplate: [{ title: "ab" }] }),
+        );
+        const subtaskTemplate = [{ title: "a" }, { title: "b" }];
+        return () => me.updateTaskSeriesAndRegenerate(id, { subtaskTemplate });
       },
     ],
     [
       "an edited series",
       async () => {
         const { id } = await aSeries();
-        return () => me.updateTaskSeriesAndRegenerate(id, { title: "Other" });
+        return () => me.updateTaskSeriesAndRegenerate(id, { title: "A longer title" });
       },
     ],
-    ["the occurrences of a new day", async () => () => me.getTasks()],
+    [
+      "the occurrences of a new day",
+      async () => {
+        const { id } = await me.createTaskSeries(newSeries({ active: false }));
+        await db.update(taskSeries).set({ active: true }).where(eq(taskSeries.id, id));
+        return () => me.getTasks();
+      },
+    ],
   ])("removes them with %s", async (_, prepare) => {
     const write = await prepare();
     await fillDeletedTasks(1_001);
@@ -282,6 +299,21 @@ describe("when deleted rows are removed (#664)", () => {
     await me.ensureLabels(["home"]);
     await me.deleteTask(task.id);
     expect(await allOf(tasks)).toBe(1_052);
+  });
+
+  it("removes none when a series is paused or shortened, or a new day has nothing new", async () => {
+    const { id } = await me.createTaskSeries(
+      newSeries({ title: "Long title", startDate: ago(DAY) }),
+    );
+    await fillDeletedTasks(1_001);
+    const deletedOld = async () =>
+      (await titles()).filter((title) => title.startsWith("old ")).length;
+    await me.updateTaskSeries(id, { active: false });
+    await me.updateTaskSeriesAndRegenerate(id, { title: "Short" });
+    await me.updateTaskSeries(id, { active: true });
+    await db.update(appSettings).set({ occurrencesGeneratedOn: null });
+    await me.getTasks();
+    expect(await deletedOld()).toBe(1_001);
   });
 
   it("brings a task back as before after other writes removed older ones", async () => {
@@ -446,7 +478,8 @@ describe("deleted occurrences of an existing series (#664)", () => {
     expect(await exists(tasks, deleted.occurrence.id)).toBe(false);
 
     await fillSubtasks(occurrence.id, 1);
-    await me.generateOccurrences(new Date(over));
+    // A day later: the write has a new occurrence to create, so it removes rows again.
+    await me.generateOccurrences(new Date(over + DAY));
     expect(await exists(tasks, occurrence.id)).toBe(false);
     expect(await exists(taskSeries, series.id)).toBe(true);
   });

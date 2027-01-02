@@ -224,7 +224,7 @@ export function seriesServices(ctx: ServiceContext) {
       await lockUserScope(tx, "series", userId);
       const { current, next } = await writePatch(tx, id, patch, room);
       if (!current.active && next.active) await topUpSeries(tx, next, timeZone, now, room);
-      await trimDeleted(tx, userId, now);
+      if (room.grew) await trimDeleted(tx, userId, now);
       return next;
     });
   }
@@ -342,7 +342,7 @@ export function seriesServices(ctx: ServiceContext) {
       room.add(size, restored.length);
 
       await topUpSeries(tx, next, timeZone, now, room);
-      await trimDeleted(tx, userId, now);
+      if (room.grew) await trimDeleted(tx, userId, now);
       return next;
     });
   }

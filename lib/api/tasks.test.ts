@@ -220,4 +220,37 @@ describe("control characters (#665)", () => {
       expect(last().body).toEqual(body);
     }
   });
+
+  it("don't send a stored subtask of nothing else, so the task can still be saved", async () => {
+    const sent = async (send: () => Promise<unknown>) => {
+      const last = stubFetch(422, { error: { code: "validation", message: "x" } });
+      await expect(send()).rejects.toThrow();
+      return last().body;
+    };
+    const stored = [
+      { id: "a", title: "\u0001", done: false },
+      { id: "b", title: "Two", done: true },
+      { id: "c", title: "", done: false },
+    ];
+    // What the user left empty is still sent, and refused by the server as before.
+    const kept = stored.slice(1);
+    expect(await sent(() => patchTask(task.id, { subtasks: stored }))).toEqual({ subtasks: kept });
+    expect(await sent(() => createTask({ title: "t", subtasks: stored }))).toEqual({
+      title: "t",
+      subtasks: kept,
+    });
+
+    const template = stored.map(({ title }) => ({ title }));
+    const keptTemplate = { subtaskTemplate: template.slice(1) };
+    expect(await sent(() => patchSeries("s", { subtaskTemplate: template }))).toEqual(keptTemplate);
+    const series = {
+      title: "t",
+      recurrence: { frequency: "daily", interval: 1 } as const,
+      startDate: "2026-12-01T08:00:00.000Z",
+    };
+    expect(await sent(() => createSeries({ ...series, subtaskTemplate: template }))).toEqual({
+      ...series,
+      ...keptTemplate,
+    });
+  });
 });

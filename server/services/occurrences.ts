@@ -182,7 +182,7 @@ export function occurrenceServices(ctx: ServiceContext) {
         .update(appSettings)
         .set({ occurrencesGeneratedOn: localDayIn(settings.timeZone, now) })
         .where(eq(appSettings.userId, userId));
-      await trimDeleted(tx, userId, now);
+      if (room.grew) await trimDeleted(tx, userId, now);
       return created;
     });
   }

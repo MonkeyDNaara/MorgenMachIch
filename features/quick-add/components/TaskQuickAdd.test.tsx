@@ -197,6 +197,15 @@ describe("TaskQuickAdd with pasted control characters (#665)", () => {
     expect(await screen.findByText("Added “Plan trip” · new label “Travel”")).toBeTruthy();
   });
 
+  it("keeps the cursor where text was pasted", async () => {
+    const input = renderBar();
+    await userEvent.type(input, "Buy  now");
+    input.setSelectionRange(4, 4);
+    await userEvent.paste("\u0001so\u0002me");
+    expect(input.value).toBe("Buy some now");
+    expect(input.selectionStart).toBe(8);
+  });
+
   it("adds nothing for a text of nothing else", async () => {
     const input = renderBar();
     await userEvent.click(input);

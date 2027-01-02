@@ -399,10 +399,48 @@ describe("parseBackup — control characters (#665)", () => {
     expect(importOf({ tasks: [task({ title })] }).tasks[0].title).toHaveLength(500);
   });
 
-  it("treats a text of nothing else like an empty one", () => {
-    const empty = (title: string) =>
-      errorsOf(file({ ...good, settings, tasks: [task({ title })] }))[0].split(" — ")[1];
-    expect(empty("\u0001")).toBe(empty(""));
+  const subtask = (id: string, title: string) => ({ id, title, done: false });
+
+  it("names a task, series or label that would be left without a name", () => {
+    const data = importOf({
+      tasks: [task({ title: "\u0001\u0002" })],
+      taskSeries: [{ ...series, title: "\u0003" }],
+      labels: [{ ...label, name: "\u0004" }],
+    });
+    expect(data.tasks[0].title).toBe("Untitled");
+    expect(data.tasks[0].labelIds).toEqual(["l1"]);
+    expect(data.taskSeries[0].title).toBe("Untitled");
+    expect(data.labels[0]).toEqual({ ...label, name: "Untitled" });
+  });
+
+  it("leaves out a subtask or template item that would be left without a title", () => {
+    const data = importOf({
+      tasks: [
+        task({ subtasks: [subtask("a", "One"), subtask("b", "\u0001"), subtask("c", "Two")] }),
+      ],
+      taskSeries: [{ ...series, subtaskTemplate: [{ title: "\u0002" }, { title: "Keep" }] }],
+    });
+    expect(data.tasks[0].subtasks).toEqual([subtask("a", "One"), subtask("c", "Two")]);
+    expect(data.taskSeries[0].subtaskTemplate).toEqual([{ title: "Keep" }]);
+  });
+
+  it("keeps the spaces of a text that also holds control characters", () => {
+    const data = importOf({
+      tasks: [task({ title: "\u0001 ", subtasks: [subtask("a", " \u0002")] })],
+    });
+    expect(data.tasks[0].title).toBe(" ");
+    expect(data.tasks[0].subtasks[0].title).toBe(" ");
+  });
+
+  it("still refuses a text that was empty in the file", () => {
+    const refused = (data: object) => errorsOf(file({ ...good, settings, ...data }))[0];
+    expect(refused({ tasks: [task({ title: "" })] })).toContain("title");
+    expect(refused({ tasks: [task({ subtasks: [subtask("a", "")] })] })).toContain("subtasks");
+    expect(refused({ taskSeries: [{ ...series, title: "" }] })).toContain("title");
+    expect(refused({ taskSeries: [{ ...series, subtaskTemplate: [{ title: "" }] }] })).toContain(
+      "subtaskTemplate",
+    );
+    expect(refused({ labels: [{ ...label, name: "" }] })).toContain("name");
   });
 
   it("takes names that become equal like names that are equal", () => {

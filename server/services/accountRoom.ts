@@ -152,22 +152,28 @@ export const lockAccount = (tx: Database, userId: string) => lockUserScope(tx, "
 
 /**
  * The room left in the account (#657), for a write that adds something. Takes the account lock
- * (see `lockAccount`, also for the order) and keeps count of what this write adds. Such a write ends
- * with `trimDeleted` (#664), except a restore. An account
+ * (see `lockAccount`, also for the order) and keeps count of what this write adds. A write that did
+ * add something (`grew`) ends with `trimDeleted` (#664), except a restore. An account
  * above a limit can still do everything that doesn't add to that limit.
  */
 export async function accountRoom(tx: Database, userId: string) {
   await lockAccount(tx, userId);
   const before = await readUsage(tx, userId);
   let used = before;
+  let grew = false;
 
   const add = (growth: Growth, times = 1) => {
     used = { ...used };
+    grew ||= times > 0 && KINDS.some((kind) => (growth[kind] ?? 0) > 0);
     for (const kind of KINDS) used[kind] += (growth[kind] ?? 0) * times;
   };
 
   return {
     add,
+    /** Whether this write added something so far; shortening and deleting don't count. */
+    get grew() {
+      return grew;
+    },
     /** Adds `growth`, or refuses the write with a 409 that names the limit. */
     take(growth: Growth) {
       for (const kind of KINDS) {
@@ -186,6 +192,7 @@ export async function accountRoom(tx: Database, userId: string) {
     /** Counts again after a write on many rows; 409 if that pushed the account above a limit. */
     async recount() {
       used = await readUsage(tx, userId);
+      grew ||= KINDS.some((kind) => used[kind] > before[kind]);
       const over = KINDS.find(
         (kind) => used[kind] > ACCOUNT_MAX[kind] && used[kind] > before[kind],
       );

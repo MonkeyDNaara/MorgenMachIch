@@ -121,7 +121,8 @@ are stored as none, and `notes` is then missing in the answer (#564).
   so puts labels back on upcoming open tasks counts as new data there and can get the 409.
 - **Deleted rows per account (#664):** of what was deleted in the last 30 days, at most 1,000 tasks, 5,000 subtasks, 100
   series, 200 labels, 5,000 labels on tasks and series and 2 MB of text are kept. Nothing is refused above that:
-  creating something or editing a series (also a paused one) removes the oldest deleted rows for good, and `restore` answers
+  a write that adds to the account (something new, more subtasks, labels or text, new or returning tasks of a series)
+  removes the oldest deleted rows for good, and `restore` answers
   `404` for them. A deleted occurrence of an existing series stays until its day is over, but can lose its subtasks, labels
   and notes; an edit of the series resets them anyway. When its series is deleted later, `restore` brings such an occurrence
   back as a standalone task without them.
@@ -192,6 +193,8 @@ the app warns about a larger file and asks a second time before an import whose 
   and 200 labels per task or series (#651), titles up to 500 and label names up to 100 characters (#656).
   Control characters in titles, subtasks, notes and label names are removed first (#665), except a NUL, which is a `422`
   like in every body (#597); an export never contains one.
+  Where that leaves nothing of a required text, the file is still accepted: such a subtask (or template item) is left out,
+  and such a task or series title or label name becomes `Untitled`.
 - **Data** (`GET /data`) answers `DataCounts`, `{ tasks, taskSeries, labels, dashboardEntries, dashboardItems }`: it counts what the user sees (deleted rows don't count) — the numbers of
   the delete dialog. `dashboardEntries` is what a backup holds, `dashboardItems` the suggestions and waiting items (#426). **Delete all** needs `?confirm=delete-all-data` (anything else is a `422`
   with the path `confirm`); the saved time zone stays, the stats start date is reset.

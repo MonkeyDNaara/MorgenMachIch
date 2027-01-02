@@ -11,6 +11,17 @@ export const hasControlCharacter = (text: string): boolean => ANY.test(text);
 
 export const removeControlCharacters = (text: string): string => text.replace(ALL, "");
 
+/** Whether the removal leaves nothing of a text that had something (#665). */
+export const isOnlyControlCharacters = (text: string): boolean =>
+  text !== "" && removeControlCharacters(text) === "";
+
+/**
+ * Subtasks or template items without those whose title the removal would empty (#665): an empty
+ * title is refused, and nobody could see or fix such a one. An item that was empty before stays.
+ */
+export const withoutControlOnlyTitles = <T extends { title: string }>(items: T[]): T[] =>
+  items.filter(({ title }) => !isOnlyControlCharacters(title));
+
 /** A form's text the way it is saved (#665): without control characters and spaces around it. */
 export const textToSave = (text: string): string => removeControlCharacters(text).trim();
 
