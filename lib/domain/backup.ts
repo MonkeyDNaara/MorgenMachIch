@@ -148,6 +148,19 @@ const requiredWithoutControl = (schema: z.ZodString) =>
     .transform((text) => (isOnlyControlCharacters(text) ? UNTITLED : removeControlCharacters(text)))
     .pipe(schema);
 
+/**
+ * A required text of a dashboard entry: such a text takes no blank one either, so `Untitled` also
+ * stands where the removal leaves only spaces or line breaks. A blank text of the file stays one.
+ */
+const filledWithoutControl = (schema: z.ZodString) =>
+  z
+    .string()
+    .transform((text) => {
+      const rest = removeControlCharacters(text);
+      return rest.trim() === "" && text.trim() !== "" ? UNTITLED : rest;
+    })
+    .pipe(schema);
+
 /** A list of subtasks or template items; one whose title the removal would empty is left out. */
 const withoutEmptied = <T extends z.ZodType>(schema: T) =>
   z.preprocess(
@@ -187,6 +200,11 @@ const BackupLabelSchema = LabelSchema.extend({
   name: requiredWithoutControl(
     LabelSchema.shape.name.max(LABEL_NAME_MAX, atMostCharacters(LABEL_NAME_MAX)),
   ),
+});
+
+const BackupEntrySchema = BackupDashboardEntrySchema.extend({
+  title: filledWithoutControl(BackupDashboardEntrySchema.shape.title.unwrap()).nullable(),
+  body: filledWithoutControl(BackupDashboardEntrySchema.shape.body),
 });
 
 type RowSchema<T> = {
@@ -333,7 +351,7 @@ export function parseBackup(text: string): BackupParseResult {
     dashboardEntries = validateRows<BackupDashboardEntry>(
       "Dashboard entry",
       data.dashboardEntries,
-      BackupDashboardEntrySchema,
+      BackupEntrySchema,
       errors,
     );
     const days = new Set<string>();

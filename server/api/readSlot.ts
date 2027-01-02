@@ -19,8 +19,8 @@ export const FULL_READ_LIMIT_MS = 60_000;
 export const MAX_ENDED_READS = 2;
 
 /**
- * Complete reads of an account in turn (#658): the task list and both exports are the largest
- * answers of the app, so all users share one slot. The rest waits without a database
+ * Complete reads of an account in turn (#658): the task list, the dashboard entries (#674) and
+ * both exports are the largest answers of the app, so all users share one slot. The rest waits without a database
  * connection or any data in memory.
  */
 export const readSlot: ParallelLimiter = createParallelLimiter({

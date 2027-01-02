@@ -14,7 +14,7 @@ export const GET = handle({ access: "session" }, async ({ api, request }) => {
 
 /**
  * `POST /api/v1/api-keys`: a new key `{ key, secret }`; the secret is in this answer only.
- * Health scopes only for the owner (403), 10 active keys / a taken name → 409.
+ * Health and dashboard scopes only for the owner (403), 10 active keys / a taken name → 409.
  */
 export const POST = handle({ access: "session" }, async ({ api, request }) => {
   readQuery(request, []);

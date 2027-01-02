@@ -27,7 +27,8 @@ const full = (kind: Kind) =>
     `Your account is full: at most ${LIMIT_TEXT[kind]}. Delete something to make room.`,
   );
 
-const bytes = (text: string | null | undefined) => Buffer.byteLength(text ?? "", "utf8");
+/** The UTF-8 size of a text, like `octet_length` in Postgres. */
+export const bytes = (text: string | null | undefined) => Buffer.byteLength(text ?? "", "utf8");
 
 type Texts = { title: string; notes?: string | null };
 const titlesSize = (list: { title: string }[]) =>

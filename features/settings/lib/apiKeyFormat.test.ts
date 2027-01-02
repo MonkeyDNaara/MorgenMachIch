@@ -24,7 +24,7 @@ const key = (overrides: Partial<ApiKey> = {}): ApiKey => ({
 });
 
 describe("apiKeyFormat (#524)", () => {
-  it("offers the health scopes only to the owner", () => {
+  it("offers the health and dashboard scopes only to the owner (#673)", () => {
     expect(offeredScopes(true)).toEqual([
       "read",
       "write",
@@ -32,7 +32,7 @@ describe("apiKeyFormat (#524)", () => {
       "health:write",
       "dashboard:write",
     ]);
-    expect(offeredScopes(false)).toEqual(["read", "write", "dashboard:write"]);
+    expect(offeredScopes(false)).toEqual(["read", "write"]);
   });
 
   it("says never used, or the day of the last use", () => {

@@ -7,6 +7,6 @@ export const metadata: Metadata = {
 };
 
 export default async function SettingsPage() {
-  // The owner sees the health scopes when creating an API key (#524).
+  // The owner sees the health and dashboard scopes when creating an API key (#524).
   return <SettingsView isOwner={await isOwner()} />;
 }

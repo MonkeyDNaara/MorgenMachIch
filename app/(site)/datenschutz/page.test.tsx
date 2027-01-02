@@ -43,7 +43,19 @@ describe("/datenschutz (#563)", () => {
     expect(text).toContain("Dazu kommen Dashboard-Einträge");
     expect(text).toContain("aber keine Vorschläge und wartenden Punkte");
     expect(text).toContain("Wiederholungen und Dashboard-Einträge sofort und endgültig");
-    expect(text).toContain("Wiederholungen und Dashboard-Einträge sind zunächst nur als gelöscht");
+    expect(text).toContain(
+      "Einzeln gelöschte Dashboard-Einträge werden sofort endgültig entfernt.",
+    );
+    expect(text).toContain(
+      "Aufgaben, Labels und Wiederholungen sowie Dashboard-Einträge, die vor Einführung dieser Regel gelöscht wurden, sind zunächst nur als gelöscht markiert",
+    );
+  });
+
+  it("says that new dashboard entries exist only in the operator's account or from a backup (#673)", () => {
+    const text = noticeText();
+    expect(text).toContain("Neue entstehen derzeit nur im Konto des Betreibers");
+    expect(text).toContain("nur, wenn du eine Backup-Datei importierst");
+    expect(text).not.toContain("deine Automatisierungen über die API anlegen");
   });
 
   it("names the operator's own export of the training data (#636)", () => {

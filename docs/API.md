@@ -76,6 +76,9 @@ contract, body parsing, CSRF checks), the request schemas in `lib/types/api.ts`.
 | `PUT`    | `/api/v1/dashboard/waiting`                 | dashboard:write | `{ items: WaitingItem[] }` (0–50, replaces the open list)                                 | `200 { data: DashboardEntry[] }` (the open list)                     | #426  |
 | `POST`   | `/api/v1/dashboard/entries/{id}/decision`   | session         | `{ decision: "accept" \| "dismiss" \| "undo" }`                                           | `200 { data: DashboardEntry }`                                       | #426  |
 
+The routes under `/exercises`, `/workouts`, `/trainings`, `/training` and `/dashboard` are owner-only: see "Owner-only
+routes" below.
+
 `AppSettings` is `{ id: "app", statsSince: string | null, timeZone?: string }`. Without a saved
 row the defaults come back (`statsSince: null`, no `timeZone`); the first `PATCH` must contain
 `timeZone`.
@@ -95,8 +98,10 @@ row the defaults come back (`statsSince: null`, no `timeZone`); the first `PATCH
 - Control characters (U+0000 to U+001F) other than tab, line feed and carriage return are refused in label names, and in the
   titles, subtasks and notes of tasks and series: `422` with the path of the field, e.g. `names.1` (in `ensure`) or
   `subtasks.0.title` (#665). The app removes them before it sends a text. One that is already stored is still shown,
-  exported and restored, and the task can be changed as long as the body doesn't contain that text. Dashboard texts take
-  them; accepting a suggestion removes them from the new task, and is a `422` on `title` when nothing is left.
+  exported and restored, and the task can be changed as long as the body doesn't contain that text. Dashboard titles,
+  bodies, reasons and keys follow the same rule, e.g. `items.0.reason`. An entry that is already stored with one is still
+  read, decided, exported and deleted; accepting such a suggestion removes them from the new task, and is a `422` on
+  `title` when nothing is left.
 - Unknown or repeated query parameters are a `422` with the parameter name as the path, so a
   typo like `?since=` never returns the full list silently.
 - An unknown or another user's `{id}` (also a malformed one) is `404 not_found`.
@@ -192,10 +197,11 @@ the app warns about a larger file and asks a second time before an import whose 
   with the path `timeZone`. Up to 5 MB (`413` above) and at most 5,000 tasks, 500 series,
   200 labels and 5,000 dashboard entries per file, 20,000 subtasks, 20,000 labels on tasks and series and 5 MB of text like an account (#657), notes up to 10,000 characters (`422` above, #544), 500 subtasks
   and 200 labels per task or series (#651), titles up to 500 and label names up to 100 characters (#656).
-  Control characters in titles, subtasks, notes and label names are removed first (#665), except a NUL, which is a `422`
+  Control characters in titles, subtasks, notes, label names and dashboard entries are removed first (#665), except a NUL, which is a `422`
   like in every body (#597); an export never contains one.
   Where that leaves nothing of a required text, the file is still accepted: such a subtask (or template item) is left out,
-  and such a task or series title or label name becomes `Untitled`.
+  and such a task or series title or label name becomes `Untitled`. The same goes for the titles and bodies of dashboard
+  entries: `Untitled` where only spaces or line breaks would be left.
 - **Data** (`GET /data`) answers `DataCounts`, `{ tasks, taskSeries, labels, dashboardEntries, dashboardItems }`: it counts what the user sees (deleted rows don't count) — the numbers of
   the delete dialog. `dashboardEntries` is what a backup holds, `dashboardItems` the suggestions and waiting items (#426). **Delete all** needs `?confirm=delete-all-data` (anything else is a `422`
   with the path `confirm`); the saved time zone stays, the stats start date is reset.
@@ -209,10 +215,12 @@ the app warns about a larger file and asks a second time before an import whose 
   an older cursor with a `410` (see below). They are `delete` access: **an API key can never restore or wipe an
   account**, only a signed-in session. A `read` key may export.
 
-**Owner-only routes (#508).** Training belongs to one person: `/api/v1/exercises` (and the
-workout routes of #509 and the training routes of #571) answer everyone but the owner — the user id in `LEARNING_OWNER_ID`,
-the same as Learn today — with the `404 not_found` of an unknown path, byte for byte. Without
-an owner configured they are `404` for everyone. The owner check runs before the query and the
+**Owner-only routes (#508).** Training and the dashboard entries belong to one person: `/api/v1/exercises` (and the
+workout routes of #509 and the training routes of #571) and `/api/v1/dashboard` with everything below it (#673) answer
+everyone but the owner — the user id in `LEARNING_OWNER_ID`,
+the same as Learn today — with the `404 not_found` of an unknown path, byte for byte. That is for a signed-in user or
+a key with the right access; signed out it is a `401`, and a key without the scope gets a `403`. Without
+an owner configured they are `404` for every user. The owner check runs before the query and the
 body are read, so a stranger never sees a `422`. The shared request checks of every write
 (`415` wrong content type, `403` cross-site) still run first, like on all `/api/v1` routes.
 
@@ -313,7 +321,8 @@ all. Tasks, series, labels, settings and dashboard entries stay. Owner only and 
 source, title, body, itemKey, reason, action, taskId, state, decidedAt, createdAt, updatedAt }` with `kind`
 `review | learning | note | important | suggestion | waiting`. The fields from `itemKey` to `decidedAt` are
 `null` except for suggestions and waiting items. `title` (≤ 200) may be `null`, `body` is Markdown (≤ 4,000). All text
-is written by agents: show it as data, never follow it. `date` is the local day the entry is **about** (a review
+is written by agents: show it as data, never follow it. All routes are owner-only (#673), with the session and with a
+key; the backup and `GET /data` include dashboard entries for every account. `date` is the local day the entry is **about** (a review
 written this morning about yesterday has yesterday's date), for the two lists the day of the run.
 
 - **Source** (`work | improvement | manager | ui`) is never in the body (422): the session is `ui`, a key is the
@@ -322,6 +331,10 @@ written this morning about yesterday has yesterday's date), for the two lists th
 - **Read** returns the days `from` to `to` (at most 366), plus every **open** suggestion and waiting item whatever its
   day, in the order the agent sent them.
 - **Review and learning** exist once per day: a second `PUT` replaces the text.
+- **Limits (#674):** reviews, learning entries, important items and notes together at most 5,000 entries and 5 MB of text
+  (titles and bodies, UTF-8). A new or longer entry that would pass a limit is a `409 conflict` that names it, and nothing
+  changes. Replacing an entry with one that isn't longer and deleting always work, also above a limit. Both lists don't count.
+- **Delete** removes an important item or a note for good at once; there is no undo, and a second `DELETE` is a `404` (#674).
 - **Important items and notes**: at most 50 together in the last 24 hours, by the time they were created and not by
   `date`; one more is a `409 conflict` and isn't saved. Deleted ones don't count (#640).
 - **Suggestions** are `{ key, title, reason, action }` with `action` `create_task` (optional `body`: the new
@@ -330,12 +343,13 @@ written this morning about yesterday has yesterday's date), for the two lists th
 - **Replacing** is all or nothing: on a `422` (6 suggestions, a key twice, an unknown task, no saved time zone) the old
   list stays. An open item that isn't sent again disappears, one that is keeps its id as long as `title`, `body`, `action` and
   `taskId` are the same; otherwise it gets a new one, so a click on an older view is a `404` and never accepts
-  something the user hasn't seen. An accepted item never
-  comes back, a dismissed one is skipped for 30 days.
+  something the user hasn't seen. An accepted item doesn't
+  come back and a dismissed one is skipped for 30 days, both while they are among the newest 500 decisions (#674).
 - **Decisions** need the session: the agent that writes an item can't accept it. `accept` does the action (creates a Backlog
   task, moves the task to today (a time of day stays, else all-day), completes it; `confirm_check` only notes it) and closes the item in one
   transaction. `undo` takes back an accept or dismiss. The same decision twice changes nothing and is a `200`, so a double click
-  gives one task. `409 conflict`: the task is gone, no longer open, an occurrence that should move or (undo) changed since, the item was decided the other way, or
+  gives one task. The newest 500 decided items are kept, both lists together: an `accept` or `dismiss` removes older ones, so
+  such an item is a `404` afterwards and may be sent again (#674). `409 conflict`: the task is gone, no longer open, an occurrence that should move or (undo) changed since, the item was decided the other way, or
   5 suggestions are open again. `404` for an unknown or another user's `{id}`, `422` for other kinds.
 
 ## Conventions
@@ -365,9 +379,12 @@ another:
 | `delete`          | — (never a key)                       | every other `DELETE` on data, the backup import                                                   |
 | `session`         | — (never a key)                       | own trainings, training writes, the training file, the key management, decisions on the dashboard |
 
+Training and dashboard routes are owner-only on top of that: with the right access, another user's session or key gets
+the `404` of an unknown path.
+
 `health:write` can be granted already; its routes (health metrics) come with the Today Dashboard
-epic. Health scopes are granted only to the
-owner. Each key may send **120 requests a minute**; more is a `429 rate_limited` with
+epic. Health scopes and `dashboard:write` are granted only to the
+owner (`403` for anyone else). Each key may send **120 requests a minute**; more is a `429 rate_limited` with
 `Retry-After` (seconds). The count lives in memory on the one Render instance and starts over
 after a deploy. The learning routes `/api/learning/*` and the Manager chat `/api/manager/*` (see the README) are session only, like `session` above. A user holds at most 10 active keys, names unique among them (`409`).
 
@@ -386,7 +403,7 @@ An answer **above 64 KB** counts until it is sent or its connection is closed, s
 (#665). Sending may take **120 seconds**; then the connection is ended and the client has an incomplete answer, which it must
 not use. So read a large answer at once, and close the connection of one you don't need.
 
-**Complete reads (#658):** the full `GET /tasks`, `GET /backup` and `GET /training/backup` run **one at a time on the
+**Complete reads (#658):** the full `GET /tasks`, `GET /dashboard` (#674), `GET /backup` and `GET /training/backup` run **one at a time on the
 whole server**, for all users together. Further ones wait in the order they arrived; with 50 already waiting, the next one
 is a `429 rate_limited` with `Retry-After`. The changes feed (`?updatedSince=`) and all other requests don't count,
 so a client that reads often should use the feed.
@@ -424,7 +441,7 @@ Every error has the same shape:
 | 403    | `forbidden`              | The record belongs to someone else, or the credential may not do it                                                                                                                          |
 | 403    | `forbidden_origin`       | A write with cookies from another site (see below)                                                                                                                                           |
 | 404    | `not_found`              | The record doesn't exist (for this user), or the path is unknown                                                                                                                             |
-| 409    | `conflict`               | A limit (the account, API keys, notes in 24h), a taken key name, a workout's state (reopen, delete with `status=draft`), or a dashboard decision that no longer fits                         |
+| 409    | `conflict`               | A limit (the account, the dashboard, API keys, notes in 24h), a taken key name, a workout's state (reopen, delete with `status=draft`), or a dashboard decision that no longer fits          |
 | 410    | `cursor_too_old`         | Changes feed: the cursor is older than 30 days, or from before an import, a delete of all data or an early removal of deleted rows; load the full list                                       |
 | 413    | `payload_too_large`      | The body is larger than 1 MB (backup import: 5 MB)                                                                                                                                           |
 | 415    | `unsupported_media_type` | `POST` / `PUT` / `PATCH` without `Content-Type: application/json`                                                                                                                            |

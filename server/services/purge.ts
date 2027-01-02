@@ -3,7 +3,7 @@ import { and, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { dashboardEntries, labels, taskSeries, tasks } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
 
-/** How long a deleted task, series, label or dashboard entry stays in the database (#412). */
+/** How long a deleted task, series or label stays in the database (#412). */
 export const RETENTION_MS = 30 * 86_400_000;
 
 /** Rows deleted before this moment are purged; a feed cursor must not be older (#412). */
@@ -21,7 +21,7 @@ export type PurgeCounts = {
 };
 
 /**
- * Removes tasks, series, labels and dashboard entries (#426) for good that were deleted more than 30 days ago (#412);
+ * Removes tasks, series and labels for good that were deleted more than 30 days ago (#412);
  * subtasks and links cascade. The one service that isn't scoped to a user: it runs for **all
  * accounts**, so it only ever selects by `deleted_at` and returns counts, never content.
  *
@@ -30,6 +30,7 @@ export type PurgeCounts = {
  * - Tasks kept from a deleted series stay: their `series_id` is already null, and the foreign
  *   key sets it to null for any other.
  * - An account with very many deleted rows loses the oldest ones earlier (`trimDeleted`, #664).
+ * - Dashboard entries are removed at once since #674; this cleans up the ones marked as deleted before.
  * - Training data isn't purged yet (#429).
  * - It gives up when a row stays locked for 500 ms: deleting a label at the same moment locks the
  *   same rows in another order, and Postgres resolves such a deadlock only after 1 s, by failing

@@ -32,6 +32,18 @@ export const DELETED_MAX = {
   textBytes: 2 * 1024 * 1024,
 } as const satisfies Record<keyof typeof ACCOUNT_MAX, number>;
 
+/**
+ * What an account may hold on its dashboard (#674). `entries` and `textBytes` (UTF-8 size of titles and
+ * bodies) are for reviews, learning entries, important items and notes together. `decidedItems` is how
+ * many decided suggestions and waiting items are kept: nothing is refused above it, a decision removes
+ * the oldest ones.
+ */
+export const DASHBOARD_MAX = {
+  entries: 5_000,
+  textBytes: 5 * 1024 * 1024,
+  decidedItems: 500,
+} as const;
+
 /** Rows a training file may have to be imported (#636); its size limit is `MAX_IMPORT_BYTES`. */
 export const TRAINING_IMPORT_MAX = { trainings: 500, exercises: 500, workouts: 5_000 } as const;
 

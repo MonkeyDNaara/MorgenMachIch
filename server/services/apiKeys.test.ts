@@ -78,6 +78,17 @@ describe("create and list (#315)", () => {
     expect(key.scopes).toEqual(["health:read"]);
   });
 
+  it("grants the dashboard scope only to the owner (#673)", async () => {
+    const scopes = ["read", "dashboard:write"];
+    await expect(me.createApiKey(body({ scopes }), { ownerId: null, now: NOW })).rejects.toThrow(
+      ForbiddenError,
+    );
+    await expect(other.createApiKey(body({ scopes }), asOwner())).rejects.toThrow(ForbiddenError);
+    expect(await other.listApiKeys()).toEqual([]);
+    const { key } = await me.createApiKey(body({ scopes }), asOwner());
+    expect(key.scopes).toEqual(scopes);
+  });
+
   it("refuses a taken name (any case) and an 11th active key with 409", async () => {
     await me.createApiKey(body(), asOwner());
     await expect(me.createApiKey(body({ name: " improvement AGENT " }), asOwner())).rejects.toThrow(

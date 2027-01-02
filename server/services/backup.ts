@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, count, eq, inArray, isNull, notInArray, type SQL } from "drizzle-orm";
 import type { BackupData } from "@/lib/domain/backup";
-import { ACCOUNT_MAX } from "@/lib/constants/limits";
+import { ACCOUNT_MAX, DASHBOARD_MAX } from "@/lib/constants/limits";
 import { NOTES_MAX } from "@/lib/types/api";
 import { localDayIn } from "@/lib/domain/occurrencePlan";
 import { IsoDateTimeSchema, type Task } from "@/lib/types";
@@ -58,14 +58,14 @@ const STATUS_RANK: Record<Task["status"], number> = { done: 0, skipped: 1, open:
 /** Same cap as `parseBackup`'s message list. */
 const MAX_PROBLEMS = 20;
 
-/** Rows one import may carry (#544): what an account may hold (#657), plus dashboard entries. */
+/** Rows one import may carry (#544): what an account may hold (#657, #674). */
 export const IMPORT_MAX = {
   tasks: ACCOUNT_MAX.tasks,
   subtasks: ACCOUNT_MAX.subtasks,
   taskSeries: ACCOUNT_MAX.taskSeries,
   labels: ACCOUNT_MAX.labels,
   labelLinks: ACCOUNT_MAX.labelLinks,
-  dashboardEntries: 5_000,
+  dashboardEntries: DASHBOARD_MAX.entries,
 } as const;
 
 /** The domain rule (#548); `parseBackup` has already normalised older forms. */

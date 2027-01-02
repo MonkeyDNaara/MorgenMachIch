@@ -321,6 +321,25 @@ describe("parseBackup — dashboard entries (#426)", () => {
     expect(errorsOf(withEntries([{ ...entry, date: "0000-01-01" }]))[0]).toContain("date");
     expect(errorsOf(withEntries("none"))).toEqual(["The backup's dashboard entries are invalid."]);
   });
+
+  it("removes control characters, and names a text that would be left blank", () => {
+    const parsed = (changes: object) => {
+      const result = parseBackup(withEntries([{ ...entry, ...changes }]));
+      return result.ok ? result.backup.data.dashboardEntries?.[0] : result.errors[0];
+    };
+    expect(parsed({ title: "a\u0001b", body: "c\u0002\n\td" })).toMatchObject({
+      title: "ab",
+      body: "c\n\td",
+    });
+    expect(parsed({ title: "\u0001 ", body: "\u0002\n" })).toMatchObject({
+      title: "Untitled",
+      body: "Untitled",
+    });
+    expect(parsed({ title: null })).toMatchObject({ title: null });
+    expect(parsed({ body: "" })).toContain("body");
+    expect(parsed({ body: " \n" })).toContain("body");
+    expect(parsed({ title: " " })).toContain("title");
+  });
 });
 
 describe("parseBackup — text length (#656)", () => {
