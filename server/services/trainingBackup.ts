@@ -1,14 +1,33 @@
 import "server-only";
 import { and, asc, eq, getTableColumns, isNull } from "drizzle-orm";
-import type { TrainingBackup } from "@/lib/domain/trainingBackup";
+import type { TrainingBackup, TrainingBackupData } from "@/lib/domain/trainingBackup";
 import {
   BackupExerciseSchema,
   BackupTrainingSchema,
   BackupWorkoutSchema,
 } from "@/lib/types/training";
-import { exercises, trainingExercises, trainings, workoutSets, workouts } from "@/server/db/schema";
+import {
+  appSettings,
+  exercises,
+  trainingExercises,
+  trainings,
+  workoutSets,
+  workouts,
+} from "@/server/db/schema";
 import type { ServiceContext } from "@/server/services/context";
-import { parseRows, rowToExercise, rowToTraining, rowToWorkout } from "@/server/services/mappers";
+import { ValidationError } from "@/server/services/errors";
+import {
+  exerciseToRow,
+  parseRows,
+  rowToExercise,
+  rowToTraining,
+  rowToWorkout,
+  trainingExerciseToRow,
+  trainingToRow,
+  workoutSetToRow,
+  workoutToRow,
+} from "@/server/services/mappers";
+import { chunks, lockUserScope } from "@/server/services/shared";
 
 /** The rows per parent id, in the order given. */
 function groupBy<T>(rows: T[], keyOf: (row: T) => string): Map<string, T[]> {
@@ -21,7 +40,7 @@ function groupBy<T>(rows: T[], keyOf: (row: T) => string): Map<string, T[]> {
   return groups;
 }
 
-/** The copy of the training data (#636), which the task backup never contains. */
+/** Export (#636) and import (#637) of the training data, which the task backup never contains. */
 export function trainingBackupServices(ctx: ServiceContext) {
   const { db, userId } = ctx;
 
@@ -124,5 +143,79 @@ export function trainingBackupServices(ctx: ServiceContext) {
     );
   }
 
-  return { exportTrainingData };
+  /**
+   * Replaces all training data with `data` in one transaction, which must come from
+   * `parseTrainingBackup` (#637). Ids stay the same: the fitness sync knows a session by its id.
+   *
+   * Locks: the settings row first, like "Delete all data", which would deadlock otherwise; then
+   * the two locks of every write that starts a session or names a training or exercise.
+   */
+  async function importTrainingData(data: TrainingBackupData): Promise<void> {
+    const owner = { userId, source: "import" as const };
+    const exerciseRows = data.exercises.map((exercise) => ({
+      ...exerciseToRow(exercise, owner),
+      deletedAt: exercise.deletedAt ? new Date(exercise.deletedAt) : null,
+    }));
+    const trainingRows = data.trainings.map((training) =>
+      trainingToRow({ ...training, openWorkoutId: null }, owner),
+    );
+    const plannedRows = data.trainings.flatMap((training) =>
+      training.exercises.map((exercise, i) => ({
+        ...trainingExerciseToRow(training.id, i, exercise),
+        weightChangedAt: exercise.weightChangedAt ? new Date(exercise.weightChangedAt) : null,
+      })),
+    );
+    const workoutRows = data.workouts.map((workout) => ({
+      ...workoutToRow(workout, owner),
+      trainingId: workout.trainingId,
+    }));
+    const setRows = data.workouts.flatMap((workout) =>
+      workout.sets.map((set) => workoutSetToRow(workout.id, set)),
+    );
+
+    await db.transaction(async (tx) => {
+      await tx
+        .select({ userId: appSettings.userId })
+        .from(appSettings)
+        .where(eq(appSettings.userId, userId))
+        .for("update");
+      await lockUserScope(tx, "trainings", userId);
+      await lockUserScope(tx, "exercises", userId);
+
+      // Sets and the exercises of a training cascade.
+      await tx.delete(workouts).where(eq(workouts.userId, userId));
+      await tx.delete(trainings).where(eq(trainings.userId, userId));
+      await tx.delete(exercises).where(eq(exercises.userId, userId));
+
+      // Own rows are gone, so an id that still exists is another account's: refuse, don't say whose.
+      const assertAll = (inserted: unknown[], rows: unknown[]) => {
+        if (inserted.length === rows.length) return;
+        throw new ValidationError("training file", [
+          { path: "", message: "The file has an id that can't be used in this account." },
+        ]);
+      };
+      for (const rows of chunks(exerciseRows)) {
+        const inserted = tx.insert(exercises).values(rows).onConflictDoNothing();
+        assertAll(await inserted.returning({ id: exercises.id }), rows);
+      }
+      for (const rows of chunks(trainingRows)) {
+        const inserted = tx.insert(trainings).values(rows).onConflictDoNothing();
+        assertAll(await inserted.returning({ id: trainings.id }), rows);
+      }
+      for (const rows of chunks(workoutRows)) {
+        const inserted = tx.insert(workouts).values(rows).onConflictDoNothing();
+        assertAll(await inserted.returning({ id: workouts.id }), rows);
+      }
+      for (const rows of chunks(plannedRows)) await tx.insert(trainingExercises).values(rows);
+      for (const rows of chunks(setRows)) await tx.insert(workoutSets).values(rows);
+
+      // Last, so no feed gets a cursor after it that still read the old data (#412).
+      await tx
+        .update(appSettings)
+        .set({ trainingResetAt: new Date() })
+        .where(eq(appSettings.userId, userId));
+    });
+  }
+
+  return { exportTrainingData, importTrainingData };
 }

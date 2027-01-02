@@ -124,14 +124,14 @@ type RowSchema<T> = {
     | { success: false; error: { issues: { path: PropertyKey[]; message: string }[] } };
 };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** Validates every row of one collection against its Zod schema and
  * checks ids are unique. Problems are pushed onto `errors`; only rows
  * that pass are returned (the caller rejects the file if any failed). */
-function validateRows<T extends { id: string }>(
+export function validateRows<T extends { id: string }>(
   kind: string,
   rows: unknown[],
   schema: RowSchema<T>,
@@ -162,7 +162,7 @@ function validateRows<T extends { id: string }>(
   return valid;
 }
 
-function capErrors(errors: string[]): string[] {
+export function capErrors(errors: string[]): string[] {
   if (errors.length <= MAX_ERRORS) return errors;
   return [...errors.slice(0, MAX_ERRORS), `…and ${errors.length - MAX_ERRORS} more problems.`];
 }

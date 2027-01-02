@@ -1,13 +1,22 @@
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { LABEL_COLOR_HEXES } from "@/lib/constants/labelColors";
 import type { TrainingBackupFile } from "@/lib/domain/trainingBackup";
-import { exercises, trainingExercises, trainings, workouts } from "@/server/db/schema";
+import { MAX_IMPORT_BYTES } from "@/lib/constants/limits";
+import {
+  appSettings,
+  exercises,
+  trainingExercises,
+  trainings,
+  workoutSets,
+  workouts,
+} from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
 import { services } from "@/server/services";
 import { createTestDb, createTestUser } from "@/server/test/db";
 import { newSet, newTask, newTraining, newWorkout } from "@/server/test/fixtures";
 
-/** The real export route (#636) against PGlite, with a fake session, key and owner id. */
+/** The real export (#636) and import (#637) route against PGlite, with a fake session, key and owner id. */
 const state = vi.hoisted(() => ({
   db: null as unknown,
   userId: null as string | null,
@@ -51,6 +60,21 @@ const noParams = { params: Promise.resolve({}) };
 const get = (query = "", headers: HeadersInit = {}) =>
   route.GET(new Request(`${URL}${query}`, { headers }), noParams);
 
+const put = (body: unknown, headers: HeadersInit = {}, query = "") =>
+  route.PUT(
+    new Request(`${URL}${query}`, {
+      method: "PUT",
+      headers: {
+        Origin: "http://localhost",
+        Host: "localhost",
+        "Content-Type": "application/json",
+        ...headers,
+      },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    }),
+    noParams,
+  );
+
 const db = () => state.db as Database;
 const api = () => services({ db: db(), userId: state.userId as string, source: "ui" });
 const at = (iso: string) => vi.setSystemTime(new Date(iso));
@@ -60,6 +84,9 @@ async function exported(): Promise<TrainingBackupFile> {
   expect(response.status).toBe(200);
   return response.json();
 }
+
+const exportedBy = async (userId: string) =>
+  (await services({ db: db(), userId, source: "ui" }).exportTrainingData()).data;
 
 let close: () => Promise<void>;
 
@@ -291,6 +318,219 @@ describe("GET /api/v1/training/backup (#636)", () => {
     await api().createWorkout(newWorkout({ sets: [newSet(theirs.id)] }));
     state.userId = owner;
     expect((await exported()).data).toEqual({ exercises: [], trainings: [], workouts: [] });
+  });
+});
+
+/** A training with a completed and an open session, a free session and a deleted exercise in use. */
+async function fill() {
+  const [squat, row] = (await api().ensureExercises(["Goblet squat", "One-arm row"])).exercises;
+  const training = await api().createTraining(
+    newTraining({
+      rounds: 2,
+      exercises: [
+        { exerciseId: row.id, reps: 10, weightKg: 12.5 },
+        { exerciseId: squat.id, reps: 12, weightKg: null },
+      ],
+    }),
+  );
+  const done = (await api().startTraining(training.id, { date: "2026-12-20" })).workout;
+  await api().completeWorkout(done.id);
+  const open = (await api().startTraining(training.id, { date: "2026-12-22" })).workout;
+  await api().createWorkout(newWorkout({ title: "Free", sets: [newSet(row.id)] }));
+  await api().deleteExercise(row.id);
+  return { training, done, open, squat, row };
+}
+
+describe("PUT /api/v1/training/backup (#637)", () => {
+  it("brings back exactly the file, with the same ids and links", async () => {
+    const { training, open, squat } = await fill();
+    const file = await exported();
+
+    await api().updateTraining(training.id, { name: "Changed", exercises: [] });
+    await api().completeWorkout(open.id);
+    await api().updateExercise(squat.id, { name: "Changed" });
+    await api().createTraining(newTraining({ name: "Later" }));
+    await api().createWorkout(newWorkout({ title: "Later" }));
+
+    const response = await put(file);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: { trainings: 1, workouts: 3, exercises: 1 } });
+    const after = await exported();
+    expect(after).toEqual(file);
+    expect((await api().getTrainings())[0].openWorkoutId).toBe(open.id);
+    // Nothing of the old data is left behind, not even deleted rows.
+    const count = (table: typeof workouts | typeof trainings | typeof exercises) =>
+      db().$count(table, eq(table.userId, state.userId as string));
+    expect([await count(workouts), await count(trainings), await count(exercises)]).toEqual([
+      3, 1, 2,
+    ]);
+  });
+
+  it("can be sent twice and with an empty file", async () => {
+    await fill();
+    const file = await exported();
+    expect((await put(file)).status).toBe(200);
+    expect((await put(file)).status).toBe(200);
+    expect(await exported()).toEqual(file);
+    const empty = { ...file, data: { exercises: [], trainings: [], workouts: [] } };
+    expect(await (await put(empty)).json()).toEqual({
+      data: { trainings: 0, workouts: 0, exercises: 0 },
+    });
+  });
+
+  it("changes nothing when the file breaks a rule", async () => {
+    await fill();
+    const file = await exported();
+    const bad = structuredClone(file);
+    bad.data.workouts[0].sets[0].exerciseId = crypto.randomUUID();
+    const response = await put(bad);
+    expect(response.status).toBe(422);
+    expect((await response.json()).error.details.issues).toEqual([
+      { path: "", message: expect.stringMatching(/an exercise that isn't in the file/) },
+    ]);
+    expect(await exported()).toEqual(file);
+  });
+
+  it("refuses more than 5 MB with a 413", async () => {
+    expect((await put(" ".repeat(MAX_IMPORT_BYTES + 1))).status).toBe(413);
+  });
+
+  it("leaves tasks, labels, settings and dashboard entries alone", async () => {
+    const label = await api().createLabel({ name: "Work", color: LABEL_COLOR_HEXES[0] });
+    await api().createTask(newTask({ title: "Stay", labelIds: [label.id] }));
+    await api().updateSettings({ statsSince: "2026-09-01T00:00:00.000Z" });
+    await api().createDashboardEntry(
+      { date: "2026-12-22", kind: "note", title: null, body: "Stay" },
+      "ui",
+    );
+    await fill();
+    const before = [await api().exportAll(), await api().getSettings()];
+    expect((await put(await exported())).status).toBe(200);
+    expect([await api().exportAll(), await api().getSettings()]).toEqual(before);
+  });
+
+  it.each(["exercises", "trainings", "workouts"] as const)(
+    "refuses an id of another account in %s without saying whose, and changes nothing",
+    async (kind) => {
+      const owner = state.userId;
+      state.userId = await createTestUser(db(), "Other");
+      await fill();
+      const theirs = await exportedBy(state.userId);
+      state.userId = owner;
+      await fill();
+      const file = await exported();
+      const bad = {
+        ...file,
+        data: {
+          exercises: kind === "exercises" ? theirs.exercises : [],
+          trainings:
+            kind === "trainings" ? theirs.trainings.map((t) => ({ ...t, exercises: [] })) : [],
+          workouts:
+            kind === "workouts"
+              ? theirs.workouts.map((w) => ({ ...w, trainingId: null, sets: [] }))
+              : [],
+        },
+      };
+      const response = await put(bad);
+      expect(response.status).toBe(422);
+      expect((await response.json()).error.details.issues).toEqual([
+        { path: "", message: "The file has an id that can't be used in this account." },
+      ]);
+      expect(await exported()).toEqual(file);
+    },
+  );
+
+  it("resets the training feeds only, and the full list has the imported sessions", async () => {
+    await api().createTask(newTask());
+    const { done } = await fill();
+    const before = "2026-12-23T08:00:00.000Z";
+    const file = await exported();
+    at("2026-12-23T09:00:00Z");
+    expect((await put(file)).status).toBe(200);
+    for (const since of [before, "1970-01-01T00:00:00Z"]) {
+      await expect(api().listWorkoutChanges(since)).rejects.toThrow(/too old/);
+      await expect(api().listExerciseChanges(since)).rejects.toThrow(/too old/);
+    }
+    await expect(api().listTaskChanges(before)).resolves.toBeDefined();
+    expect((await api().getWorkouts({ status: "completed" })).map((w) => w.id)).toEqual([done.id]);
+    const later = await api().listWorkoutChanges("2026-12-23T09:00:01.000Z");
+    expect([later.items, later.deleted]).toEqual([[], []]);
+  });
+
+  it("imports more rows than one statement takes", async () => {
+    const [squat] = (await api().ensureExercises(["Goblet squat"])).exercises;
+    const sets = Array.from({ length: 400 }, (_, i) => newSet(squat.id, { round: i + 1 }));
+    for (let i = 0; i < 3; i++) await api().createWorkout(newWorkout({ title: `S${i}`, sets }));
+    const file = await exported();
+    expect((await put(file)).status).toBe(200);
+    expect(await exported()).toEqual(file);
+    const [{ workoutId }] = await db().select().from(workoutSets).limit(1);
+    expect(workoutId).toBeTruthy();
+  });
+
+  it("works without saved settings", async () => {
+    await fill();
+    const file = await exported();
+    await db()
+      .delete(appSettings)
+      .where(eq(appSettings.userId, state.userId as string));
+    expect((await put(file)).status).toBe(200);
+    expect(await exported()).toEqual(file);
+  });
+});
+
+describe("access to the import (#637)", () => {
+  it("refuses a key with every scope, another user and no session; nothing changes", async () => {
+    await fill();
+    const file = await exported();
+    const owner = state.userId;
+    const empty = { ...file, data: { exercises: [], trainings: [], workouts: [] } };
+    expect((await put(empty, { Authorization: `Bearer mmi_${"a".repeat(43)}` })).status).toBe(403);
+
+    state.userId = await createTestUser(db(), "Stranger");
+    // More often than the import limit: a stranger never gets to see a 429.
+    for (let i = 0; i < 6; i++) {
+      const response = await put(empty);
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual(await (await unknown.GET()).json());
+    }
+    state.userId = null;
+    expect((await put(empty)).status).toBe(401);
+    state.userId = owner;
+    expect(await exported()).toEqual(file);
+  });
+
+  it("refuses another site's request and a parameter", async () => {
+    await fill();
+    const file = await exported();
+    expect((await put(file, { Cookie: "s=1", Origin: "https://evil.example" })).status).toBe(403);
+    expect((await put(file, {}, "?x=1")).status).toBe(422);
+  });
+
+  it("shares 5 calls in 10 minutes with the task import", async () => {
+    const file = await exported();
+    const tasks = await (
+      await taskBackup.GET(new Request("http://localhost/api/v1/backup"), noParams)
+    ).text();
+    for (let i = 0; i < 4; i++) expect((await put(file)).status).toBe(200);
+    const request = (url: string, body: string) =>
+      new Request(url, {
+        method: "PUT",
+        headers: {
+          Origin: "http://localhost",
+          Host: "localhost",
+          "Content-Type": "application/json",
+        },
+        body,
+      });
+    const response = await taskBackup.PUT(
+      request("http://localhost/api/v1/backup", tasks),
+      noParams,
+    );
+    expect(response.status).toBe(200);
+    const limited = await put(file);
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("Retry-After")).toBeTruthy();
   });
 });
 
