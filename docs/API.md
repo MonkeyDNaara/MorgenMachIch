@@ -107,6 +107,11 @@ are stored as none, and `notes` is then missing in the answer (#564).
   `status`, `seriesId`, `sortOrder`, `completedAt` and timestamps are refused (422): a new task is
   open, lands at the bottom of the Backlog, and occurrences belong to their series.
 - At most 500 subtasks and 200 labels per task (`422` above, #651).
+- **Limits per account (#657):** at most 5,000 tasks, 20,000 subtasks, 500 series, 200 labels and 5 MB of text (UTF-8) in
+  the titles, subtasks and notes of tasks and series together. Deleted rows don't count. A write that would pass a limit is a
+  `409 conflict` that names it, and nothing changes: creating, changing and restoring tasks, creating and changing series,
+  new labels (also in `ensure`) and accepting a suggestion that creates a task. Reading, completing, shortening and deleting
+  always work, also in an account that is already above a limit.
 - The title of a task, series or subtask has at most 500 characters (`422` with its path above, e.g.
   `subtasks.0.title`, #656). A longer one that is already stored is still shown and exported, and the
   task can be changed as long as the body doesn't contain it.
@@ -132,7 +137,8 @@ dayOfMonth?, nthWeekday?, endDate? }`: `frequency` `daily | weekly | monthly`, `
 `dayOfMonth` (with `dayOfMonth` 1–31) or `nthWeekday` (with `nthWeekday: { n, weekday }`, `n`
 1–4 or -1 for the last); `endDate` is a local day `YYYY-MM-DD` (or `null`). Lists are oldest
 first. Occurrences are ordinary tasks with `seriesId`; they are generated in the user's saved
-time zone, from today through the horizon.
+time zone, from today through the horizon. In a full account (#657) only the next ones that fit are
+created, without an error; the next day tries again.
 
 - **Create** needs `title`, `recurrence` and `startDate` (ISO 8601 with an offset or `Z`: the
   first occurrence and its time of day). Defaults: `priority: "none"`, `labelIds: []` (≤ 50),
@@ -167,7 +173,7 @@ so `curl … > file` and `PUT` round-trip.
   broken file is a `422` with one issue per problem (`path: ""`, at most 20 plus a line
   that there are more) — the messages of the app's import preview. Without a saved time zone it is a `422`
   with the path `timeZone`. Up to 5 MB (`413` above) and at most 5,000 tasks, 500 series,
-  200 labels and 5,000 dashboard entries per file, notes up to 10,000 characters (`422` above, #544), 500 subtasks
+  200 labels and 5,000 dashboard entries per file, 20,000 subtasks and 5 MB of text like an account (#657), notes up to 10,000 characters (`422` above, #544), 500 subtasks
   and 200 labels per task or series (#651), titles up to 500 and label names up to 100 characters (#656).
 - **Data** (`GET /data`) answers `DataCounts`, `{ tasks, taskSeries, labels, dashboardEntries, dashboardItems }`: it counts what the user sees (deleted rows don't count) — the numbers of
   the delete dialog. `dashboardEntries` is what a backup holds, `dashboardItems` the suggestions and waiting items (#426). **Delete all** needs `?confirm=delete-all-data` (anything else is a `422`
@@ -376,21 +382,21 @@ Every error has the same shape:
 }
 ```
 
-| Status | `code`                   | When                                                                                                                                                              |
-| ------ | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 400    | `invalid_json`           | The body is empty, not UTF-8 or not valid JSON                                                                                                                    |
-| 401    | `unauthorized`           | No valid session, or the API key is unknown, revoked or expired                                                                                                   |
-| 403    | `forbidden`              | The record belongs to someone else, or the credential may not do it                                                                                               |
-| 403    | `forbidden_origin`       | A write with cookies from another site (see below)                                                                                                                |
-| 404    | `not_found`              | The record doesn't exist (for this user), or the path is unknown                                                                                                  |
-| 409    | `conflict`               | A limit (API keys, notes in 24h), a taken key name, a workout's state (reopen, delete with `status=draft`), or a dashboard decision that no longer fits           |
-| 410    | `cursor_too_old`         | Changes feed: the cursor is older than 30 days, or from before an import / delete of all data; load the full list                                                 |
-| 413    | `payload_too_large`      | The body is larger than 1 MB (backup import: 5 MB)                                                                                                                |
-| 415    | `unsupported_media_type` | `POST` / `PUT` / `PATCH` without `Content-Type: application/json`                                                                                                 |
-| 422    | `validation`             | The body fails the schema or a business rule; `details.issues` lists `{ path, message }`                                                                          |
-| 429    | `rate_limited`           | Over 120 requests a minute per API key, 5 imports / deletes of all data in 10 minutes, a second import at the same time or 50 waiting requests; see `Retry-After` |
-| 500    | `internal_error`         | Anything unexpected — no details; the error is in the server log                                                                                                  |
-| 503    | `auth_unavailable`       | Neon Auth is unreachable                                                                                                                                          |
+| Status | `code`                   | When                                                                                                                                                                 |
+| ------ | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400    | `invalid_json`           | The body is empty, not UTF-8 or not valid JSON                                                                                                                       |
+| 401    | `unauthorized`           | No valid session, or the API key is unknown, revoked or expired                                                                                                      |
+| 403    | `forbidden`              | The record belongs to someone else, or the credential may not do it                                                                                                  |
+| 403    | `forbidden_origin`       | A write with cookies from another site (see below)                                                                                                                   |
+| 404    | `not_found`              | The record doesn't exist (for this user), or the path is unknown                                                                                                     |
+| 409    | `conflict`               | A limit (the account, API keys, notes in 24h), a taken key name, a workout's state (reopen, delete with `status=draft`), or a dashboard decision that no longer fits |
+| 410    | `cursor_too_old`         | Changes feed: the cursor is older than 30 days, or from before an import / delete of all data; load the full list                                                    |
+| 413    | `payload_too_large`      | The body is larger than 1 MB (backup import: 5 MB)                                                                                                                   |
+| 415    | `unsupported_media_type` | `POST` / `PUT` / `PATCH` without `Content-Type: application/json`                                                                                                    |
+| 422    | `validation`             | The body fails the schema or a business rule; `details.issues` lists `{ path, message }`                                                                             |
+| 429    | `rate_limited`           | Over 120 requests a minute per API key, 5 imports / deletes of all data in 10 minutes, a second import at the same time or 50 waiting requests; see `Retry-After`    |
+| 500    | `internal_error`         | Anything unexpected — no details; the error is in the server log                                                                                                     |
+| 503    | `auth_unavailable`       | Neon Auth is unreachable                                                                                                                                             |
 
 `path` is the dotted field path (`subtasks.0.title`); an empty path means the body itself (e.g.
 an unknown field). Fields the server owns — `id`, `userId`, `source`, timestamps such as

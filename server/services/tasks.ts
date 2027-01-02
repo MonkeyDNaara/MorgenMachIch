@@ -5,6 +5,7 @@ import { NewTaskSchema, TaskSchema, type NewTask, type Subtask, type Task } from
 import { labels, subtasks, taskLabels, tasks } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
 import { pagedChanges, type Changes, type FeedPageInput } from "@/server/services/changes";
+import { accountRoom, lockAccount, taskSize } from "@/server/services/accountRoom";
 import type { ServiceContext } from "@/server/services/context";
 import { NotFoundError, ValidationError } from "@/server/services/errors";
 import {
@@ -154,6 +155,7 @@ export function taskServices(ctx: ServiceContext) {
       updatedAt: now,
     };
     return db.transaction(async (tx) => {
+      (await accountRoom(tx, userId)).take(taskSize(task));
       const labelIds = await checkLabelIds(tx, userId, task.labelIds);
       await tx.insert(tasks).values(taskToRow(task, { userId, source }));
       await writeSubtasks(tx, task.id, task.subtasks);
@@ -169,6 +171,9 @@ export function taskServices(ctx: ServiceContext) {
    */
   async function updateTask(id: string, patch: TaskPatch): Promise<Task> {
     return db.transaction(async (tx) => {
+      // Only these can add to a limit (#657); completing or moving a task doesn't wait.
+      const sizeMayChange = [patch.title, patch.notes, patch.subtasks].some((v) => v !== undefined);
+      if (sizeMayChange) await lockAccount(tx, userId);
       await lockTask(tx, id);
       const current = await loadTask(tx, id);
       if (!current) throw new NotFoundError("task", id);
@@ -197,6 +202,17 @@ export function taskServices(ctx: ServiceContext) {
       });
       if (!result.success) throw new ValidationError("task", result.error);
       const next = result.data;
+
+      if (sizeMayChange) {
+        const [was, will] = [taskSize(current), taskSize(next)];
+        const growth = {
+          subtasks: will.subtasks - was.subtasks,
+          textBytes: will.textBytes - was.textBytes,
+        };
+        if (growth.subtasks > 0 || growth.textBytes > 0) {
+          (await accountRoom(tx, userId)).take(growth);
+        }
+      }
 
       if (changes.labelIds !== undefined) {
         await writeLabelLinks(tx, id, await checkLabelIds(tx, userId, next.labelIds));
@@ -238,23 +254,32 @@ export function taskServices(ctx: ServiceContext) {
    * Undoes a soft delete (#550, the Undo of the delete toast): the same row comes back with its
    * status, subtasks, labels and order. 404 for a task that isn't deleted or isn't the user's,
    * and for a series occurrence — those come back through their series, never one by one.
+   * It counts like a new task (#657).
    */
   async function restoreTask(id: string): Promise<Task> {
     if (!isUuid(id)) throw new NotFoundError("task", id);
-    const restored = await db
-      .update(tasks)
-      .set({ deletedAt: null, updatedAt: new Date() })
-      .where(
-        and(
-          eq(tasks.userId, userId),
-          eq(tasks.id, id),
-          isNotNull(tasks.deletedAt),
-          isNull(tasks.seriesId),
-        ),
-      )
-      .returning({ id: tasks.id });
-    if (restored.length === 0) throw new NotFoundError("task", id);
-    return (await loadTask(db, id)) as Task;
+    return db.transaction(async (tx) => {
+      const room = await accountRoom(tx, userId);
+      const [restored] = await tx
+        .update(tasks)
+        .set({ deletedAt: null, updatedAt: new Date() })
+        .where(
+          and(
+            eq(tasks.userId, userId),
+            eq(tasks.id, id),
+            isNotNull(tasks.deletedAt),
+            isNull(tasks.seriesId),
+          ),
+        )
+        .returning({ title: tasks.title, notes: tasks.notes });
+      if (!restored) throw new NotFoundError("task", id);
+      const list = await tx
+        .select({ title: subtasks.title })
+        .from(subtasks)
+        .where(eq(subtasks.taskId, id));
+      room.take(taskSize({ ...restored, subtasks: list }));
+      return (await loadTask(tx, id)) as Task;
+    });
   }
 
   /**

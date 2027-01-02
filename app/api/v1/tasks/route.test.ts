@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { sql } from "drizzle-orm";
+import { ACCOUNT_MAX } from "@/lib/constants/limits";
 import { LABEL_COLOR_HEXES } from "@/lib/constants/labelColors";
 import { isBacklogTask, sortBacklogTasks } from "@/lib/domain/backlog";
 import type { Task } from "@/lib/types";
@@ -47,6 +49,12 @@ function send(method: string, url: string, body?: unknown) {
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 }
+
+/** Fills the account up to `left` free places (#657). */
+const fillTasks = (left: number) =>
+  (state.db as Database).execute(sql`
+    insert into tasks (id, user_id, title) select gen_random_uuid(), ${state.userId}, 'x'
+    from generate_series(1, ${ACCOUNT_MAX.tasks - left}::int)`);
 
 const api = () => services({ db: state.db as Database, userId: state.userId!, source: "ui" });
 
@@ -489,5 +497,24 @@ describe("text length (#656)", () => {
     expect((await patch(id, { status: "done" })).status).toBe(200);
     expect((await remove(id)).status).toBe(204);
     expect((await undelete(id)).status).toBe(200);
+  });
+});
+
+describe("a full account (#657)", () => {
+  it("answers 409 for a new, a longer and a restored task and names the limit", async () => {
+    const deleted = await createTask();
+    await remove(deleted.id);
+    await fillTasks(1);
+    const last = await createTask();
+    for (const refused of [await post({ title: "One more" }), await undelete(deleted.id)]) {
+      expect(refused.status).toBe(409);
+      const { error } = await refused.json();
+      expect([error.code, error.message]).toEqual([
+        "conflict",
+        "Your account is full: at most 5,000 tasks. Delete something to make room.",
+      ]);
+    }
+    expect((await patch(last.id, { status: "done" })).status).toBe(200);
+    expect((await patch(last.id, { title: "A longer title" })).status).toBe(200); // text is free
   });
 });
