@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import { ChevronDown, ChevronUp, Plus, X } from "lucide-react";
 import type { Subtask } from "@/lib/types";
 import LengthHint from "@/components/ui/LengthHint";
+import { removeControlCharacters, textToSave } from "@/lib/domain/controlCharacters";
 import { TASK_TITLE_MAX } from "@/lib/constants/limits";
 import { FIELD_FOCUS } from "@/lib/styles/fieldFocus";
 
@@ -23,7 +24,8 @@ type SubtaskEditorProps = {
 export default function SubtaskEditor({ subtasks, onChange }: SubtaskEditorProps) {
   const [newTitle, setNewTitle] = useState("");
   const limitId = useId();
-  const canAdd = newTitle.trim().length > 0 && newTitle.trim().length <= TASK_TITLE_MAX;
+  const added = textToSave(newTitle);
+  const canAdd = added.length > 0 && added.length <= TASK_TITLE_MAX;
 
   function updateSubtask(id: string, patch: Partial<Subtask>) {
     onChange(subtasks.map((subtask) => (subtask.id === id ? { ...subtask, ...patch } : subtask)));
@@ -43,7 +45,7 @@ export default function SubtaskEditor({ subtasks, onChange }: SubtaskEditorProps
 
   function addSubtask() {
     if (!canAdd) return;
-    onChange([...subtasks, { id: crypto.randomUUID(), title: newTitle.trim(), done: false }]);
+    onChange([...subtasks, { id: crypto.randomUUID(), title: added, done: false }]);
     setNewTitle("");
   }
 
@@ -61,7 +63,9 @@ export default function SubtaskEditor({ subtasks, onChange }: SubtaskEditorProps
             <input
               type="text"
               value={subtask.title}
-              aria-invalid={subtask.title.length > TASK_TITLE_MAX || undefined}
+              aria-invalid={
+                removeControlCharacters(subtask.title).length > TASK_TITLE_MAX || undefined
+              }
               aria-describedby={`${limitId}-${subtask.id}`}
               onChange={(event) => updateSubtask(subtask.id, { title: event.target.value })}
               className={`input input-sm min-w-0 flex-1 ${FIELD_FOCUS} ${
@@ -98,7 +102,7 @@ export default function SubtaskEditor({ subtasks, onChange }: SubtaskEditorProps
           <LengthHint
             id={`${limitId}-${subtask.id}`}
             what="a subtask"
-            text={subtask.title}
+            text={removeControlCharacters(subtask.title)}
             max={TASK_TITLE_MAX}
           />
         </div>
@@ -108,7 +112,7 @@ export default function SubtaskEditor({ subtasks, onChange }: SubtaskEditorProps
         <input
           type="text"
           value={newTitle}
-          aria-invalid={newTitle.trim().length > TASK_TITLE_MAX || undefined}
+          aria-invalid={added.length > TASK_TITLE_MAX || undefined}
           aria-describedby={`${limitId}-new`}
           onChange={(event) => setNewTitle(event.target.value)}
           onKeyDown={(event) => {
@@ -130,12 +134,7 @@ export default function SubtaskEditor({ subtasks, onChange }: SubtaskEditorProps
           <Plus size={16} />
         </button>
       </div>
-      <LengthHint
-        id={`${limitId}-new`}
-        what="a subtask"
-        text={newTitle.trim()}
-        max={TASK_TITLE_MAX}
-      />
+      <LengthHint id={`${limitId}-new`} what="a subtask" text={added} max={TASK_TITLE_MAX} />
     </div>
   );
 }

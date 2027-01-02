@@ -406,15 +406,18 @@ Task CRUD, card-view list, calendar view, labels + filtering, priority levels, s
 - Export and import of the training data as a file of their own, owner's session only: export (#636, PR #642), import that replaces everything with the same ids after a safety copy (#637, PR #650) — done; every table with user data is covered by delete, counts and export (#648, PR #649) — done; feature test, docs sync and security review — done (#638); limits for lists in request bodies and backup files (#651, PR #652) — done
 - Later (committed): one session built from several trainings (e.g. warm-up + EMOM), training plans per weekday, a training linked to a task (#586), trainings for every user (#590), health privacy (#429) before other users, voice announcements, Apple Health (#428, #430)
 
-### Limits per account — built (#656, #657, #658, #662, #663, decided 2027-01-02)
+### Limits per account — built (#656, #657, #658, #662 to #665, decided 2027-01-02)
 
 - Text lengths: titles and subtasks 500 characters, label names 100 — done (#656, PR #659)
 - Per account 5,000 tasks, 20,000 subtasks, 500 series, 200 labels and 5 MB of text, so an account doesn't grow beyond what a backup can restore; deleted rows don't count. At a limit new data is refused, reading, completing, shortening and deleting always work; series create no tasks and try again the next day — done (#657, PR #660)
 - Also at most 20,000 labels on tasks and series together, with the same rules; the import refuses a file above it — built (#657)
+- Of what was deleted in the last 30 days at most 1,000 tasks, 5,000 subtasks, 100 series, 200 labels, 5,000 labels on tasks and series and 2 MB of text are kept; the next write that adds something removes the oldest, nothing is refused — built (#664)
 - One complete read (task list and exports) at a time on the whole server, the others wait — done (#658, PR #661)
 - The backup is written without indentation; the app warns about a file above the import limit and asks a second time before an import whose safety backup is above it. The import limit stays at 5 MB — built (#662)
 - A complete read ends with `503 timeout` after 60 seconds; waiting doesn't count, and the limit is in the app, not in the database — built (#663)
 - At most 2 ended reads may still run in the background; with more, the next complete read starts once one of them has finished — built (#663)
+- An answer above 64 KB counts towards the 3 parallel requests of its user until it is sent, at most 120 seconds; then its connection is ended. The place for complete reads is free before, so a slow client doesn't hold up others — built (#665)
+- The API refuses control characters except tab and line breaks in titles, subtasks, notes and label names; the app and the import of a backup remove them — built (#665)
 
 ### Epic: Projects (idea, epic #435)
 

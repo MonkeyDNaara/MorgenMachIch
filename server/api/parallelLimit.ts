@@ -7,6 +7,11 @@ const RETRY_AFTER_SEC = 1;
 export type ParallelLimiter = {
   /** Runs `fn` once `key` has a free slot; 429 `rate_limited` when too many wait already. */
   run<T>(key: string, fn: () => Promise<T>): Promise<T>;
+  /**
+   * Takes a slot like `run`, for work that goes on after a function has returned (#665). The result
+   * gives it back; calling it again does nothing.
+   */
+  acquire(key: string): Promise<() => void>;
   /** Keys with running requests (for tests: none may be left behind). */
   size(): number;
 };
@@ -25,29 +30,40 @@ export function createParallelLimiter({
 }): ParallelLimiter {
   const queues = new Map<string, { running: number; waiting: (() => void)[] }>();
 
+  async function acquire(key: string): Promise<() => void> {
+    const queue = queues.get(key) ?? { running: 0, waiting: [] };
+    queues.set(key, queue);
+    if (queue.running < limit) {
+      queue.running++;
+    } else if (queue.waiting.length < maxWaiting) {
+      // Resolved by a request that ends and hands over its slot, so `running` stays the same.
+      await new Promise<void>((resolve) => queue.waiting.push(resolve));
+    } else {
+      throw new ApiError(
+        429,
+        "rate_limited",
+        "Too many requests at the same time. Try again shortly.",
+        { "Retry-After": String(RETRY_AFTER_SEC) },
+      );
+    }
+    let held = true;
+    return () => {
+      if (!held) return;
+      held = false;
+      const next = queue.waiting.shift();
+      if (next) next();
+      else if (--queue.running === 0) queues.delete(key);
+    };
+  }
+
   return {
+    acquire,
     async run(key, fn) {
-      const queue = queues.get(key) ?? { running: 0, waiting: [] };
-      queues.set(key, queue);
-      if (queue.running < limit) {
-        queue.running++;
-      } else if (queue.waiting.length < maxWaiting) {
-        // Resolved by a request that ends and hands over its slot, so `running` stays the same.
-        await new Promise<void>((resolve) => queue.waiting.push(resolve));
-      } else {
-        throw new ApiError(
-          429,
-          "rate_limited",
-          "Too many requests at the same time. Try again shortly.",
-          { "Retry-After": String(RETRY_AFTER_SEC) },
-        );
-      }
+      const release = await acquire(key);
       try {
         return await fn();
       } finally {
-        const next = queue.waiting.shift();
-        if (next) next();
-        else if (--queue.running === 0) queues.delete(key);
+        release();
       }
     },
     size: () => queues.size,

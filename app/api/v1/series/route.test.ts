@@ -448,3 +448,33 @@ describe("text length (#656)", () => {
     expect(await api().listTaskSeries()).toMatchObject([{ title: "Stretch", subtaskTemplate: [] }]);
   });
 });
+
+describe("control characters (#665)", () => {
+  const message = "Control characters aren't allowed, except tab and line breaks";
+
+  it.each([
+    ["title", { title: "a\u0001" }],
+    ["subtaskTemplate.0.title", { subtaskTemplate: [{ title: "a\u0001" }] }],
+    ["notes", { notes: "a\u0001" }],
+  ])("refuses one in %s on create and patch and saves nothing", async (path, extra) => {
+    const series = await createSeries();
+    const body = { title: "Refused", recurrence: daily, startDate: START, ...extra };
+    expect(await issuesOf(await post(body))).toEqual([{ path, message }]);
+    expect(await issuesOf(await patch(series.id, extra))).toEqual([{ path, message }]);
+    expect(await api().listTaskSeries()).toMatchObject([{ title: "Stretch", subtaskTemplate: [] }]);
+  });
+
+  it("copies a stored text with one into the occurrences", async () => {
+    const texts = { title: "a\u0001b", notes: "c\u0002d" };
+    const { id } = await createSeries();
+    await api().updateTaskSeriesAndRegenerate(id, {
+      ...texts,
+      subtaskTemplate: [{ title: "e\u0003f" }],
+    });
+    const occurrences = (await api().getTasks()).filter((task) => task.status === "open");
+    expect(occurrences.length).toBeGreaterThan(0);
+    for (const task of occurrences) {
+      expect(task).toMatchObject({ ...texts, subtasks: [{ title: "e\u0003f" }] });
+    }
+  });
+});

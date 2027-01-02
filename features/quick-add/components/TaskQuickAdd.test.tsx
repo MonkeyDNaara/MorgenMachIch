@@ -182,3 +182,36 @@ describe("TaskQuickAdd length limit (#656)", () => {
     expect(api.writes()).toEqual([]);
   });
 });
+
+describe("TaskQuickAdd with pasted control characters (#665)", () => {
+  it("removes them from the title and a new label", async () => {
+    const input = renderBar();
+    await userEvent.click(input);
+    await userEvent.paste("\u0001Plan\u0002 trip #tra\u0003vel");
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(api.writes()).toHaveLength(2));
+    const sentTo = (path: string) =>
+      api.calls.find((call) => call.method === "POST" && call.path === path)?.body;
+    expect(sentTo("/api/v1/labels/ensure")).toEqual({ names: ["Travel"] });
+    expect(sentTo("/api/v1/tasks")).toMatchObject({ title: "Plan trip" });
+    expect(await screen.findByText("Added “Plan trip” · new label “Travel”")).toBeTruthy();
+  });
+
+  it("keeps the cursor where text was pasted", async () => {
+    const input = renderBar();
+    await userEvent.type(input, "Buy  now");
+    input.setSelectionRange(4, 4);
+    await userEvent.paste("\u0001so\u0002me");
+    expect(input.value).toBe("Buy some now");
+    expect(input.selectionStart).toBe(8);
+  });
+
+  it("adds nothing for a text of nothing else", async () => {
+    const input = renderBar();
+    await userEvent.click(input);
+    await userEvent.paste("\u0001");
+    await userEvent.keyboard("{Enter}");
+    expect(input.value).toBe("");
+    expect(api.writes()).toEqual([]);
+  });
+});

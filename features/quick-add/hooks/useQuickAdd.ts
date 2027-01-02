@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type { Label } from "@/lib/types";
+import { removeControlCharacters } from "@/lib/domain/controlCharacters";
 import { parseQuickAdd } from "@/features/quick-add/lib/parseQuickAdd";
 
 const NO_IGNORED: ReadonlySet<string> = new Set();
@@ -34,7 +35,9 @@ export function useQuickAdd(
     [text, labels, ignored, recurrence, newLabels],
   );
 
-  function setText(next: string) {
+  /** Pasted control characters go at once (#665): they would split a `#tag` and aren't saved. */
+  function setText(typed: string) {
+    const next = removeControlCharacters(typed);
     setTextState(next);
     if (ignored.size === 0) return;
     const stillMatching = parseQuickAdd(next, {

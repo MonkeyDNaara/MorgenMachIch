@@ -186,3 +186,71 @@ describe("series and label edits (#552)", () => {
     expect(last()).toMatchObject({ path: "/api/v1/labels/l1/usage", method: "GET" });
   });
 });
+
+describe("control characters (#665)", () => {
+  it("are removed from every text that is sent for tasks, series and labels", async () => {
+    const color = LABEL_COLOR_HEXES[0];
+    const recurrence = { frequency: "daily", interval: 1 } as const;
+    const startDate = "2026-12-01T08:00:00.000Z";
+    const texts = (c: string) => ({ title: `a${c}`, notes: `b${c}\n\tc` });
+    const calls: [() => Promise<unknown>, object][] = [
+      [
+        () => createTask({ ...texts("\u0001"), subtasks: [{ title: "s\u0001" }] }),
+        { ...texts(""), subtasks: [{ title: "s" }] },
+      ],
+      [
+        () => patchTask(task.id, { ...texts("\u0001"), dueDate: null }),
+        { ...texts(""), dueDate: null },
+      ],
+      [
+        () => createSeries({ ...texts("\u0001"), recurrence, startDate }),
+        { ...texts(""), recurrence, startDate },
+      ],
+      [
+        () => patchSeries("s", { subtaskTemplate: [{ title: "s\u0001" }] }),
+        { subtaskTemplate: [{ title: "s" }] },
+      ],
+      [() => createLabel({ name: "l\u0001", color }), { name: "l", color }],
+      [() => patchLabel("l", { name: "l\u0001" }), { name: "l" }],
+      [() => ensureLabels(["l\u0001", "m"]), { names: ["l", "m"] }],
+    ];
+    for (const [send, body] of calls) {
+      const last = stubFetch(422, { error: { code: "validation", message: "x" } });
+      await expect(send()).rejects.toThrow();
+      expect(last().body).toEqual(body);
+    }
+  });
+
+  it("don't send a stored subtask of nothing else, so the task can still be saved", async () => {
+    const sent = async (send: () => Promise<unknown>) => {
+      const last = stubFetch(422, { error: { code: "validation", message: "x" } });
+      await expect(send()).rejects.toThrow();
+      return last().body;
+    };
+    const stored = [
+      { id: "a", title: "\u0001", done: false },
+      { id: "b", title: "Two", done: true },
+      { id: "c", title: "", done: false },
+    ];
+    // What the user left empty is still sent, and refused by the server as before.
+    const kept = stored.slice(1);
+    expect(await sent(() => patchTask(task.id, { subtasks: stored }))).toEqual({ subtasks: kept });
+    expect(await sent(() => createTask({ title: "t", subtasks: stored }))).toEqual({
+      title: "t",
+      subtasks: kept,
+    });
+
+    const template = stored.map(({ title }) => ({ title }));
+    const keptTemplate = { subtaskTemplate: template.slice(1) };
+    expect(await sent(() => patchSeries("s", { subtaskTemplate: template }))).toEqual(keptTemplate);
+    const series = {
+      title: "t",
+      recurrence: { frequency: "daily", interval: 1 } as const,
+      startDate: "2026-12-01T08:00:00.000Z",
+    };
+    expect(await sent(() => createSeries({ ...series, subtaskTemplate: template }))).toEqual({
+      ...series,
+      ...keptTemplate,
+    });
+  });
+});

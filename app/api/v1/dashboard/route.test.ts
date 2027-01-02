@@ -388,6 +388,37 @@ describe("replacing the lists (#426)", () => {
   });
 });
 
+describe("control characters in a suggestion (#665)", () => {
+  const accept = async (extra: object) => {
+    const [item] = (await suggest([create("a", extra)])).data as DashboardEntry[];
+    return decide(item.id, "accept");
+  };
+
+  it("creates the task without them", async () => {
+    const accepted = await accept({ title: "\u0001 Bu\u0002y milk", body: "one\u0003\n\ttwo" });
+    expect(accepted.status).toBe(200);
+    const task = (await api.getTask(accepted.data.taskId))!;
+    expect([task.title, task.notes]).toEqual(["Buy milk", "one\n\ttwo"]);
+  });
+
+  it("leaves out notes of nothing else", async () => {
+    const accepted = await accept({ body: "\u0001" });
+    expect((await api.getTask(accepted.data.taskId))!.notes).toBeUndefined();
+  });
+
+  it("refuses a title of nothing else and stores nothing", async () => {
+    const refused = await accept({ title: "\u0001 \u0002" });
+    expect(refused.status).toBe(422);
+    expect(refused.error.details.issues[0].path).toBe("title");
+    expect(await db.$count(tasks, eq(tasks.userId, api.ctx.userId))).toBe(0);
+    const [row] = await db
+      .select()
+      .from(dashboardEntries)
+      .where(eq(dashboardEntries.userId, api.ctx.userId));
+    expect([row.state, row.taskId]).toEqual(["open", null]);
+  });
+});
+
 describe("who may write (#426)", () => {
   const writes = (id: string) => [
     () =>

@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 /**
  * `server/api` is the HTTP layer (#455): only Route Handlers (`app/`) and other server
  * code may use it. ESLint already keeps client code away from all of `server/`; this
- * also covers root files (e.g. `proxy.ts`) and `scripts/`.
+ * also covers root files (e.g. `proxy.ts`) and `scripts/`. `instrumentation.ts` is server code
+ * too, which Next wants at the root (#665).
  */
 const ROOT = process.cwd();
 const SKIP = new Set([
@@ -31,7 +32,8 @@ describe("server/api imports (#455)", () => {
   it("is used only from app/ and server/", () => {
     const offenders = sourceFiles(ROOT)
       .filter((file) => /["']@\/server\/api\//.test(readFileSync(file, "utf8")))
-      .map((file) => relative(ROOT, file));
+      .map((file) => relative(ROOT, file))
+      .filter((file) => file !== "instrumentation.ts");
     expect(offenders).toEqual([]);
   });
 });

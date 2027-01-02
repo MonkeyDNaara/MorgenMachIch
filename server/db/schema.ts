@@ -229,7 +229,7 @@ export const appSettings = pgTable("app_settings", {
   occurrencesGeneratedOn: date("occurrences_generated_on", { mode: "string" }),
   /**
    * When tasks, series and labels were last removed without tombstones (#412: backup import,
-   * "delete all data"). The changes feed refuses older cursors with a 410.
+   * "delete all data"), or the newest tombstone removed early (#664). The changes feed refuses older cursors with a 410.
    */
   dataResetAt: timestamptz("data_reset_at"),
   /** The same for exercises and workouts: the training import (#637) and "delete all"; a backup import keeps them. */

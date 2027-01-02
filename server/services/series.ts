@@ -21,6 +21,7 @@ import type { Database } from "@/server/db/types";
 import { pagedChanges, type Changes, type FeedPageInput } from "@/server/services/changes";
 import {
   accountRoom,
+  lockAccount,
   occurrenceSize,
   seriesSize,
   type AccountRoom,
@@ -30,6 +31,7 @@ import { NotFoundError, ValidationError } from "@/server/services/errors";
 import { notesOrNull, parseRows, rowToSeries, seriesToRow } from "@/server/services/mappers";
 import { occurrenceServices } from "@/server/services/occurrences";
 import { checkLabelIds, isUuid, lockUserScope } from "@/server/services/shared";
+import { trimDeleted } from "@/server/services/trimDeleted";
 
 /** Fields callers may change after creation. */
 export type TaskSeriesPatch = Partial<Omit<TaskSeries, "id" | "createdAt" | "updatedAt">>;
@@ -157,6 +159,7 @@ export function seriesServices(ctx: ServiceContext) {
       await writeSeriesLabels(tx, series.id, labelIds);
       const created = (await loadOne(tx, series.id)) as TaskSeries;
       await topUpSeries(tx, created, timeZone, now, room);
+      await trimDeleted(tx, userId, now);
       return created;
     });
   }
@@ -222,6 +225,7 @@ export function seriesServices(ctx: ServiceContext) {
       await lockUserScope(tx, "series", userId);
       const { current, next } = await writePatch(tx, id, patch, room);
       if (!current.active && next.active) await topUpSeries(tx, next, timeZone, now, room);
+      if (room.grew) await trimDeleted(tx, userId, now);
       return next;
     });
   }
@@ -339,6 +343,7 @@ export function seriesServices(ctx: ServiceContext) {
       room.add(size, restored.length);
 
       await topUpSeries(tx, next, timeZone, now, room);
+      if (room.grew) await trimDeleted(tx, userId, now);
       return next;
     });
   }
@@ -362,14 +367,22 @@ export function seriesServices(ctx: ServiceContext) {
     return { upcoming, total };
   }
 
-  async function softDeleteSeries(tx: Database, id: string, stamp: Date) {
+  /**
+   * Marks the series as deleted and returns that moment. Under the account lock, like every write
+   * that adds tasks to a series: one that runs at the same time comes either before the deletion or
+   * sees it, so a deleted series never gets new tasks (#664). Before any row lock.
+   */
+  async function softDeleteSeries(tx: Database, id: string): Promise<Date> {
     if (!isUuid(id)) throw new NotFoundError("series", id);
+    await lockAccount(tx, userId);
+    const stamp = new Date(); // after the wait, or the changes feed could miss the deletion
     const deleted = await tx
       .update(taskSeries)
       .set({ deletedAt: stamp, updatedAt: stamp })
       .where(and(live, eq(taskSeries.id, id)))
       .returning({ id: taskSeries.id });
     if (deleted.length === 0) throw new NotFoundError("series", id);
+    return stamp;
   }
 
   /** Every occurrence becomes a standalone task (`occurrence_date` stays as history). */
@@ -380,8 +393,7 @@ export function seriesServices(ctx: ServiceContext) {
   /** Deletes the template; every occurrence is kept as a standalone task (#148). */
   async function deleteTaskSeriesKeepingTasks(id: string): Promise<void> {
     await db.transaction(async (tx) => {
-      const stamp = new Date();
-      await softDeleteSeries(tx, id, stamp);
+      const stamp = await softDeleteSeries(tx, id);
       await detachOccurrences(tx, id, stamp);
     });
   }
@@ -390,8 +402,7 @@ export function seriesServices(ctx: ServiceContext) {
   async function deleteTaskSeriesAndUpcoming(id: string, now: Date = new Date()): Promise<void> {
     await db.transaction(async (tx) => {
       const timeZone = await requireTimeZone(tx);
-      const stamp = new Date();
-      await softDeleteSeries(tx, id, stamp);
+      const stamp = await softDeleteSeries(tx, id);
       await tx
         .update(tasks)
         .set({ deletedAt: stamp, updatedAt: stamp })
@@ -403,8 +414,7 @@ export function seriesServices(ctx: ServiceContext) {
   /** Deletes the template and every occurrence, history included (#148). */
   async function deleteTaskSeriesAndOccurrences(id: string): Promise<void> {
     await db.transaction(async (tx) => {
-      const stamp = new Date();
-      await softDeleteSeries(tx, id, stamp);
+      const stamp = await softDeleteSeries(tx, id);
       await tx
         .update(tasks)
         .set({ deletedAt: stamp, updatedAt: stamp })

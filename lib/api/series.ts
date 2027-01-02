@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { apiRequest } from "@/lib/api/client";
+import { withoutControlCharacters, withoutControlOnlyTitles } from "@/lib/domain/controlCharacters";
 import { TaskSeriesSchema, type TaskSeries } from "@/lib/types";
 import type {
   SeriesCreateBodySchema,
@@ -9,8 +10,18 @@ import type {
 
 /**
  * The series writes of `/api/v1` (#550: create from the task drawer; #551: the quick-add Undo;
- * #552: edit, pause / resume, the delete counts).
+ * #552: edit, pause / resume, the delete counts). Control characters are removed from every text,
+ * because the server refuses them (#665); a template subtask whose title that would empty is not
+ * sent.
  */
+
+/** The text of a series body the way it is sent. */
+const sendable = <T extends { subtaskTemplate?: { title: string }[] }>(body: T): T =>
+  withoutControlCharacters(
+    body.subtaskTemplate
+      ? { ...body, subtaskTemplate: withoutControlOnlyTitles(body.subtaskTemplate) }
+      : body,
+  );
 
 const seriesPath = (id: string) => `/api/v1/series/${encodeURIComponent(id)}`;
 
@@ -18,7 +29,10 @@ export type SeriesCreateInput = z.input<typeof SeriesCreateBodySchema>;
 
 /** Creates the series; the server generates its occurrences (refetch the tasks afterwards). */
 export const createSeries = (body: SeriesCreateInput): Promise<TaskSeries> =>
-  apiRequest(TaskSeriesSchema, "/api/v1/series", { method: "POST", body });
+  apiRequest(TaskSeriesSchema, "/api/v1/series", {
+    method: "POST",
+    body: sendable(body),
+  });
 
 export type SeriesPatchInput = z.input<typeof SeriesPatchBodySchema>;
 
@@ -27,7 +41,10 @@ export type SeriesPatchInput = z.input<typeof SeriesPatchBodySchema>;
  * server regenerates the upcoming open occurrences (refetch the tasks afterwards).
  */
 export const patchSeries = (id: string, body: SeriesPatchInput): Promise<TaskSeries> =>
-  apiRequest(TaskSeriesSchema, seriesPath(id), { method: "PATCH", body });
+  apiRequest(TaskSeriesSchema, seriesPath(id), {
+    method: "PATCH",
+    body: sendable(body),
+  });
 
 const OccurrenceCountsSchema = z.object({ upcoming: z.number(), total: z.number() });
 export type OccurrenceCounts = z.infer<typeof OccurrenceCountsSchema>;

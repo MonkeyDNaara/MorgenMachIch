@@ -6,6 +6,7 @@ import {
   TASK_SUBTASKS_MAX,
   TASK_TITLE_MAX,
 } from "@/lib/constants/limits";
+import { isOnlyControlCharacters, removeControlCharacters } from "@/lib/domain/controlCharacters";
 import {
   AppSettingsSchema,
   DEFAULT_APP_SETTINGS,
@@ -130,23 +131,62 @@ const MAX_ERRORS = 20;
 /** Longest title shown in a message: a refused one can be as long as the file (#656). */
 const MESSAGE_TITLE_MAX = 80;
 
+/** Takes the place of a title or label name that the removal of control characters empties. */
+const UNTITLED = "Untitled";
+
+/**
+ * A text of a file without the control characters that the API refuses (#665): a stored text may
+ * hold some, and nobody could find them in the file. Its limits count what is left.
+ */
+const withoutControl = (schema: z.ZodString) =>
+  z.string().transform(removeControlCharacters).pipe(schema);
+
+/** The same for a required text, which the removal must never empty: the file would be refused. */
+const requiredWithoutControl = (schema: z.ZodString) =>
+  z
+    .string()
+    .transform((text) => (isOnlyControlCharacters(text) ? UNTITLED : removeControlCharacters(text)))
+    .pipe(schema);
+
+/** A list of subtasks or template items; one whose title the removal would empty is left out. */
+const withoutEmptied = <T extends z.ZodType>(schema: T) =>
+  z.preprocess(
+    (items) =>
+      Array.isArray(items)
+        ? items.filter(
+            (item) =>
+              !(isRecord(item) && typeof item.title === "string") ||
+              !isOnlyControlCharacters(item.title),
+          )
+        : items,
+    schema,
+  );
+
 /** Rows of a file, with limits that stored rows don't have (#651, #656, see `TASK_SUBTASKS_MAX`). */
-const BackupTitleSchema = TaskSchema.shape.title.max(
-  TASK_TITLE_MAX,
-  atMostCharacters(TASK_TITLE_MAX),
+const BackupTitleSchema = requiredWithoutControl(
+  TaskSchema.shape.title.max(TASK_TITLE_MAX, atMostCharacters(TASK_TITLE_MAX)),
 );
+const BackupNotesSchema = withoutControl(z.string()).optional();
 const BackupTaskSchema = TaskSchema.extend({
   title: BackupTitleSchema,
+  notes: BackupNotesSchema,
   labelIds: TaskSchema.shape.labelIds.max(TASK_LABELS_MAX),
-  subtasks: z.array(SubtaskSchema.extend({ title: BackupTitleSchema })).max(TASK_SUBTASKS_MAX),
+  subtasks: withoutEmptied(
+    z.array(SubtaskSchema.extend({ title: BackupTitleSchema })).max(TASK_SUBTASKS_MAX),
+  ),
 });
 const BackupSeriesSchema = TaskSeriesSchema.extend({
   title: BackupTitleSchema,
+  notes: BackupNotesSchema,
   labelIds: TaskSeriesSchema.shape.labelIds.max(TASK_LABELS_MAX),
-  subtaskTemplate: z.array(z.object({ title: BackupTitleSchema })).max(TASK_SUBTASKS_MAX),
+  subtaskTemplate: withoutEmptied(
+    z.array(z.object({ title: BackupTitleSchema })).max(TASK_SUBTASKS_MAX),
+  ),
 });
 const BackupLabelSchema = LabelSchema.extend({
-  name: LabelSchema.shape.name.max(LABEL_NAME_MAX, atMostCharacters(LABEL_NAME_MAX)),
+  name: requiredWithoutControl(
+    LabelSchema.shape.name.max(LABEL_NAME_MAX, atMostCharacters(LABEL_NAME_MAX)),
+  ),
 });
 
 type RowSchema<T> = {
@@ -216,7 +256,7 @@ export function capErrors(errors: string[]): string[] {
  *
  * Checks, in order: valid JSON -> our envelope (app name, supported
  * version) -> older date forms normalised (#548) -> every row against its
- * Zod schema, with unique ids ->
+ * Zod schema, with unique ids and without control characters (#665) ->
  * references (every labelIds entry exists in the file's labels; every
  * non-null seriesId exists in the file's series).
  */

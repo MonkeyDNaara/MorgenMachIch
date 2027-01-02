@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY_FORM, formSnapshot, type FormValues } from "@/features/tasks/lib/formChanges";
+import {
+  EMPTY_FORM,
+  formSnapshot,
+  textsToSave,
+  type FormValues,
+} from "@/features/tasks/lib/formChanges";
 import type { RecurrenceRule } from "@/lib/types";
 
 const form = (values: Partial<FormValues> = {}) => formSnapshot({ ...EMPTY_FORM, ...values });
@@ -51,5 +56,29 @@ describe("formSnapshot (#626)", () => {
     expect(monthly({ monthlyMode: "nthWeekday", nthWeekday: { n: 1, weekday: 2 } })).not.toBe(
       monthly({ monthlyMode: "nthWeekday", nthWeekday: { n: -1, weekday: 2 } }),
     );
+  });
+});
+
+describe("control characters (#665)", () => {
+  it("are no change, because they aren't saved", () => {
+    const clean = { title: "Call mom", notes: "Cake", subtasks: [{ title: "One", done: false }] };
+    const pasted = {
+      title: "\u0001 Call mom",
+      notes: "Ca\u0002ke",
+      subtasks: [{ title: "One\u0003", done: false }],
+    };
+    expect(form(pasted)).toBe(form(clean));
+  });
+
+  it("don't count for the limit", () => {
+    const fits = `${"x".repeat(500)}\u0001`;
+    const texts = { title: fits, subtasks: [{ title: fits, done: false }] };
+    expect(textsToSave(texts, null)).toEqual({ title: true, subtasks: true, tooLong: false });
+  });
+
+  it("leave a stored longer text as it is when nothing of it changed", () => {
+    const long = `${"x".repeat(501)}\u0001`;
+    const stored = { title: long, subtasks: [{ title: long, done: false }] };
+    expect(textsToSave(stored, stored)).toEqual({ title: false, subtasks: false, tooLong: false });
   });
 });

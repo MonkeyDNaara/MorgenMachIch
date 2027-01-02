@@ -453,3 +453,52 @@ describe("TaskDrawerPanel limits for screen readers (#656)", () => {
     }
   });
 });
+
+describe("TaskDrawerPanel with pasted control characters (#665)", () => {
+  const save = () => screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+  const change = (field: HTMLElement, value: string) =>
+    fireEvent.change(field, { target: { value } });
+  const bodyOf = (method: string) => api.calls.find((c) => c.method === method)?.body;
+
+  it.each([
+    ["a new task", null, "POST"],
+    ["an existing task", "a", "PATCH"],
+  ])("saves %s without them", async (_name, id, method) => {
+    setup(id);
+    change(await screen.findByLabelText("Title"), "\u0001 Buy\u0002 milk");
+    change(screen.getByPlaceholderText(/Add notes/), "one\u0003\n\ttwo\u0004");
+    change(screen.getByPlaceholderText("Add a subtask…"), "\u0005 Oat");
+    await userEvent.click(screen.getByRole("button", { name: "Add subtask" }));
+    change(screen.getByDisplayValue("Oat"), "Oa\u0006ts");
+    await userEvent.click(save());
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(bodyOf(method)).toMatchObject({
+      title: "Buy milk",
+      notes: "one\n\ttwo",
+      subtasks: [{ title: "Oats" }],
+    });
+  });
+
+  it("takes a text of nothing else as empty", async () => {
+    setup();
+    change(await screen.findByLabelText("Title"), "\u0001 ");
+    expect(save().disabled).toBe(true);
+    change(screen.getByLabelText("Title"), "Call mom");
+    change(screen.getByPlaceholderText(/Add notes/), "\u0001");
+    change(screen.getByPlaceholderText("Add a subtask…"), "\u0001 ");
+    expect(
+      (screen.getByRole("button", { name: "Add subtask" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    await userEvent.click(save());
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(bodyOf("PATCH")).toMatchObject({ notes: "" });
+  });
+
+  it("doesn't count them for the limits", async () => {
+    setup();
+    change(await screen.findByLabelText("Title"), `${"x".repeat(500)}\u0001`);
+    expect(screen.getByText(/now 500/)).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(save().disabled).toBe(false);
+  });
+});

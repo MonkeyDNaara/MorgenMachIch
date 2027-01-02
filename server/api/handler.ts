@@ -2,6 +2,7 @@ import "server-only";
 import { ApiError, errorToResponse } from "@/server/api/errors";
 import { createParallelLimiter } from "@/server/api/parallelLimit";
 import { checkRequest } from "@/server/api/security";
+import { releaseWhenSent } from "@/server/api/sending";
 import type { ApiKeyScope } from "@/lib/types/apiKeys";
 import { readBearer } from "@/server/auth/apiKey";
 import type { RateLimiter } from "@/server/auth/rateLimit";
@@ -65,7 +66,8 @@ const INVALID_KEY = "The API key is invalid, revoked or expired.";
  *
  * Order: CSRF checks → credential: a Bearer key (401, rate limit 429) or else the session
  * (401 / 503) → access (403) → a free slot of the user, session and keys together (#609; 429
- * when too many wait) → the route → error contract. With an `Authorization` header
+ * when too many wait) → the route → error contract. A large answer keeps its slot until it is
+ * sent (#665, `releaseWhenSent`). With an `Authorization` header
  * only the key counts — there is no fallback to the cookie session (#315).
  * Every response is `Cache-Control: no-store`.
  */
@@ -132,12 +134,20 @@ export function createHandler(deps: HandlerDeps) {
         const api = deps.services({ userId: auth.userId, source: auth.source });
         const { credential } = auth;
         const params = await context.params;
-        const run = () => fn({ api, request, params, credential });
-        const response = await (options.parallelLimit === false
-          ? run()
-          : parallel.run(auth.userId, run));
-        response.headers.set("Cache-Control", "no-store");
-        return response;
+        const run = async () => {
+          const response = await fn({ api, request, params, credential });
+          response.headers.set("Cache-Control", "no-store");
+          return response;
+        };
+        if (options.parallelLimit === false) return await run();
+        const release = await parallel.acquire(auth.userId);
+        try {
+          // An error answer can be large too, so it is sent like any other.
+          return await releaseWhenSent(await run().catch(errorToResponse), request, release);
+        } catch (error) {
+          release();
+          throw error;
+        }
       } catch (error) {
         return errorToResponse(error);
       }

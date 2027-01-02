@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { LABEL_COLOR_HEXES } from "@/lib/constants/labelColors";
 import type { NewTaskSeries } from "@/lib/types";
@@ -267,6 +267,41 @@ describe("counting and deleting (#148)", () => {
     const remaining = await taskApi.getTasks();
     expect(remaining.map((t) => t.id)).toEqual([done.id]);
     expect(remaining[0].seriesId).toBeNull();
+  });
+
+  it.each([
+    "deleteTaskSeriesKeepingTasks",
+    "deleteTaskSeriesAndUpcoming",
+    "deleteTaskSeriesAndOccurrences",
+  ] as const)("%s takes the account lock before it changes the series (#664)", async (remove) => {
+    const created = await series.createTaskSeries(DAILY_8AM, now);
+    // PGlite has one connection, so a trigger looks for the lock instead of a second request.
+    await db.execute(sql`
+      create function needs_account_lock() returns trigger language plpgsql as $$
+      begin
+        if not exists (
+          select from pg_locks where locktype = 'advisory' and granted
+            and (classid::bigint << 32) | objid::bigint
+              = hashtextextended('account:' || new.user_id, 0)
+        ) then raise exception 'no account lock'; end if;
+        return new;
+      end $$`);
+    await db.execute(sql`
+      create trigger needs_account_lock before update on task_series
+      for each row execute function needs_account_lock()`);
+    try {
+      await series[remove](created.id);
+      expect(await series.getTaskSeries(created.id)).toBeUndefined();
+      await expect(
+        series.updateTaskSeriesAndRegenerate(created.id, { title: "Changed" }, now),
+      ).rejects.toBeInstanceOf(NotFoundError);
+      await expect(
+        series.updateTaskSeries(created.id, { active: false }, now),
+      ).rejects.toBeInstanceOf(NotFoundError);
+    } finally {
+      await db.execute(sql`drop trigger needs_account_lock on task_series`);
+      await db.execute(sql`drop function needs_account_lock()`);
+    }
   });
 
   it("+ all soft-deletes every occurrence", async () => {

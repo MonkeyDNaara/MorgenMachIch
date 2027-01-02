@@ -50,6 +50,7 @@ public/                    # static files; icons/ and site/screens/ are generate
 scripts/                   # Node scripts: icons, service worker build, screenshots, tests in four time zones
 docs/                      # PLANNING.md, CONVENTIONS.md, images/
 proxy.ts                   # Next proxy: canonical-host redirect (#396)
+instrumentation.ts         # runs once when the server starts (#665)
 ```
 
 ### Layers and import rules
@@ -178,7 +179,7 @@ The service layer in `server/services/`. A route builds one object per request:
 - **Soft delete:** `delete*` sets `deleted_at` and reads filter it out; a soft delete doesn't fire the
   database cascade, so the service removes link rows itself and bumps `updated_at` of what changed.
   Hard deletes: `deleteAllData` (it keeps the settings row with the time zone), the backup import, the training import (#637),
-  and the purge.
+  the purge, and the early removal of deleted rows (#664).
 - **Label links** (#612): every query that reads `task_labels` or `series_labels` for their labels joins
   `labels` and skips deleted ones. A label deleted while it is being added can leave its link behind until
   the purge; returned, its id would make a backup that the import refuses.
@@ -189,6 +190,11 @@ The service layer in `server/services/`. A route builds one object per request:
   10 minutes later at the earliest. Deleted occurrences
   of an existing series stay until their day is over, or the generator would create them again.
   A new hard delete must also set the reset marker (`markReset`), so the feeds refuse old cursors.
+- **Limits for deleted rows** (#664): every write that adds to the account calls `trimDeleted` as the **last step of its
+  transaction**, a restore doesn't. Nothing may wait for a lock after it: it holds deleted tasks, and with
+  another order it deadlocks with a request that deletes a label. It skips locked rows itself. Deleting a series takes the
+  account lock too, so a series never gets new tasks after its deletion. Feeds read the reset
+  marker after the rows, or a removal in between would be lost.
 - **Backup import** (#408) replaces everything in one transaction and gives every row a fresh uuid
   (references rewritten through one map), so the public demo file works for any number of accounts.
 - **Transactions** for everything that writes more than one table (`db.transaction`).
@@ -234,12 +240,14 @@ backup #460); the contract for callers is in `docs/API.md`.
 - **Parallel requests** (#609): `handle()` runs at most 3 requests of a user at a time, session and
   API keys together, so one user can't fill the 5 pool connections. Up to 50 more wait in memory
   (`server/api/parallelLimit.ts`), the next one gets a 429. A route that waits long for another
-  service and not for the database opts out with `parallelLimit: false` (the learning routes).
+  service and not for the database opts out with `parallelLimit: false` (the learning routes). An answer
+  above 64 KB keeps its place until it is sent, at most 120 seconds (`server/api/sending.ts`, #665);
+  `server/api/connection.ts` ends the connection then, which a Route Handler can't do itself.
 - **Query:** every route calls `readQuery(request, [...allowed])`, also routes without parameters
   (`[]`), so a typo is a 422 instead of being ignored. Feeds use `readFeedQuery()` / `feedOk()`.
 - **Body:** `readJson()` (JSON only, 1 MB) and a strict request schema from `lib/types/api.ts`
   (`.strict()`, unknown fields 422; stricter than the domain schema where the API takes outside
-  input, e.g. ISO dates with an offset). `readText()` only for a route that parses the text itself
+  input, e.g. ISO dates with an offset, no control characters #665). `readText()` only for a route that parses the text itself
   (the backup import, 5 MB since #544, and the training import, #637).
 - **Responses:** `ok()`, `created()` (with `Location`), `noContent()` from `server/api/json.ts`;
   `Cache-Control: no-store` is set by `handle()`, the security headers globally in `next.config.ts`

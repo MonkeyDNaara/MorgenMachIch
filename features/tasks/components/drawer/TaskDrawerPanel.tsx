@@ -11,6 +11,7 @@ import { useLabels } from "@/hooks/useServerData";
 import { buildDueDateIso, splitDueDateIso } from "@/features/tasks/lib/dueDate";
 import { textsToSave, EMPTY_FORM, formSnapshot } from "@/features/tasks/lib/formChanges";
 import { computeMonthlyDefaults } from "@/lib/domain/recurrence";
+import { textToSave } from "@/lib/domain/controlCharacters";
 import { TASK_TITLE_MAX } from "@/lib/constants/limits";
 import LengthHint from "@/components/ui/LengthHint";
 import { FIELD_FOCUS } from "@/lib/styles/fieldFocus";
@@ -246,7 +247,7 @@ export default function TaskDrawerPanel({ taskId, onClose, onDelete }: TaskDrawe
   const texts = textsToSave({ title, subtasks }, loaded);
   const canSave =
     loadState === "ready" &&
-    title.trim().length > 0 &&
+    textToSave(title).length > 0 &&
     !texts.tooLong &&
     !busy &&
     (!repeatEnabled || dueDate.trim().length > 0) &&
@@ -288,9 +289,9 @@ export default function TaskDrawerPanel({ taskId, onClose, onDelete }: TaskDrawe
         // clobbers it with a drawer default. Empty notes clear them.
         showSaved(
           await patchTask(taskId, {
-            ...(texts.title && { title: title.trim() }),
+            ...(texts.title && { title: textToSave(title) }),
             priority,
-            notes: notes.trim(),
+            notes: textToSave(notes),
             labelIds,
             ...(texts.subtasks && {
               subtasks: subtasks.map(({ id, title, done }) => ({ id, title, done })),
@@ -302,8 +303,8 @@ export default function TaskDrawerPanel({ taskId, onClose, onDelete }: TaskDrawe
       } else if (repeatEnabled) {
         // Recurring: the server creates the series and its occurrences.
         await createSeries({
-          title: title.trim(),
-          ...(notes.trim() ? { notes: notes.trim() } : {}),
+          title: textToSave(title),
+          ...(textToSave(notes) ? { notes: textToSave(notes) } : {}),
           priority,
           labelIds,
           subtaskTemplate: subtasks.map((subtask) => ({ title: subtask.title })),
@@ -316,8 +317,8 @@ export default function TaskDrawerPanel({ taskId, onClose, onDelete }: TaskDrawe
       } else {
         showSaved(
           await createTask({
-            title: title.trim(),
-            ...(notes.trim() ? { notes: notes.trim() } : {}),
+            title: textToSave(title),
+            ...(textToSave(notes) ? { notes: textToSave(notes) } : {}),
             priority,
             dueDate: dueDateIso,
             allDay,
@@ -398,14 +399,14 @@ export default function TaskDrawerPanel({ taskId, onClose, onDelete }: TaskDrawe
                   value={title}
                   onChange={(event) => setTitle(event.target.value)}
                   placeholder="What needs to be done?"
-                  aria-invalid={title.trim().length > TASK_TITLE_MAX || undefined}
+                  aria-invalid={textToSave(title).length > TASK_TITLE_MAX || undefined}
                   aria-describedby={titleLimitId}
                   className={`input w-full ${FIELD_FOCUS}`}
                 />
                 <LengthHint
                   id={titleLimitId}
                   what="a title"
-                  text={title.trim()}
+                  text={textToSave(title)}
                   max={TASK_TITLE_MAX}
                 />
               </>

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ok } from "@/server/api/json";
 import type { ApiKeyScope } from "@/lib/types/apiKeys";
 import { canAccess, createHandler, type Credential, type HandlerDeps } from "@/server/api/handler";
+import { runFullRead } from "@/server/api/readSlot";
 import { createRateLimiter } from "@/server/auth/rateLimit";
 import { errorResponse } from "@/server/auth/requireUser";
 import type { Services } from "@/server/services";
@@ -356,5 +357,78 @@ describe("parallel requests per user (#609)", () => {
     expect(stats.started).toBe(7);
     await releaseAll();
     await responses;
+  });
+
+  const large = async () => ok("x".repeat(100_000));
+
+  it("counts a large answer until it is sent, in the order of the waiting requests (#665)", async () => {
+    const { user, handle, fn, stats, send, releaseAll } = parallelSetup();
+    const sending = [];
+    for (let i = 0; i < 3; i++) sending.push(await send(handle({ access: "read" }, large)));
+    const order: number[] = [];
+    const waiting = [1, 2].map((n) =>
+      send(
+        handle({ access: "read" }, async () => {
+          order.push(n);
+          return fn();
+        }),
+      ),
+    );
+    await settle();
+    expect(order).toEqual([]);
+
+    user.id = OTHER;
+    expect((await send(handle({ access: "read" }, large))).status).toBe(200);
+
+    expect((await sending[0].json()).data).toHaveLength(100_000);
+    await settle();
+    expect(order).toEqual([1]);
+    await sending[1].body!.cancel();
+    await settle();
+    expect(order).toEqual([1, 2]);
+    expect(stats.started).toBe(2);
+    await releaseAll();
+    await Promise.all(waiting);
+  });
+
+  it("counts small answers only while they are made, and large ones to HEAD requests (#665)", async () => {
+    const { handle, send } = parallelSetup();
+    const head = new Request("http://localhost/api/v1/x", { method: "HEAD" });
+    for (let i = 0; i < 4; i++) {
+      await send(handle({ access: "read" }, async () => ok(true)));
+      await handle({ access: "read" }, large)(head, noParams);
+    }
+    expect((await send(handle({ access: "read" }, async () => ok(true)))).status).toBe(200);
+  });
+
+  it("counts a large error answer too (#665)", async () => {
+    const { handle, send } = parallelSetup();
+    const failing = handle({ access: "read" }, async () => {
+      throw new NotFoundError("Task", "x".repeat(100_000));
+    });
+    const sending = [await send(failing), await send(failing), await send(failing)];
+    expect(sending[0].status).toBe(404);
+    const next = vi.fn(async () => ok(true));
+    const waiting = send(handle({ access: "read" }, next));
+    await settle();
+    expect(next).not.toHaveBeenCalled();
+    await sending[0].text();
+    expect((await waiting).status).toBe(200);
+  });
+
+  it("a slow client of a complete read doesn't hold up those of others (#665)", async () => {
+    const { user, handle, send } = parallelSetup();
+    const route = handle({ access: "read" }, () => runFullRead(large));
+    const unread = [await send(route), await send(route), await send(route)];
+    user.id = OTHER;
+    expect((await (await send(route)).json()).data).toHaveLength(100_000);
+    await Promise.all(unread.map(({ body }) => body!.cancel()));
+  });
+
+  it("a route without a slot answers with the route's own response (#665)", async () => {
+    const { handle, send } = parallelSetup();
+    const response = ok("x".repeat(100_000));
+    const route = handle({ access: "session", parallelLimit: false }, async () => response);
+    for (let i = 0; i < 4; i++) expect(await send(route)).toBe(response);
   });
 });

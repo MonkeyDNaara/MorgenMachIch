@@ -57,6 +57,9 @@ export const occurrenceSize = (series: SeriesContent) =>
     labelIds: series.labelIds,
   });
 
+/** The text in a series' subtask template, for a query on `task_series`. */
+export const templateBytes = sql`(select coalesce(sum(octet_length(item->>'title')), 0) from jsonb_array_elements(${taskSeries.subtaskTemplate}) item)`;
+
 /**
  * What the user's rows that aren't deleted take, in one query. A link to a deleted label can be left
  * over (#612) and counts as long as it is stored.
@@ -84,7 +87,6 @@ async function readUsage(tx: Database, userId: string): Promise<Usage> {
     .innerJoin(tasks, eq(tasks.id, subtasks.taskId))
     .where(liveTasks)
     .as("of_subtasks");
-  const template = sql`(select coalesce(sum(octet_length(item->>'title')), 0) from jsonb_array_elements(${taskSeries.subtaskTemplate}) item)`;
   const ofTaskLabels = tx
     .select({ rows: count().as("task_label_rows") })
     .from(taskLabels)
@@ -96,7 +98,7 @@ async function readUsage(tx: Database, userId: string): Promise<Usage> {
     .select({
       rows: count().as("series_rows"),
       text: sum(
-        sql`octet_length(${taskSeries.title}) + coalesce(octet_length(${taskSeries.notes}), 0) + ${template}`,
+        sql`octet_length(${taskSeries.title}) + coalesce(octet_length(${taskSeries.notes}), 0) + ${templateBytes}`,
       ).as("series_text"),
     })
     .from(taskSeries)
@@ -144,27 +146,34 @@ async function readUsage(tx: Database, userId: string): Promise<Usage> {
  * Makes other writes that let this account grow wait until this transaction ends (#657), so two
  * of them can't take the last place together. **Before every row lock and the locks `series` and
  * `labels`**, after `DASHBOARD_LOCK`: another order can deadlock. Writes that can't grow don't
- * need it.
+ * need it, except deleting a series (#664, `softDeleteSeries`).
  */
 export const lockAccount = (tx: Database, userId: string) => lockUserScope(tx, "account", userId);
 
 /**
  * The room left in the account (#657), for a write that adds something. Takes the account lock
- * (see `lockAccount`, also for the order) and keeps count of what this write adds. An account
+ * (see `lockAccount`, also for the order) and keeps count of what this write adds. A write that did
+ * add something (`grew`) ends with `trimDeleted` (#664), except a restore. An account
  * above a limit can still do everything that doesn't add to that limit.
  */
 export async function accountRoom(tx: Database, userId: string) {
   await lockAccount(tx, userId);
   const before = await readUsage(tx, userId);
   let used = before;
+  let grew = false;
 
   const add = (growth: Growth, times = 1) => {
     used = { ...used };
+    grew ||= times > 0 && KINDS.some((kind) => (growth[kind] ?? 0) > 0);
     for (const kind of KINDS) used[kind] += (growth[kind] ?? 0) * times;
   };
 
   return {
     add,
+    /** Whether this write added something so far; shortening and deleting don't count. */
+    get grew() {
+      return grew;
+    },
     /** Adds `growth`, or refuses the write with a 409 that names the limit. */
     take(growth: Growth) {
       for (const kind of KINDS) {
@@ -183,6 +192,7 @@ export async function accountRoom(tx: Database, userId: string) {
     /** Counts again after a write on many rows; 409 if that pushed the account above a limit. */
     async recount() {
       used = await readUsage(tx, userId);
+      grew ||= KINDS.some((kind) => used[kind] > before[kind]);
       const over = KINDS.find(
         (kind) => used[kind] > ACCOUNT_MAX[kind] && used[kind] > before[kind],
       );

@@ -55,7 +55,10 @@ describe("/datenschutz (#563)", () => {
   it("says when deleted entries are gone for good (#412)", () => {
     const text = noticeText();
     expect(text).toContain("Nach 30 Tagen entfernt eine automatische Bereinigung sie endgültig");
-    expect(text).toContain("bleibt mindestens 30 Tage und bis sein Datum vorbei ist markiert");
+    expect(text).toContain(
+      "Ein einzeln gelöschter Termin einer Wiederholung bleibt auch nach 30 Tagen markiert, solange sein Datum nicht vorbei ist, damit er nicht neu angelegt wird.",
+    );
+    expect(text).toContain("werden die ältesten schon früher endgültig entfernt");
     expect(text).not.toContain("geplant");
   });
 

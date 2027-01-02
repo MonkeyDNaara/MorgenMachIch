@@ -18,4 +18,4 @@ export const LEGAL_LINKS = [
 ] as const;
 
 /** Date of the last change to the privacy notice — update with every edit. */
-export const PRIVACY_UPDATED = "1. Januar 2027";
+export const PRIVACY_UPDATED = "2. Januar 2027";

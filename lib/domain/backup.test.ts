@@ -356,3 +356,95 @@ describe("parseBackup — text length (#656)", () => {
     expect(error).toBe(`Task #1 ("${text(80)}…") is invalid — title: At most 500 characters`);
   });
 });
+
+describe("parseBackup — control characters (#665)", () => {
+  const importOf = (data: object) => {
+    const result = parseBackup(file({ ...good, settings, ...data }));
+    if (!result.ok) throw new Error(result.errors.join());
+    return result.backup.data;
+  };
+
+  it("removes them in titles, subtasks, templates, notes and label names", () => {
+    const subtasks = [{ id: "a", title: "S\u0001ub", done: true }];
+    const data = importOf({
+      tasks: [task({ title: "\u0001Do it\u001f", notes: "a\u0002\tb\r\nc", subtasks })],
+      taskSeries: [
+        {
+          ...series,
+          title: "Wa\u0003ter",
+          notes: "\u0004",
+          subtaskTemplate: [{ title: "x\u0005" }],
+        },
+      ],
+      labels: [{ ...label, name: "Wo\u0006rk" }],
+    });
+    expect(data.tasks[0]).toEqual(
+      task({
+        title: "Do it",
+        notes: "a\tb\r\nc",
+        subtasks: [{ id: "a", title: "Sub", done: true }],
+      }),
+    );
+    expect(data.taskSeries[0]).toEqual({
+      ...series,
+      title: "Water",
+      notes: "",
+      subtaskTemplate: [{ title: "x" }],
+    });
+    expect(data.labels[0].name).toBe("Work");
+  });
+
+  it("counts the limits without them", () => {
+    const title = `${"x".repeat(500)}\u0001`;
+    expect(importOf({ tasks: [task({ title })] }).tasks[0].title).toHaveLength(500);
+  });
+
+  const subtask = (id: string, title: string) => ({ id, title, done: false });
+
+  it("names a task, series or label that would be left without a name", () => {
+    const data = importOf({
+      tasks: [task({ title: "\u0001\u0002" })],
+      taskSeries: [{ ...series, title: "\u0003" }],
+      labels: [{ ...label, name: "\u0004" }],
+    });
+    expect(data.tasks[0].title).toBe("Untitled");
+    expect(data.tasks[0].labelIds).toEqual(["l1"]);
+    expect(data.taskSeries[0].title).toBe("Untitled");
+    expect(data.labels[0]).toEqual({ ...label, name: "Untitled" });
+  });
+
+  it("leaves out a subtask or template item that would be left without a title", () => {
+    const data = importOf({
+      tasks: [
+        task({ subtasks: [subtask("a", "One"), subtask("b", "\u0001"), subtask("c", "Two")] }),
+      ],
+      taskSeries: [{ ...series, subtaskTemplate: [{ title: "\u0002" }, { title: "Keep" }] }],
+    });
+    expect(data.tasks[0].subtasks).toEqual([subtask("a", "One"), subtask("c", "Two")]);
+    expect(data.taskSeries[0].subtaskTemplate).toEqual([{ title: "Keep" }]);
+  });
+
+  it("keeps the spaces of a text that also holds control characters", () => {
+    const data = importOf({
+      tasks: [task({ title: "\u0001 ", subtasks: [subtask("a", " \u0002")] })],
+    });
+    expect(data.tasks[0].title).toBe(" ");
+    expect(data.tasks[0].subtasks[0].title).toBe(" ");
+  });
+
+  it("still refuses a text that was empty in the file", () => {
+    const refused = (data: object) => errorsOf(file({ ...good, settings, ...data }))[0];
+    expect(refused({ tasks: [task({ title: "" })] })).toContain("title");
+    expect(refused({ tasks: [task({ subtasks: [subtask("a", "")] })] })).toContain("subtasks");
+    expect(refused({ taskSeries: [{ ...series, title: "" }] })).toContain("title");
+    expect(refused({ taskSeries: [{ ...series, subtaskTemplate: [{ title: "" }] }] })).toContain(
+      "subtaskTemplate",
+    );
+    expect(refused({ labels: [{ ...label, name: "" }] })).toContain("name");
+  });
+
+  it("takes names that become equal like names that are equal", () => {
+    const labels = [label, { ...label, id: "l2", name: "Work\u0001" }];
+    expect(importOf({ labels }).labels.map(({ name }) => name)).toEqual(["Work", "Work"]);
+  });
+});

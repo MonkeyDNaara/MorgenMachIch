@@ -256,3 +256,20 @@ describe("SeriesDrawerPanel length limit (#656)", () => {
     expect(patchBody()).toMatchObject({ subtaskTemplate: [{ title: "Other" }] });
   });
 });
+
+it("SeriesDrawerPanel saves without pasted control characters (#665)", async () => {
+  api.series = [makeSeries({ id: "s1", title: "Gym", subtaskTemplate: [{ title: "Shoes" }] })];
+  setup();
+  const change = (field: HTMLElement, value: string) =>
+    fireEvent.change(field, { target: { value } });
+  change(await screen.findByLabelText("Title"), "\u0001 Gy\u0002m");
+  change(screen.getByPlaceholderText(/Add notes/), "\u0003");
+  change(screen.getByDisplayValue("Shoes"), "Shoe\u0004");
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(api.calls.find((c) => c.method === "PATCH")?.body).toMatchObject({
+    title: "Gym",
+    notes: "",
+    subtaskTemplate: [{ title: "Shoe" }],
+  });
+});
