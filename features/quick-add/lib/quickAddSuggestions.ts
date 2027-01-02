@@ -1,4 +1,5 @@
 import type { Label, Priority } from "@/lib/types";
+import { LABEL_NAME_MAX } from "@/lib/constants/limits";
 import { PRIORITY_DOT_COLORS } from "@/lib/constants/priorityColors";
 import { rankByQuery } from "@/features/command-palette/lib/fuzzyMatch";
 import {
@@ -80,15 +81,16 @@ function prioritySuggestions(query: string): QuickAddSuggestion[] {
 
 /**
  * The label a typed `#tag` would create (#283), or null when it matches an
- * existing label or has no letter. Its color counts the other new tags
- * before it, so the hint shows the same color as the chip.
+ * existing label, has no letter or is too long to be saved (#656). Its color
+ * counts the other new tags before it, so the hint shows the same color as the chip.
  */
 function newLabelHint(
   query: string,
   textBefore: string,
   labels: Label[],
 ): { name: string; color: string } | null {
-  if (!canBeLabelTag(query)) return null;
+  const name = tagToLabelName(query);
+  if (!canBeLabelTag(query) || name.length > LABEL_NAME_MAX) return null;
   const known = new Set(labels.map((label) => normalizeLabelName(label.name)));
   const key = normalizeLabelName(query);
   if (known.has(key)) return null;
@@ -101,7 +103,7 @@ function newLabelHint(
     labels.map((label) => label.color),
     earlier.size + 1,
   )[earlier.size];
-  return { name: tagToLabelName(query), color };
+  return { name, color };
 }
 
 /**
