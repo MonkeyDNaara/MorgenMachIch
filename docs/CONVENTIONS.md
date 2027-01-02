@@ -149,6 +149,8 @@ label names, backup format) come from `lib/domain`; occurrences are generated on
 - New columns: add them to `server/db/schema.ts`, run `npm run db:generate`, review the generated SQL,
   commit it with the schema change, then `npm run db:migrate` (dev branch). Never edit an applied
   migration. `schema.test.ts` checks that every field of the `lib/types` schemas has a column.
+- New tables with user data: `server/services/userDataCoverage.test.ts` (#648) fails until the table has an
+  entry in `COVERAGE` (deleted or kept, counted, in which export) and a row in `fill()`.
 - `server/health.ts` + `app/api/health/route.ts` (#305): liveness without the database (Render's
   `healthCheckPath`) and `?db=1` with `select 1`, a look for missing migrations (#607) and a
   timeout; bodies never contain error details or migration names. At most one deep check runs at a
