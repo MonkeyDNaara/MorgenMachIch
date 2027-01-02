@@ -151,8 +151,8 @@ export function seriesServices(ctx: ServiceContext) {
     return db.transaction(async (tx) => {
       const timeZone = await requireTimeZone(tx);
       const room = await accountRoom(tx, userId);
-      room.take(seriesSize(series));
       const labelIds = await checkLabelIds(tx, userId, series.labelIds);
+      room.take(seriesSize({ ...series, labelIds }));
       await tx.insert(taskSeries).values(seriesToRow(series, { userId, source }));
       await writeSeriesLabels(tx, series.id, labelIds);
       const created = (await loadOne(tx, series.id)) as TaskSeries;
@@ -179,10 +179,16 @@ export function seriesServices(ctx: ServiceContext) {
     });
     if (!result.success) throw new ValidationError("series", result.error);
     const next = result.data;
-    room.take({ textBytes: seriesSize(next).textBytes - seriesSize(current).textBytes });
-    if (patch.labelIds !== undefined) {
-      await writeSeriesLabels(tx, id, await checkLabelIds(tx, userId, next.labelIds));
-    }
+    const labelIds =
+      patch.labelIds === undefined
+        ? current.labelIds
+        : await checkLabelIds(tx, userId, next.labelIds);
+    const [was, will] = [seriesSize(current), seriesSize({ ...next, labelIds })];
+    room.take({
+      labelLinks: will.labelLinks - was.labelLinks,
+      textBytes: will.textBytes - was.textBytes,
+    });
+    if (patch.labelIds !== undefined) await writeSeriesLabels(tx, id, labelIds);
     const row = seriesToRow(next, { userId, source });
     await tx
       .update(taskSeries)
@@ -263,7 +269,7 @@ export function seriesServices(ctx: ServiceContext) {
    * - new dates → inserted by `topUpSeries` (only while the series is active)
    *
    * In a full account (#657) only as many tasks come back or are added as fit. The edit is refused
-   * if its text or subtasks don't fit into the tasks that are already there.
+   * if its text, subtasks or labels don't fit into the tasks that are already there.
    *
    * Done, skipped and past occurrences are history and never touched.
    */

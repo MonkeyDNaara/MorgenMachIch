@@ -107,10 +107,11 @@ are stored as none, and `notes` is then missing in the answer (#564).
   `status`, `seriesId`, `sortOrder`, `completedAt` and timestamps are refused (422): a new task is
   open, lands at the bottom of the Backlog, and occurrences belong to their series.
 - At most 500 subtasks and 200 labels per task (`422` above, #651).
-- **Limits per account (#657):** at most 5,000 tasks, 20,000 subtasks, 500 series, 200 labels and 5 MB of text (UTF-8) in
+- **Limits per account (#657):** at most 5,000 tasks, 20,000 subtasks, 500 series, 200 labels, 20,000 labels on tasks and
+  series (the labels of each one added up) and 5 MB of text (UTF-8) in
   the titles, subtasks and notes of tasks and series together. Deleted rows don't count. A write that would pass a limit is a
   `409 conflict` that names it, and nothing changes: creating, changing and restoring tasks, creating and changing series,
-  new labels (also in `ensure`) and accepting a suggestion that creates a task. Reading, completing, shortening and deleting
+  new labels (also in `ensure`) and accepting a suggestion that creates a task. Reading, completing, shortening, removing labels and deleting
   always work, also in an account that is already above a limit.
 - The title of a task, series or subtask has at most 500 characters (`422` with its path above, e.g.
   `subtasks.0.title`, #656). A longer one that is already stored is still shown and exported, and the
@@ -175,7 +176,7 @@ the app warns about a larger file and asks a second time before an import whose 
   broken file is a `422` with one issue per problem (`path: ""`, at most 20 plus a line
   that there are more) — the messages of the app's import preview. Without a saved time zone it is a `422`
   with the path `timeZone`. Up to 5 MB (`413` above) and at most 5,000 tasks, 500 series,
-  200 labels and 5,000 dashboard entries per file, 20,000 subtasks and 5 MB of text like an account (#657), notes up to 10,000 characters (`422` above, #544), 500 subtasks
+  200 labels and 5,000 dashboard entries per file, 20,000 subtasks, 20,000 labels on tasks and series and 5 MB of text like an account (#657), notes up to 10,000 characters (`422` above, #544), 500 subtasks
   and 200 labels per task or series (#651), titles up to 500 and label names up to 100 characters (#656).
 - **Data** (`GET /data`) answers `DataCounts`, `{ tasks, taskSeries, labels, dashboardEntries, dashboardItems }`: it counts what the user sees (deleted rows don't count) — the numbers of
   the delete dialog. `dashboardEntries` is what a backup holds, `dashboardItems` the suggestions and waiting items (#426). **Delete all** needs `?confirm=delete-all-data` (anything else is a `422`
