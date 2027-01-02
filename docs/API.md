@@ -63,6 +63,7 @@ contract, body parsing, CSRF checks), the request schemas in `lib/types/api.ts`.
 | `POST`   | `/api/v1/trainings/{id}/start`              | session         | `{ date }`                                                                                | `201 { data: Workout }` + `Location`, or `200` with the open session | #571  |
 | `GET`    | `/api/v1/trainings/{id}/workouts?limit=`    | session         | — (`limit` 1–50, default 10)                                                              | `200 { data: Workout[] }` (completed, newest first)                  | #571  |
 | `GET`    | `/api/v1/training/backup`                   | session         | —                                                                                         | `200` the training file itself (not in `{ data }`), as a download    | #636  |
+| `PUT`    | `/api/v1/training/backup`                   | session         | the training file, at most 5 MB                                                           | `200 { data: { trainings, workouts, exercises } }`, as it is now     | #637  |
 | `GET`    | `/api/v1/api-keys`                          | session         | —                                                                                         | `200 { data: ApiKey[] }` (not revoked, newest first)                 | #315  |
 | `POST`   | `/api/v1/api-keys`                          | session         | `{ name, scopes: Scope[], source: "n8n" \| "claude", expiresInDays?: 90 \| 365 \| null }` | `201 { data: { key: ApiKey, secret } }`                              | #315  |
 | `DELETE` | `/api/v1/api-keys/{id}`                     | session         | —                                                                                         | `200 { data: ApiKey }` (revoked; again → unchanged)                  | #315  |
@@ -167,7 +168,7 @@ so `curl … > file` and `PUT` round-trip.
   with the path `confirm`); the saved time zone stays, the stats start date is reset.
   It also deletes all dashboard entries (#426), trainings, workouts and exercises (#597). For the owner's session the counts
   include `trainings`, `workouts` and `exercises`; an API key never gets these three.
-- **Rate limit** (#544): import and delete-all share **5 calls per user in 10 minutes**, failed
+- **Rate limit** (#544): import, training import (#637) and delete-all share **5 calls per user in 10 minutes**, failed
   ones included; more is a `429 rate_limited` with `Retry-After`.
 - Import and delete-all are **hard** deletes, so the changes feeds can't report them and answer
   an older cursor with a `410` (see below). They are `delete` access: **an API key can never restore or wipe an
@@ -260,6 +261,18 @@ consistent snapshot. Deleted trainings and sessions are left out; an open sessio
   breaks today's rules. Normally all `0`; the app warns otherwise. Sets may still name a skipped exercise.
 - The export has no size limit. The app warns when a file has more than 5 MB, 5,000 sessions, 500 trainings
   or 500 exercises.
+
+**Restoring it (#637).** `PUT /training/backup` replaces **all** training data with the file, completely or not at
+all. Tasks, series, labels, settings and dashboard entries stay. Owner only and session only, like the export.
+
+- **Ids stay the same**, unlike in the backup import, so a reader that knows a session by its id finds it again.
+- **Everything is checked before anything is written:** format, limits (5 MB → `413`; 5,000 sessions, 500 trainings,
+  500 exercises → `422`), every row, references (an exercise or training that isn't in the file), names used
+  twice and more than one open session per training. The `422` lists up to 20 problems. An id that belongs to another
+  account is refused too; the message doesn't say more.
+- **Gaps:** `skipped` is ignored, but a file whose sets name a skipped exercise is a `422`.
+- It shares the 5 calls in 10 minutes with the backup import and "delete all data".
+- Older cursors of the exercises and workouts feeds get a `410 cursor_too_old` afterwards: load the full list.
 
 **Dashboard entries (#426)** are what agents show on the dashboard. `DashboardEntry` is `{ id, date, kind,
 source, title, body, itemKey, reason, action, taskId, state, decidedAt, createdAt, updatedAt }` with `kind`
@@ -408,8 +421,8 @@ tasks (#458), series (#459), exercises (#508) and workouts (#509) answer `?updat
 - **`410 cursor_too_old` (#412):** the feed can't report every deletion since this cursor any more.
   Tasks, series and labels are removed for good 30 days after their deletion, so their cursors
   may be at most 30 days old. A backup import removes tasks, series and labels without `deleted`
-  entries, "delete all data" also exercises and workouts: an older cursor of those feeds is
-  refused too. Exercise and workout cursors have no age limit. Without saved settings (no time
+  entries, a training import (#637) exercises and workouts, "delete all data" all of them: an older cursor of
+  those feeds is refused too. Exercise and workout cursors have no age limit. Without saved settings (no time
   zone yet) every cursor is refused, because a delete of all data can't be recorded.
 - **After a 410:** load the full list (without `updatedSince`), replace your copy with it and go on
   with the time shortly before that request as the next `updatedSince` (e.g. its `Date` response
@@ -532,6 +545,12 @@ count, delete all. Import and delete-all need the session, never a key; so does 
 curl -s https://morgenmachich.de/api/v1/backup -H "Cookie: $COOKIE" -o backup.json
 
 curl -s https://morgenmachich.de/api/v1/training/backup -H "Cookie: $COOKIE" -o training.json
+
+curl -s -X PUT https://morgenmachich.de/api/v1/training/backup \
+  -H "Cookie: $COOKIE" \
+  -H "Origin: https://morgenmachich.de" \
+  -H "Content-Type: application/json" \
+  --data-binary @training.json
 
 curl -s -X PUT https://morgenmachich.de/api/v1/backup \
   -H "Cookie: $COOKIE" \
