@@ -115,10 +115,11 @@ are stored as none, and `notes` is then missing in the answer (#564).
   always work, also in an account that is already above a limit — except that a series edit which changes its labels and
   so puts labels back on upcoming open tasks counts as new data there and can get the 409.
 - **Deleted rows per account (#664):** of what was deleted in the last 30 days, at most 1,000 tasks, 5,000 subtasks, 100
-  series, 200 labels, 5,000 labels on tasks and series and 2 MB of text are kept. Nothing is refused above that: the
-  next write that adds something to the account removes the oldest deleted rows for good, and `restore` answers `404` for them. A deleted
-  occurrence of an existing series stays until its day is over, but can lose its subtasks, labels and notes; an edit of
-  the series resets them anyway.
+  series, 200 labels, 5,000 labels on tasks and series and 2 MB of text are kept. Nothing is refused above that:
+  creating something or editing a series (also a paused one) removes the oldest deleted rows for good, and `restore` answers
+  `404` for them. A deleted occurrence of an existing series stays until its day is over, but can lose its subtasks, labels
+  and notes; an edit of the series resets them anyway. When its series is deleted later, `restore` brings such an occurrence
+  back as a standalone task without them.
 - The title of a task, series or subtask has at most 500 characters (`422` with its path above, e.g.
   `subtasks.0.title`, #656). A longer one that is already stored is still shown and exported, and the
   task can be changed as long as the body doesn't contain it.

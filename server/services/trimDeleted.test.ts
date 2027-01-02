@@ -14,6 +14,7 @@ import type { Database } from "@/server/db/types";
 import { services, type Services } from "@/server/services";
 import { pagedChanges } from "@/server/services/changes";
 import { CursorTooOldError, NotFoundError } from "@/server/services/errors";
+import { trimDeleted } from "@/server/services/trimDeleted";
 import { createTestDb, createTestUser } from "@/server/test/db";
 import { newSeries, newTask } from "@/server/test/fixtures";
 
@@ -304,8 +305,11 @@ describe("when deleted rows are removed (#664)", () => {
     await db.execute(sql`
       create function locked_row() returns trigger language plpgsql as $$
       begin
-        raise exception 'canceling statement due to lock timeout (%)',
-          current_setting('lock_timeout') using errcode = 'lock_not_available';
+        if current_setting('lock_timeout') <> '200ms' then
+          raise exception 'the lock timeout is %', current_setting('lock_timeout');
+        end if;
+        raise exception 'canceling statement due to lock timeout'
+          using errcode = 'lock_not_available';
       end $$`);
     await db.execute(sql`
       create trigger locked_row before delete on tasks for each row execute function locked_row()`);
@@ -320,6 +324,23 @@ describe("when deleted rows are removed (#664)", () => {
     }
     await me.createTask(newTask());
     expect(await allOf(tasks)).toBe(1_002);
+  });
+
+  it("leaves the lock timeout of the transaction as it was", async () => {
+    const timeoutOf = async (on: Database) => {
+      const { rows } = (await on.execute(sql`show lock_timeout`)) as unknown as {
+        rows: { lock_timeout: string }[];
+      };
+      return rows[0].lock_timeout;
+    };
+    const before = await timeoutOf(db);
+    await fillDeletedTasks(1_001);
+    await db.transaction(async (tx) => {
+      await trimDeleted(tx, userId);
+      expect(await timeoutOf(tx)).toBe(before);
+    });
+    expect(before).not.toBe("200ms");
+    expect(await allOf(tasks)).toBe(1_000);
   });
 });
 
