@@ -782,6 +782,10 @@ describe("owner only (#673)", () => {
     const [item] = (await suggest([create("a")], "session")).data as DashboardEntry[];
     return routes(note.id, item.id);
   }
+  // The tests compare all rows of the table, and the limit tests above leave thousands.
+  beforeEach(async () => {
+    await db.delete(dashboardEntries);
+  });
   const rows = () => db.select().from(dashboardEntries).orderBy(dashboardEntries.id);
   const notFound = async () => (await (await unknown.GET()).json()).error;
 
