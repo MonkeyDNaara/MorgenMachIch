@@ -47,3 +47,12 @@ export function trainingFileNotes(text: string): TrainingFileNotes {
   }
   return { missing, excess };
 }
+
+/** Whether `text` calls itself a training file, to send it to the right block (#670). */
+export function isTrainingFile(text: string): boolean {
+  try {
+    return TrainingFileSchema.pick({ app: true }).safeParse(JSON.parse(text)).success;
+  } catch {
+    return false;
+  }
+}

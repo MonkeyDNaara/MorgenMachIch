@@ -13,6 +13,7 @@ import {
   type AccountWriteError,
 } from "@/features/settings/lib/accountWriteError";
 import { describeTrainingCounts, hasTrainingData } from "@/features/settings/lib/describeCounts";
+import { announceDataReplaced } from "@/features/settings/lib/dataReplaced";
 import { downloadTextFile } from "@/features/settings/lib/downloadFile";
 import { trainingFileNotes } from "@/features/settings/lib/trainingFile";
 import { useDataCounts } from "@/hooks/useServerData";
@@ -90,9 +91,9 @@ function readPreview(fileName: string, text: string): Stage {
 }
 
 /**
- * Restores a training file (#637), the same steps as "Restore from backup": the file is checked as
- * a whole, a preview compares it with the account, and on confirm the current training data is
- * downloaded before the server replaces it.
+ * Restores a training file (#637), the same steps as the task restore (TaskImport): the file is
+ * checked as a whole, a preview compares it with the account, and on confirm the current training
+ * data is downloaded before the server replaces it.
  */
 export default function TrainingImport() {
   const queryClient = useQueryClient();
@@ -165,6 +166,7 @@ export default function TrainingImport() {
       // From here on "Nothing was imported yet" may be wrong, and a retry checks its own copy.
       setCopyProblem(null);
       const restored = await importTrainingBackup(stage.raw);
+      announceDataReplaced("training");
       show({
         kind: "done",
         restored,
@@ -212,6 +214,7 @@ export default function TrainingImport() {
           <button
             type="button"
             onClick={() => show({ kind: "idle" })}
+            aria-label="Done, training restore"
             className="btn btn-ghost btn-sm self-start"
           >
             Done
@@ -277,6 +280,13 @@ export default function TrainingImport() {
               type="button"
               onClick={handleConfirm}
               disabled={importing}
+              aria-label={
+                importing
+                  ? "Importing… training data"
+                  : copyProblem !== null
+                    ? "Replace anyway, training data"
+                    : undefined
+              }
               className="btn btn-error btn-sm"
             >
               {importing
@@ -289,6 +299,7 @@ export default function TrainingImport() {
               type="button"
               onClick={() => show({ kind: "idle" })}
               disabled={importing}
+              aria-label="Cancel training restore"
               className="btn btn-ghost btn-sm"
             >
               Cancel

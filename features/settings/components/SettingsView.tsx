@@ -1,8 +1,7 @@
 import AppearanceSection from "@/features/theme/components/AppearanceSection";
 import InstallSection from "@/features/pwa/components/InstallSection";
-import DataSection from "@/features/settings/components/DataSection";
-import ImportSection from "@/features/settings/components/ImportSection";
-import TrainingDataSection from "@/features/settings/components/TrainingDataSection";
+import StatsResetPanel from "@/features/settings/components/StatsResetPanel";
+import BackupSection from "@/features/settings/components/BackupSection";
 import ApiKeysSection from "@/features/settings/components/ApiKeysSection";
 import DangerZoneSection from "@/features/settings/components/DangerZoneSection";
 import AboutCard from "@/features/settings/components/AboutCard";
@@ -10,9 +9,9 @@ import AccountSection from "@/features/auth/components/AccountSection";
 import PageHeader from "@/components/ui/PageHeader";
 
 /**
- * /settings — account (sign-in state, sign-out, #445), appearance (theme, #266), installing the app (#82), data backup (export, import),
- * the owner's training export (#636), API keys for n8n and Claude (#524), a danger zone (delete all data) and an about card. A server
- * component composing the client sections, in line with the other routes' *View components.
+ * /settings — account (sign-in state, sign-out, #445), appearance (theme, #266), installing the app (#82), resetting the stats (#226),
+ * backup and restore of the tasks and the owner's training data (#636, #670), API keys for n8n and Claude (#524), a danger zone (delete
+ * all data) and an about card. A server component composing the client sections, in line with the other routes' *View components.
  */
 export default function SettingsView({ isOwner = false }: { isOwner?: boolean }) {
   return (
@@ -25,9 +24,8 @@ export default function SettingsView({ isOwner = false }: { isOwner?: boolean })
       <AccountSection />
       <AppearanceSection />
       <InstallSection />
-      <DataSection />
-      <ImportSection />
-      {isOwner && <TrainingDataSection />}
+      <StatsResetPanel />
+      <BackupSection isOwner={isOwner} />
       <ApiKeysSection isOwner={isOwner} />
       <DangerZoneSection />
       <AboutCard />

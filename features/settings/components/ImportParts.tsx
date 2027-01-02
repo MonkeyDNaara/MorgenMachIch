@@ -1,7 +1,7 @@
 import { Upload } from "lucide-react";
 import type { AccountWriteError } from "@/features/settings/lib/accountWriteError";
 
-/** What the two imports on /settings share: the backup (#162) and the training data (#637). */
+/** What the two restores on /settings share: the tasks (#162) and the training data (#637). */
 
 /**
  * A styled label instead of the native file button, whose text follows the browser language

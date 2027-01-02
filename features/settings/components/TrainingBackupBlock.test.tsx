@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import TrainingDataSection from "@/features/settings/components/TrainingDataSection";
+import TrainingBackupBlock from "@/features/settings/components/TrainingBackupBlock";
 import { downloadTextFile } from "@/features/settings/lib/downloadFile";
 import { apiWrapper, createFakeApi, type FakeApi } from "@/lib/test/fakeApi";
 
@@ -32,7 +32,7 @@ afterEach(() => {
 
 function setup() {
   const { Wrapper } = apiWrapper(api);
-  render(<TrainingDataSection />, { wrapper: Wrapper });
+  render(<TrainingBackupBlock />, { wrapper: Wrapper });
 }
 
 const button = () => screen.getByRole<HTMLButtonElement>("button", { name: "Export training" });
@@ -42,7 +42,7 @@ async function exportFile() {
   await userEvent.click(button());
 }
 
-describe("TrainingDataSection (#636)", () => {
+describe("TrainingBackupBlock (#636)", () => {
   it("shows the counts and downloads the server's file, without storing it", async () => {
     setup();
     expect(await screen.findByText("1 training · 3 sessions · 2 exercises")).toBeTruthy();

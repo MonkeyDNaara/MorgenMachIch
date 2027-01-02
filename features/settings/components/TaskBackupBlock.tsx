@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Download } from "lucide-react";
 import { downloadBackup } from "@/lib/api/data";
 import { backupFileName } from "@/lib/domain/backup";
@@ -19,19 +19,19 @@ import {
 } from "@/features/settings/lib/lastExported";
 import { MAX_IMPORT_BYTES } from "@/lib/constants/limits";
 import { APP_LOCALE } from "@/lib/constants/locale";
-import StatsResetPanel from "@/features/settings/components/StatsResetPanel";
+import TaskImport from "@/features/settings/components/TaskImport";
+import { subscribeDataReplaced } from "@/features/settings/lib/dataReplaced";
 
 function formatTimestamp(iso: string): string {
   return new Date(iso).toLocaleString(APP_LOCALE, { dateStyle: "medium", timeStyle: "short" });
 }
 
 /**
- * The "Data" section of /settings (#161): what's stored, when it was last
- * backed up, and the export button. Import has its own section
- * (ImportSection, #162), and delete-all is the DangerZoneSection (#163). Since #553 the
- * counts and the export come from the server.
+ * The "Tasks" block of "Backup and restore" on /settings (#161, #670): what's stored, when it was
+ * last backed up, the export button and the restore (TaskImport, #162). Delete-all is the
+ * DangerZoneSection (#163). Since #553 the counts and the export come from the server.
  */
-export default function DataSection() {
+export default function TaskBackupBlock({ isOwner = false }: { isOwner?: boolean }) {
   const { data: counts, isError } = useDataCounts();
   // undefined on the server / first client render, then the stored value —
   // useSyncExternalStore keeps that hydration-safe.
@@ -45,6 +45,8 @@ export default function DataSection() {
   const [error, setError] = useState<string | null>(null);
   /** Whether the last exported file is above the import limit. */
   const [tooLarge, setTooLarge] = useState(false);
+
+  useEffect(() => subscribeDataReplaced("tasks", () => setTooLarge(false)), []);
 
   async function handleExport() {
     if (exporting) return;
@@ -66,15 +68,18 @@ export default function DataSection() {
   }
 
   return (
-    <section className="flex flex-col gap-4 surface-panel p-4">
+    <div role="group" aria-labelledby="backup-tasks" className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
-        <h2 className="font-mono text-eyebrow text-muted uppercase">Data</h2>
+        <h3 id="backup-tasks" className="text-heading font-semibold">
+          Tasks
+        </h3>
         <p className="text-xs text-subtle">
           Your tasks, recurring series and labels are stored in your account. Export a backup to
           keep your own copy.
-          {counts !== undefined &&
+          {isOwner &&
+            counts !== undefined &&
             hasTrainingCounts(counts) &&
-            " Trainings, sessions and exercises are not part of the backup: export them under “Training data”."}
+            " Trainings, sessions and exercises are not part of this backup: they have their own file under “Training”."}
         </p>
       </div>
 
@@ -91,6 +96,7 @@ export default function DataSection() {
           type="button"
           onClick={handleExport}
           disabled={exporting}
+          aria-label={exporting ? "Exporting… tasks" : undefined}
           className="btn btn-primary btn-sm gap-1"
         >
           <Download size={14} />
@@ -113,7 +119,7 @@ export default function DataSection() {
       )}
       {error && <p className="text-xs text-error">{error}</p>}
 
-      <StatsResetPanel />
-    </section>
+      <TaskImport isOwner={isOwner} />
+    </div>
   );
 }

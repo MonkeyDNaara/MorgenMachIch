@@ -21,7 +21,7 @@ export const useSettings = () =>
   useQuery({ queryKey: queryKeys.settings, queryFn: () => getSettings() });
 
 /**
- * How many tasks, series and labels the account holds (Settings → Data, #553). No task,
+ * How many tasks, series and labels the account holds (Settings, #553). No task,
  * series or label write updates this key, so it is read fresh every time a screen mounts —
  * import and delete-all decide on these numbers.
  */

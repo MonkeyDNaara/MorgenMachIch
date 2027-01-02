@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Download } from "lucide-react";
 import TrainingImport from "@/features/settings/components/TrainingImport";
 import { downloadTrainingBackup } from "@/lib/api/data";
@@ -8,19 +8,23 @@ import { backupFileName } from "@/lib/domain/backup";
 import { useDataCounts } from "@/hooks/useServerData";
 import { describeAccountWriteError } from "@/features/settings/lib/accountWriteError";
 import { describeTrainingCounts, hasTrainingData } from "@/features/settings/lib/describeCounts";
+import { subscribeDataReplaced } from "@/features/settings/lib/dataReplaced";
 import { downloadTextFile } from "@/features/settings/lib/downloadFile";
 import { trainingFileNotes, type TrainingFileNotes } from "@/features/settings/lib/trainingFile";
 
 /**
- * "Training data" on /settings (#636, #637), for the owner only: the trainings, exercises and
- * sessions as a file of their own, because the backup doesn't contain them.
+ * The "Training" block of "Backup and restore" on /settings (#636, #637, #670), for the owner
+ * only: the trainings, exercises and sessions as a file of their own, because the task backup
+ * doesn't contain them.
  */
-export default function TrainingDataSection() {
+export default function TrainingBackupBlock() {
   const { data: counts, isError } = useDataCounts();
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** What to know about the last file. */
   const [notes, setNotes] = useState<TrainingFileNotes | null>(null);
+
+  useEffect(() => subscribeDataReplaced("training", () => setNotes(null)), []);
 
   async function handleExport() {
     if (exporting) return;
@@ -43,14 +47,18 @@ export default function TrainingDataSection() {
   }
 
   return (
-    <section aria-labelledby="training-data" className="flex flex-col gap-4 surface-panel p-4">
+    <div
+      role="group"
+      aria-labelledby="backup-training"
+      className="flex flex-col gap-4 border-t border-line pt-4"
+    >
       <div className="flex flex-col gap-1">
-        <h2 id="training-data" className="font-mono text-eyebrow text-muted uppercase">
-          Training data
-        </h2>
+        <h3 id="backup-training" className="text-heading font-semibold">
+          Training
+        </h3>
         <p className="text-xs text-subtle">
-          Save your trainings, exercises and sessions as a file, or restore them from one. The
-          backup above doesn&apos;t contain them.
+          Save your trainings, exercises and sessions as a file, or restore them from one. The task
+          backup doesn&apos;t contain them.
         </p>
       </div>
 
@@ -67,6 +75,7 @@ export default function TrainingDataSection() {
           type="button"
           onClick={handleExport}
           disabled={exporting || counts === undefined || !hasTrainingData(counts)}
+          aria-label={exporting ? "Exporting… training" : undefined}
           className="btn btn-primary btn-sm gap-1"
         >
           <Download size={14} />
@@ -96,6 +105,6 @@ export default function TrainingDataSection() {
       )}
 
       <TrainingImport />
-    </section>
+    </div>
   );
 }
