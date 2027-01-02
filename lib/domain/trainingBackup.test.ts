@@ -109,8 +109,19 @@ describe("parseTrainingBackup (#637)", () => {
   });
 
   it.each([
+    ["sessions", "workouts", 5001, 5000],
+    ["trainings", "trainings", 501, 500],
+  ])("refuses too many %s", (name, key, count, max) => {
+    const rows = Array.from({ length: count }, () => ({}));
+    expect(errorsOf(text({ ...valid(), [key]: rows }))).toEqual([
+      `The file has ${count} ${name}; at most ${max} can be imported.`,
+    ]);
+  });
+
+  it.each([
     ["an id that is no uuid", { id: "s1" }, /Session #1 .*id: Invalid id/],
     ["a time without a zone", { createdAt: "2026-12-20 08:00" }, /createdAt/],
+    ["a time after 2100 in UTC", { createdAt: "2100-12-31T23:00:00-05:00" }, /createdAt/],
     ["a year Postgres can't store", { updatedAt: "0000-01-01T00:00:00Z" }, /updatedAt/],
     ["a completed session without a time", { completedAt: null }, /completion time/],
   ])("refuses %s", (_, change, message) => {

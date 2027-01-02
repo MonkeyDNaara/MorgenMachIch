@@ -30,7 +30,7 @@ export const GET = handle({ access: "session" }, async ({ api, request }) => {
 /**
  * `PUT /api/v1/training/backup` (#637, owner only): replaces all training data with the file,
  * completely or not at all; tasks and everything else stay. Up to 5 MB, and it shares the 5 calls in
- * 10 minutes with the backup import and "delete all data". Answers the counts afterwards.
+ * 10 minutes with the backup import and "delete all data". Answers the counts of the restored data.
  */
 export const PUT = handle({ access: "session" }, async ({ api, request }) => {
   requireOwner(getOwnerId(), api.ctx.userId);
@@ -43,6 +43,5 @@ export const PUT = handle({ access: "session" }, async ({ api, request }) => {
       parsed.errors.map((message) => ({ path: "", message })),
     );
   }
-  await api.importTrainingData(parsed.file.data);
-  return ok(await api.getTrainingCounts());
+  return ok(await api.importTrainingData(parsed.file.data));
 });

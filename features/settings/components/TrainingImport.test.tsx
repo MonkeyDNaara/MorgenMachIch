@@ -62,10 +62,11 @@ describe("TrainingImport (#637)", () => {
     expect(await screen.findByText("0 trainings · 0 sessions · 1 exercise")).toBeTruthy();
     expect(await screen.findByText("1 training · 3 sessions · 2 exercises")).toBeTruthy();
     expect(api.writes()).toEqual([]);
+    client.setQueryData(queryKeys.tasks, []);
 
     await click(REPLACE);
     expect((await screen.findByText(/^Import complete/)).textContent).toMatch(
-      /^Import complete — .* restored\. Your previous training data was downloaded first\.$/,
+      /^Import complete — 0 trainings · 0 sessions · 1 exercise restored\. Your previous training data was downloaded first\.$/,
     );
     expect(downloadTextFile).toHaveBeenCalledExactlyOnceWith(
       expect.stringMatching(/training-before-import/),
@@ -111,9 +112,36 @@ describe("TrainingImport (#637)", () => {
     await choose(fileWith([exercise("New")]));
     await click(REPLACE);
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "Import failed — your training data was not changed. Try again.",
+      "Nothing was imported, your training data was not changed. The safety copy couldn't be downloaded. Try again.",
     );
     expect(api.writes()).toEqual([]);
+  });
+
+  it("says that nothing changed when the connection drops during the safety copy", async () => {
+    await choose(fileWith([exercise("New")]));
+    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+    await click(REPLACE);
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /^Nothing was imported, your training data was not changed\. No connection/,
+    );
+    expect(api.writes()).toEqual([]);
+  });
+
+  it("asks again when the safety copy couldn't be imported at all", async () => {
+    api.trainingFile = fileWith([exercise("Twice"), exercise("twice")]);
+    await choose(fileWith([exercise("New")]));
+    await click(REPLACE);
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      `Nothing was imported yet. The safety copy was downloaded, but it can't be imported again. More than one exercise is named "Twice".`,
+    );
+    expect(api.writes()).toEqual([]);
+  });
+
+  it("accepts a file without the list of gaps, like the server", async () => {
+    const file = JSON.parse(fileWith([exercise("New")]));
+    delete file.skipped;
+    await choose(JSON.stringify(file));
+    expect(await screen.findByRole("button", { name: REPLACE })).toBeTruthy();
   });
 
   it("asks again when the safety copy has gaps", async () => {
@@ -125,8 +153,33 @@ describe("TrainingImport (#637)", () => {
     );
     expect(api.writes()).toEqual([]);
     await click("Replace anyway");
-    await screen.findByText(/^Import complete/);
+    expect((await screen.findByText(/^Import complete/)).textContent).toMatch(
+      /but that copy can't bring everything back\.$/,
+    );
     expect(api.writes()).toHaveLength(1);
+  });
+
+  it("doesn't claim that nothing was imported after the import was sent", async () => {
+    api.trainingFile = fileWith([exercise("Old")], 2);
+    await choose(fileWith([exercise("New")]));
+    await click(REPLACE);
+    await screen.findByText(/Nothing was imported yet/);
+    api.timeOutNext("PUT", "/training/backup");
+    await click("Replace anyway");
+    expect(await screen.findByText(/didn't answer in time/)).toBeTruthy();
+    expect(screen.queryByText(/Nothing was imported/)).toBeNull();
+    // A retry asks again about its own copy.
+    expect(screen.getByRole("button", { name: REPLACE })).toBeTruthy();
+  });
+
+  it("asks again when the safety copy is too large", async () => {
+    api.trainingFile = fileWith(Array.from({ length: 501 }, (_, i) => exercise(`E${i}`)));
+    await choose(fileWith([exercise("New")]));
+    await click(REPLACE);
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /can't be imported again because it is too large: 501 exercises \(at most 500\)\.$/,
+    );
+    expect(api.writes()).toEqual([]);
   });
 
   it("imports nothing offline", async () => {

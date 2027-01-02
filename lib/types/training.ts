@@ -225,10 +225,13 @@ const BackupIdSchema = z
   .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, "Invalid id")
   .toLowerCase();
 
+const BACKUP_TIME_MIN = Date.parse(`${WORKOUT_DATE_MIN}T00:00:00Z`);
+const BACKUP_TIME_MAX = Date.parse(`${WORKOUT_DATE_MAX}T23:59:59.999Z`);
+
 /** A point in time Postgres can store, in the same years as a workout's day. */
 const BackupTimeSchema = z.iso
   .datetime({ offset: true })
-  .refine((time) => time >= WORKOUT_DATE_MIN && time.slice(0, 10) <= WORKOUT_DATE_MAX, {
+  .refine((time) => !(Date.parse(time) < BACKUP_TIME_MIN || Date.parse(time) > BACKUP_TIME_MAX), {
     message: `Must be between ${WORKOUT_DATE_MIN} and ${WORKOUT_DATE_MAX}`,
   });
 

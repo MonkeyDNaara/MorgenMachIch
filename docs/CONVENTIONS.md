@@ -177,7 +177,7 @@ The service layer in `server/services/`. A route builds one object per request:
   invalid settings row is logged the same way, without an id.
 - **Soft delete:** `delete*` sets `deleted_at` and reads filter it out; a soft delete doesn't fire the
   database cascade, so the service removes link rows itself and bumps `updated_at` of what changed.
-  Hard deletes: `deleteAllData` (it keeps the settings row with the time zone), the backup import,
+  Hard deletes: `deleteAllData` (it keeps the settings row with the time zone), the backup import, the training import (#637),
   and the purge.
 - **Label links** (#612): every query that reads `task_labels` or `series_labels` for their labels joins
   `labels` and skips deleted ones. A label deleted while it is being added can leave its link behind until
@@ -239,7 +239,7 @@ backup #460); the contract for callers is in `docs/API.md`.
 - **Body:** `readJson()` (JSON only, 1 MB) and a strict request schema from `lib/types/api.ts`
   (`.strict()`, unknown fields 422; stricter than the domain schema where the API takes outside
   input, e.g. ISO dates with an offset). `readText()` only for a route that parses the text itself
-  (the backup import, 5 MB since #544).
+  (the backup import, 5 MB since #544, and the training import, #637).
 - **Responses:** `ok()`, `created()` (with `Location`), `noContent()` from `server/api/json.ts`;
   `Cache-Control: no-store` is set by `handle()`, the security headers globally in `next.config.ts`
   (#533) — not per route.

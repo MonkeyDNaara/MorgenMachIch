@@ -14,6 +14,7 @@ import {
   workoutSets,
   workouts,
 } from "@/server/db/schema";
+import type { TrainingCounts } from "@/server/services/backup";
 import type { ServiceContext } from "@/server/services/context";
 import { ValidationError } from "@/server/services/errors";
 import {
@@ -145,12 +146,13 @@ export function trainingBackupServices(ctx: ServiceContext) {
 
   /**
    * Replaces all training data with `data` in one transaction, which must come from
-   * `parseTrainingBackup` (#637). Ids stay the same: the fitness sync knows a session by its id.
+   * `parseTrainingBackup` (#637), and answers the counts. Ids stay the same: the fitness sync knows a session by its id.
    *
    * Locks: the settings row first, like "Delete all data", which would deadlock otherwise; then
-   * the two locks of every write that starts a session or names a training or exercise.
+   * the two locks of every write that creates a session or names a training or exercise. Saving or
+   * finishing a session takes neither: from a stale tab it lands on the restored session.
    */
-  async function importTrainingData(data: TrainingBackupData): Promise<void> {
+  async function importTrainingData(data: TrainingBackupData): Promise<TrainingCounts> {
     const owner = { userId, source: "import" as const };
     const exerciseRows = data.exercises.map((exercise) => ({
       ...exerciseToRow(exercise, owner),
@@ -215,6 +217,12 @@ export function trainingBackupServices(ctx: ServiceContext) {
         .set({ trainingResetAt: new Date() })
         .where(eq(appSettings.userId, userId));
     });
+    // Not read again: a failed read would report an import that is already saved as failed.
+    return {
+      trainings: data.trainings.length,
+      workouts: data.workouts.length,
+      exercises: data.exercises.filter((exercise) => exercise.deletedAt === null).length,
+    };
   }
 
   return { exportTrainingData, importTrainingData };

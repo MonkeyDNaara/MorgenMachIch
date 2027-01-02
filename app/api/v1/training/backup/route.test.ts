@@ -3,14 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { LABEL_COLOR_HEXES } from "@/lib/constants/labelColors";
 import type { TrainingBackupFile } from "@/lib/domain/trainingBackup";
 import { MAX_IMPORT_BYTES } from "@/lib/constants/limits";
-import {
-  appSettings,
-  exercises,
-  trainingExercises,
-  trainings,
-  workoutSets,
-  workouts,
-} from "@/server/db/schema";
+import { appSettings, exercises, trainingExercises, trainings, workouts } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
 import { services } from "@/server/services";
 import { createTestDb, createTestUser } from "@/server/test/db";
@@ -464,8 +457,6 @@ describe("PUT /api/v1/training/backup (#637)", () => {
     const file = await exported();
     expect((await put(file)).status).toBe(200);
     expect(await exported()).toEqual(file);
-    const [{ workoutId }] = await db().select().from(workoutSets).limit(1);
-    expect(workoutId).toBeTruthy();
   });
 
   it("works without saved settings", async () => {

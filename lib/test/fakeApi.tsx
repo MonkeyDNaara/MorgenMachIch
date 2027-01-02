@@ -204,7 +204,8 @@ function answer(
     api.training = {
       trainings: trainings.length,
       workouts: workouts.length,
-      exercises: exercises.length,
+      exercises: exercises.filter((row) => (row as { deletedAt: unknown }).deletedAt === null)
+        .length,
     };
     return json(200, { data: api.training });
   }

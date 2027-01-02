@@ -14,7 +14,7 @@ import {
 } from "@/features/settings/lib/accountWriteError";
 import { describeTrainingCounts, hasTrainingData } from "@/features/settings/lib/describeCounts";
 import { downloadTextFile } from "@/features/settings/lib/downloadFile";
-import { trainingFileNotes, type TrainingFileNotes } from "@/features/settings/lib/trainingFile";
+import { trainingFileNotes } from "@/features/settings/lib/trainingFile";
 import { useDataCounts } from "@/hooks/useServerData";
 import { offlineError } from "@/lib/api/client";
 import {
@@ -42,9 +42,33 @@ type Stage =
       /** The file's JSON as written: the server checks it itself. */
       raw: unknown;
     }
-  | { kind: "done"; restored: TrainingCounts; savedCopy: boolean };
+  | { kind: "done"; restored: TrainingCounts; savedCopy: "none" | "complete" | "incomplete" };
 
 const describe = (counts: Partial<TrainingCounts>) => describeTrainingCounts(counts).join(" · ");
+
+/** What the export left out. The import ignores `skipped`, so a file without it is fine too. */
+function missingRows(text: string): string[] {
+  try {
+    return trainingFileNotes(text).missing;
+  } catch {
+    return [];
+  }
+}
+
+/** Why a safety copy can't bring everything back, or null. Throws if `text` is no training file. */
+function describeCopyProblem(text: string): string | null {
+  const { missing, excess } = trainingFileNotes(text);
+  if (excess.length > 0) {
+    return `it can't be imported again because it is too large: ${excess.join(", ")}.`;
+  }
+  const parsed = parseTrainingBackup(text);
+  // E.g. a set of an exercise that couldn't be exported: then the whole copy is refused.
+  if (!parsed.ok) return `it can't be imported again. ${parsed.errors.slice(0, 3).join(" ")}`;
+  if (missing.length > 0) {
+    return `it can't bring everything back: ${missing.join(", ")} couldn't be exported.`;
+  }
+  return null;
+}
 
 function readPreview(fileName: string, text: string): Stage {
   const result = parseTrainingBackup(text);
@@ -60,7 +84,7 @@ function readPreview(fileName: string, text: string): Stage {
       // Like the counts of the account, without deleted ones.
       exercises: data.exercises.filter((exercise) => exercise.deletedAt === null).length,
     },
-    missing: trainingFileNotes(text).missing,
+    missing: missingRows(text),
     raw: JSON.parse(text),
   };
 }
@@ -79,12 +103,12 @@ export default function TrainingImport() {
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState<AccountWriteError | null>(null);
   /** Why the safety copy can't bring everything back; the import then needs a second confirm. */
-  const [copyProblems, setCopyProblems] = useState<TrainingFileNotes | null>(null);
+  const [copyProblem, setCopyProblem] = useState<string | null>(null);
 
   function show(next: Stage) {
     setStage(next);
     setError(null);
-    setCopyProblems(null);
+    setCopyProblem(null);
     setInputKey((key) => key + 1);
   }
 
@@ -105,37 +129,60 @@ export default function TrainingImport() {
     }
   }
 
-  /** Downloads what is in the account now. False when there is nothing worth saving. */
-  async function saveCopy(): Promise<{ saved: boolean; problems: TrainingFileNotes | null }> {
-    // Read fresh: the cached counts may be older than the last change. Unknown counts as data.
+  /** Downloads what is in the account now, unless there is nothing worth saving. */
+  async function saveCopy(): Promise<{ saved: boolean; problem: string | null }> {
+    // Read fresh: the cached counts may be older than the last change. Unknown counts as data, so no retries.
     const fresh = await queryClient
-      .fetchQuery({ queryKey: queryKeys.dataCounts, queryFn: () => getDataCounts(), staleTime: 0 })
+      .fetchQuery({
+        queryKey: queryKeys.dataCounts,
+        queryFn: () => getDataCounts(),
+        staleTime: 0,
+        retry: false,
+      })
       .catch(() => undefined);
-    if (fresh !== undefined && !hasTrainingData(fresh)) return { saved: false, problems: null };
+    if (fresh !== undefined && !hasTrainingData(fresh)) return { saved: false, problem: null };
     const { text } = await downloadTrainingBackup();
     // First, so a broken answer isn't taken for a copy.
-    const notes = trainingFileNotes(text);
+    const problem = describeCopyProblem(text);
     downloadTextFile(backupFileName(new Date(), "training-before-import"), text);
-    const incomplete = notes.missing.length > 0 || notes.excess.length > 0;
-    return { saved: true, problems: incomplete ? notes : null };
+    return { saved: true, problem };
   }
 
   async function handleConfirm() {
     if (stage.kind !== "preview" || importing) return;
     setImporting(true);
     setError(null);
+    let sent = false;
     try {
       // Offline, the count would wait and the import would start by itself later.
       if (!onlineManager.isOnline()) throw offlineError();
       const copy = await saveCopy();
-      if (copy.problems !== null && copyProblems === null) {
-        setCopyProblems(copy.problems);
+      if (copy.problem !== null && copyProblem === null) {
+        setCopyProblem(copy.problem);
         return;
       }
+      sent = true;
+      // From here on "Nothing was imported yet" may be wrong, and a retry checks its own copy.
+      setCopyProblem(null);
       const restored = await importTrainingBackup(stage.raw);
-      show({ kind: "done", restored, savedCopy: copy.saved });
+      show({
+        kind: "done",
+        restored,
+        savedCopy: !copy.saved ? "none" : copy.problem === null ? "complete" : "incomplete",
+      });
       void queryClient.resetQueries();
     } catch (err) {
+      if (!sent) {
+        const { message } = describeAccountWriteError(
+          err,
+          "The safety copy couldn't be downloaded. Try again.",
+        );
+        setError({
+          message: `Nothing was imported, your training data was not changed. ${message}`,
+          details: [],
+        });
+        return;
+      }
       // Everything on screen may be out of date now; an empty key matches every query.
       refetchAfterTimeout(queryClient, err, []);
       setError(
@@ -158,7 +205,9 @@ export default function TrainingImport() {
             className="rounded-lg border border-accent/30 bg-accent/5 p-3 text-xs text-base-content/70"
           >
             Import complete — {describe(stage.restored)} restored.
-            {stage.savedCopy && " Your previous training data was downloaded first."}
+            {stage.savedCopy === "complete" && " Your previous training data was downloaded first."}
+            {stage.savedCopy === "incomplete" &&
+              " Your previous training data was downloaded first, but that copy can't bring everything back."}
           </p>
           <button
             type="button"
@@ -218,15 +267,9 @@ export default function TrainingImport() {
               ? "You have no training data yet, so nothing will be overwritten."
               : "Replacing deletes all trainings, sessions and exercises in your account. They are downloaded first as a safety copy. Tasks stay as they are."}
           </p>
-          {copyProblems !== null && (
+          {copyProblem !== null && (
             <p role="alert" className="text-xs text-warning">
-              Nothing was imported yet. The safety copy was downloaded, but it can&apos;t bring
-              everything back:{" "}
-              {[
-                ...copyProblems.missing.map((rows) => `${rows} couldn't be exported`),
-                ...copyProblems.excess.map((reason) => `too large to be imported, ${reason}`),
-              ].join("; ")}
-              .
+              Nothing was imported yet. The safety copy was downloaded, but {copyProblem}
             </p>
           )}
           <div className="flex flex-wrap items-center gap-2">
@@ -238,7 +281,7 @@ export default function TrainingImport() {
             >
               {importing
                 ? "Importing…"
-                : copyProblems !== null
+                : copyProblem !== null
                   ? "Replace anyway"
                   : "Replace training data with this file"}
             </button>
