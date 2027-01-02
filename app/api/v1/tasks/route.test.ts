@@ -450,3 +450,44 @@ describe("POST /api/v1/tasks/{id}/restore (#550)", () => {
     expect((await restore.POST(send("POST", url), withId(task.id))).status).toBe(422);
   });
 });
+
+describe("text length (#656)", () => {
+  const title = (length: number) => "x".repeat(length);
+
+  it("saves titles and subtasks of 500 characters on create and patch", async () => {
+    const body = { title: title(500), subtasks: [{ title: title(500) }] };
+    const created = await createTask(body);
+    expect(created).toMatchObject(body);
+    expect((await patch(created.id, body)).status).toBe(200);
+  });
+
+  it.each([
+    ["title", { title: title(501) }],
+    ["subtasks.0.title", { subtasks: [{ title: title(501) }] }],
+  ])("refuses a longer %s on create and patch and saves nothing", async (path, extra) => {
+    const { id } = await createTask({ title: "Before" });
+    const expected = [{ path, message: "At most 500 characters" }];
+    expect(await issuesOf(await post({ title: "Too much", ...extra }))).toEqual(expected);
+    expect(await issuesOf(await patch(id, extra))).toEqual(expected);
+    expect(await api().getTasks()).toMatchObject([{ title: "Before", subtasks: [] }]);
+  });
+
+  it("shows, exports, moves, completes and deletes a stored longer title", async () => {
+    const { id } = await createTask();
+    const other = await createTask({ title: "Other" });
+    await api().updateTask(id, {
+      title: title(501),
+      subtasks: [{ id: crypto.randomUUID(), title: title(501), done: false }],
+    });
+    const { data } = await (await list.GET(send("GET", BASE), noParams)).json();
+    const shown = data.find((task: Task) => task.id === id);
+    expect([shown.title.length, shown.subtasks[0].title.length]).toEqual([501, 501]);
+    expect((await api().exportAll()).tasks.some((task) => task.title.length === 501)).toBe(true);
+
+    expect((await move(id, { prevId: other.id, nextId: null })).status).toBe(204);
+    expect((await patch(id, { dueDate: "2027-01-05T08:00:00Z" })).status).toBe(200);
+    expect((await patch(id, { status: "done" })).status).toBe(200);
+    expect((await remove(id)).status).toBe(204);
+    expect((await undelete(id)).status).toBe(200);
+  });
+});

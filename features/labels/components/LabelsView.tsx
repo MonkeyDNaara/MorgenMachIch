@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Plus, Tag, Trash2 } from "lucide-react";
 import { messageOf, offlineError } from "@/lib/api/client";
@@ -8,12 +8,14 @@ import { queryKeys, refetchAfterTimeout } from "@/lib/api/queries";
 import { createLabel, deleteLabel, getLabelUsage, patchLabel } from "@/lib/api/labels";
 import { useLabels, useTasks } from "@/hooks/useServerData";
 import { findNameClash } from "@/features/labels/lib/findNameClash";
+import { LABEL_NAME_MAX } from "@/lib/constants/limits";
 import { DEFAULT_LABEL_COLOR, type LabelColorHex } from "@/lib/constants/labelColors";
 import { FIELD_FOCUS } from "@/lib/styles/fieldFocus";
 import type { Label } from "@/lib/types";
 import LabelChip from "@/features/labels/components/LabelChip";
 import PageHeader from "@/components/ui/PageHeader";
 import EmptyState from "@/components/ui/EmptyState";
+import LengthHint from "@/components/ui/LengthHint";
 import LoadError from "@/components/ui/LoadError";
 import ColorSwatchPicker from "@/features/labels/components/ColorSwatchPicker";
 
@@ -83,7 +85,10 @@ export default function LabelsView() {
     setFormError(null);
   }
 
-  const canSave = name.trim().length > 0 && !saving;
+  // A stored name above the limit (#656) stays as it is, so its color can still be changed.
+  const tooLong = name.trim().length > LABEL_NAME_MAX;
+  const nameKept = tooLong && form.kind === "edit" && name === form.label.name;
+  const canSave = name.trim().length > 0 && (nameKept || !tooLong) && !saving;
 
   /** Puts the server's label into the cached list and refetches it. */
   function showSaved(saved: Label) {
@@ -119,7 +124,7 @@ export default function LabelsView() {
       showSaved(
         form.kind === "create"
           ? await createLabel({ name: trimmed, color })
-          : await patchLabel(form.label.id, { name: trimmed, color }),
+          : await patchLabel(form.label.id, { ...(nameKept ? {} : { name: trimmed }), color }),
       );
       setSaving(false);
       closeForm();
@@ -329,6 +334,7 @@ function LabelForm({
   canSave,
   error,
 }: LabelFormProps) {
+  const limitId = useId();
   return (
     <div className="flex flex-col gap-4 surface-panel p-4">
       <span className="text-xs font-medium text-muted">{heading}</span>
@@ -337,8 +343,11 @@ function LabelForm({
         value={name}
         onChange={(event) => onNameChange(event.target.value)}
         placeholder="Label name"
+        aria-invalid={name.trim().length > LABEL_NAME_MAX || undefined}
+        aria-describedby={limitId}
         className={`input w-full ${FIELD_FOCUS}`}
       />
+      <LengthHint id={limitId} what="a label name" text={name.trim()} max={LABEL_NAME_MAX} />
       <ColorSwatchPicker value={color} onChange={onColorChange} />
       <div className="flex items-center justify-end gap-2">
         {error && <p className="mr-auto text-xs text-error">{error}</p>}

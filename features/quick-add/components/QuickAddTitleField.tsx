@@ -1,12 +1,15 @@
 "use client";
 
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Sparkles } from "lucide-react";
 import type { Label } from "@/lib/types";
 import { FIELD_FOCUS } from "@/lib/styles/fieldFocus";
 import { parseQuickAdd, type QuickAddResult } from "@/features/quick-add/lib/parseQuickAdd";
 import QuickAddHighlight from "@/features/quick-add/components/QuickAddHighlight";
 import QuickAddChips from "@/features/quick-add/components/QuickAddChips";
+import { TASK_TITLE_MAX } from "@/lib/constants/limits";
+import QuickAddLimits from "@/features/quick-add/components/QuickAddLimits";
+import { isQuickAddTooLong } from "@/features/quick-add/lib/isQuickAddTooLong";
 import TagSuggestionList from "@/features/quick-add/components/TagSuggestionList";
 import { useTagAutocomplete } from "@/features/quick-add/hooks/useTagAutocomplete";
 
@@ -51,6 +54,7 @@ export default function QuickAddTitleField({
   const [ignored, setIgnored] = useState<ReadonlySet<string>>(NO_IGNORED);
   const inputRef = useRef<HTMLInputElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
+  const limitsId = useId();
   const autocomplete = useTagAutocomplete({ text: value, setText: onChange, labels, inputRef });
 
   const result = useMemo(
@@ -116,6 +120,8 @@ export default function QuickAddTitleField({
             }
           }}
           onBlur={autocomplete.dismiss}
+          aria-invalid={value.trim().length > TASK_TITLE_MAX || undefined}
+          aria-describedby={limitsId}
           role="combobox"
           aria-autocomplete="list"
           aria-expanded={autocomplete.open}
@@ -146,6 +152,9 @@ export default function QuickAddTitleField({
         <TagSuggestionList autocomplete={autocomplete} variant="popover" />
       </div>
 
+      {/* Saving keeps the text as typed, so the title's limit counts all of it. */}
+      <QuickAddLimits id={limitsId} title={value.trim()} newLabels={result.newLabels} />
+
       {hasSuggestions && (
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           <span className="mr-0.5 text-xs text-subtle">Detected:</span>
@@ -160,7 +169,7 @@ export default function QuickAddTitleField({
           <button
             type="button"
             onClick={apply}
-            disabled={result.tokens.length === 0}
+            disabled={result.tokens.length === 0 || isQuickAddTooLong(result)}
             className="btn btn-primary btn-xs ml-1 gap-1"
           >
             <Sparkles size={12} aria-hidden />

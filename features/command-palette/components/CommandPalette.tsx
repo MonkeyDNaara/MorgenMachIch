@@ -4,9 +4,11 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "re
 import { Search } from "lucide-react";
 import type { Label } from "@/lib/types";
 import { useLabels } from "@/hooks/useServerData";
+import { isQuickAddTooLong } from "@/features/quick-add/lib/isQuickAddTooLong";
 import { parseQuickAdd } from "@/features/quick-add/lib/parseQuickAdd";
 import { tintChipStyle } from "@/lib/styles/colorChip";
 import QuickAddHighlight from "@/features/quick-add/components/QuickAddHighlight";
+import QuickAddLimits from "@/features/quick-add/components/QuickAddLimits";
 import TagSuggestionList from "@/features/quick-add/components/TagSuggestionList";
 import { useTagAutocomplete } from "@/features/quick-add/hooks/useTagAutocomplete";
 import { useCommandPalette } from "@/features/command-palette/components/CommandPaletteProvider";
@@ -110,6 +112,7 @@ function PaletteBody({ onClose, showLearn }: { onClose: () => void; showLearn: b
   });
   const [announcement, setAnnouncement] = useState<string | null>(null);
   const listId = useId();
+  const limitsId = useId();
   const modKey = useModKey();
 
   const groups = useMemo(
@@ -201,6 +204,8 @@ function PaletteBody({ onClose, showLearn }: { onClose: () => void; showLearn: b
             }}
             placeholder="Search tasks or run a command…"
             aria-label="Search tasks and commands"
+            aria-invalid={isQuickAddTooLong(quickAdd) || undefined}
+            aria-describedby={limitsId}
             role="combobox"
             aria-expanded={tags.open || flat.length > 0}
             aria-controls={tags.open ? tags.listId : flat.length > 0 ? listId : undefined}
@@ -225,6 +230,10 @@ function PaletteBody({ onClose, showLearn }: { onClose: () => void; showLearn: b
             <QuickAddHighlight text={query} tokens={quickAdd.tokens} labels={labels} />
           </div>
         </div>
+      </div>
+
+      <div className="px-4">
+        <QuickAddLimits id={limitsId} title={quickAdd.title} newLabels={quickAdd.newLabels} />
       </div>
 
       {tags.open ? (
@@ -298,7 +307,9 @@ function PaletteBody({ onClose, showLearn }: { onClose: () => void; showLearn: b
           })}
         </ul>
       ) : (
-        <p className="px-4 py-8 text-center text-sm text-faint">No results for “{query.trim()}”</p>
+        <p className="px-4 py-8 text-center text-sm break-words text-faint">
+          No results for “{query.trim()}”
+        </p>
       )}
 
       <div

@@ -1,9 +1,17 @@
-import { TASK_LABELS_MAX, TASK_SUBTASKS_MAX } from "@/lib/constants/limits";
+import { z } from "zod";
+import {
+  atMostCharacters,
+  LABEL_NAME_MAX,
+  TASK_LABELS_MAX,
+  TASK_SUBTASKS_MAX,
+  TASK_TITLE_MAX,
+} from "@/lib/constants/limits";
 import {
   AppSettingsSchema,
   DEFAULT_APP_SETTINGS,
   IsoDateTimeSchema,
   LabelSchema,
+  SubtaskSchema,
   TaskSchema,
   TaskSeriesSchema,
   type AppSettings,
@@ -118,14 +126,26 @@ export type BackupParseResult = { ok: true; backup: BackupFile } | { ok: false; 
  * text; the last entry says that there are more. */
 const MAX_ERRORS = 20;
 
-/** Rows of a file, with limits that stored rows don't have (#651, see `TASK_SUBTASKS_MAX`). */
+/** Longest title shown in a message: a refused one can be as long as the file (#656). */
+const MESSAGE_TITLE_MAX = 80;
+
+/** Rows of a file, with limits that stored rows don't have (#651, #656, see `TASK_SUBTASKS_MAX`). */
+const BackupTitleSchema = TaskSchema.shape.title.max(
+  TASK_TITLE_MAX,
+  atMostCharacters(TASK_TITLE_MAX),
+);
 const BackupTaskSchema = TaskSchema.extend({
+  title: BackupTitleSchema,
   labelIds: TaskSchema.shape.labelIds.max(TASK_LABELS_MAX),
-  subtasks: TaskSchema.shape.subtasks.max(TASK_SUBTASKS_MAX),
+  subtasks: z.array(SubtaskSchema.extend({ title: BackupTitleSchema })).max(TASK_SUBTASKS_MAX),
 });
 const BackupSeriesSchema = TaskSeriesSchema.extend({
+  title: BackupTitleSchema,
   labelIds: TaskSeriesSchema.shape.labelIds.max(TASK_LABELS_MAX),
-  subtaskTemplate: TaskSeriesSchema.shape.subtaskTemplate.max(TASK_SUBTASKS_MAX),
+  subtaskTemplate: z.array(z.object({ title: BackupTitleSchema })).max(TASK_SUBTASKS_MAX),
+});
+const BackupLabelSchema = LabelSchema.extend({
+  name: LabelSchema.shape.name.max(LABEL_NAME_MAX, atMostCharacters(LABEL_NAME_MAX)),
 });
 
 type RowSchema<T> = {
@@ -135,6 +155,10 @@ type RowSchema<T> = {
     | { success: true; data: T }
     | { success: false; error: { issues: { path: PropertyKey[]; message: string }[] } };
 };
+
+function shorten(title: string): string {
+  return title.length > MESSAGE_TITLE_MAX ? `${title.slice(0, MESSAGE_TITLE_MAX)}…` : title;
+}
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -158,7 +182,8 @@ export function validateRows<T extends { id: string }>(
     if (errors.length > MAX_ERRORS) break;
     position++;
     const result = schema.safeParse(row);
-    const title = isRecord(row) && typeof row.title === "string" ? ` ("${row.title}")` : "";
+    const title =
+      isRecord(row) && typeof row.title === "string" ? ` ("${shorten(row.title)}")` : "";
     const name = `${kind} #${position}${title}`;
 
     if (!result.success) {
@@ -257,7 +282,7 @@ export function parseBackup(text: string): BackupParseResult {
   const labels = validateRows<Label>(
     "Label",
     normaliseLegacyDates("labels", data.labels),
-    LabelSchema,
+    BackupLabelSchema,
     errors,
   );
 

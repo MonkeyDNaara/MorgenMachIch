@@ -1,8 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { ChevronDown, ChevronUp, Plus, X } from "lucide-react";
 import type { Subtask } from "@/lib/types";
+import LengthHint from "@/components/ui/LengthHint";
+import { TASK_TITLE_MAX } from "@/lib/constants/limits";
 import { FIELD_FOCUS } from "@/lib/styles/fieldFocus";
 
 type SubtaskEditorProps = {
@@ -20,6 +22,8 @@ type SubtaskEditorProps = {
  */
 export default function SubtaskEditor({ subtasks, onChange }: SubtaskEditorProps) {
   const [newTitle, setNewTitle] = useState("");
+  const limitId = useId();
+  const canAdd = newTitle.trim().length > 0 && newTitle.trim().length <= TASK_TITLE_MAX;
 
   function updateSubtask(id: string, patch: Partial<Subtask>) {
     onChange(subtasks.map((subtask) => (subtask.id === id ? { ...subtask, ...patch } : subtask)));
@@ -38,56 +42,65 @@ export default function SubtaskEditor({ subtasks, onChange }: SubtaskEditorProps
   }
 
   function addSubtask() {
-    const title = newTitle.trim();
-    if (!title) return;
-    onChange([...subtasks, { id: crypto.randomUUID(), title, done: false }]);
+    if (!canAdd) return;
+    onChange([...subtasks, { id: crypto.randomUUID(), title: newTitle.trim(), done: false }]);
     setNewTitle("");
   }
 
   return (
     <div className="flex flex-col gap-2">
       {subtasks.map((subtask, index) => (
-        <div key={subtask.id} className="flex items-center gap-2">
-          <input
-            type="checkbox"
-            checked={subtask.done}
-            onChange={(event) => updateSubtask(subtask.id, { done: event.target.checked })}
-            className="checkbox checkbox-sm"
+        <div key={subtask.id} className="flex flex-col gap-1">
+          <div className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={subtask.done}
+              onChange={(event) => updateSubtask(subtask.id, { done: event.target.checked })}
+              className="checkbox checkbox-sm"
+            />
+            <input
+              type="text"
+              value={subtask.title}
+              aria-invalid={subtask.title.length > TASK_TITLE_MAX || undefined}
+              aria-describedby={`${limitId}-${subtask.id}`}
+              onChange={(event) => updateSubtask(subtask.id, { title: event.target.value })}
+              className={`input input-sm min-w-0 flex-1 ${FIELD_FOCUS} ${
+                subtask.done ? "text-faint line-through" : ""
+              }`}
+            />
+            <button
+              type="button"
+              onClick={() => moveSubtask(index, -1)}
+              disabled={index === 0}
+              aria-label="Move up"
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded text-faint outline-none! hover:text-base-content disabled:cursor-not-allowed disabled:opacity-20"
+            >
+              <ChevronUp size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => moveSubtask(index, 1)}
+              disabled={index === subtasks.length - 1}
+              aria-label="Move down"
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded text-faint outline-none! hover:text-base-content disabled:cursor-not-allowed disabled:opacity-20"
+            >
+              <ChevronDown size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => removeSubtask(subtask.id)}
+              aria-label="Remove subtask"
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded text-faint outline-none! hover:text-error"
+            >
+              <X size={14} />
+            </button>
+          </div>
+          <LengthHint
+            id={`${limitId}-${subtask.id}`}
+            what="a subtask"
+            text={subtask.title}
+            max={TASK_TITLE_MAX}
           />
-          <input
-            type="text"
-            value={subtask.title}
-            onChange={(event) => updateSubtask(subtask.id, { title: event.target.value })}
-            className={`input input-sm min-w-0 flex-1 ${FIELD_FOCUS} ${
-              subtask.done ? "text-faint line-through" : ""
-            }`}
-          />
-          <button
-            type="button"
-            onClick={() => moveSubtask(index, -1)}
-            disabled={index === 0}
-            aria-label="Move up"
-            className="flex h-6 w-6 cursor-pointer items-center justify-center rounded text-faint outline-none! hover:text-base-content disabled:cursor-not-allowed disabled:opacity-20"
-          >
-            <ChevronUp size={14} />
-          </button>
-          <button
-            type="button"
-            onClick={() => moveSubtask(index, 1)}
-            disabled={index === subtasks.length - 1}
-            aria-label="Move down"
-            className="flex h-6 w-6 cursor-pointer items-center justify-center rounded text-faint outline-none! hover:text-base-content disabled:cursor-not-allowed disabled:opacity-20"
-          >
-            <ChevronDown size={14} />
-          </button>
-          <button
-            type="button"
-            onClick={() => removeSubtask(subtask.id)}
-            aria-label="Remove subtask"
-            className="flex h-6 w-6 cursor-pointer items-center justify-center rounded text-faint outline-none! hover:text-error"
-          >
-            <X size={14} />
-          </button>
         </div>
       ))}
 
@@ -95,6 +108,8 @@ export default function SubtaskEditor({ subtasks, onChange }: SubtaskEditorProps
         <input
           type="text"
           value={newTitle}
+          aria-invalid={newTitle.trim().length > TASK_TITLE_MAX || undefined}
+          aria-describedby={`${limitId}-new`}
           onChange={(event) => setNewTitle(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter") {
@@ -108,13 +123,19 @@ export default function SubtaskEditor({ subtasks, onChange }: SubtaskEditorProps
         <button
           type="button"
           onClick={addSubtask}
-          disabled={newTitle.trim().length === 0}
+          disabled={!canAdd}
           aria-label="Add subtask"
           className="btn btn-ghost btn-sm btn-square cursor-pointer disabled:opacity-30"
         >
           <Plus size={16} />
         </button>
       </div>
+      <LengthHint
+        id={`${limitId}-new`}
+        what="a subtask"
+        text={newTitle.trim()}
+        max={TASK_TITLE_MAX}
+      />
     </div>
   );
 }

@@ -62,3 +62,11 @@ describe("getQuickAddSuggestions (#203, #283)", () => {
     },
   );
 });
+
+describe("new label above the length limit (#656)", () => {
+  it("is not promised, so the list doesn't cover the limit", () => {
+    const hint = (length: number) => getQuickAddSuggestions(`Trip #${"x".repeat(length)}`, []);
+    expect(hint(100)?.newLabel?.name).toHaveLength(100);
+    expect(hint(101)).toBeNull();
+  });
+});

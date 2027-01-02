@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { messageOf, offlineError } from "@/lib/api/client";
@@ -14,8 +14,10 @@ import {
 } from "@/lib/api/series";
 import { useLabels } from "@/hooks/useServerData";
 import { buildDueDateIso, splitDueDateIso } from "@/features/tasks/lib/dueDate";
-import { formSnapshot } from "@/features/tasks/lib/formChanges";
+import { textsToSave, formSnapshot } from "@/features/tasks/lib/formChanges";
 import { computeMonthlyDefaults } from "@/lib/domain/recurrence";
+import { TASK_TITLE_MAX } from "@/lib/constants/limits";
+import LengthHint from "@/components/ui/LengthHint";
 import { FIELD_FOCUS } from "@/lib/styles/fieldFocus";
 import { FIELD_LABEL } from "@/lib/styles/fieldLabel";
 import type { Priority, RecurrenceRule, Subtask, TaskSeries } from "@/lib/types";
@@ -73,6 +75,9 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
   const [loadState, setLoadState] = useState<LoadState>("loading");
   // The form as it was opened, null while the series is still loading (#626).
   const [opened, setOpened] = useState<string | null>(null);
+  // The stored texts: a longer one from before the limit is only sent if changed (#656).
+  const [stored, setStored] = useState<Parameters<typeof textsToSave>[1]>(null);
+  const titleId = useId();
   const client = useQueryClient();
 
   // Load the series once — from the cached series list, fetched first if it
@@ -109,6 +114,8 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
             done: false,
           })),
         );
+        const templates = series.subtaskTemplate.map(({ title }) => ({ title, done: false }));
+        setStored({ title: series.title, subtasks: templates });
         const { date, time } = splitDueDateIso(series.startDate);
         setAnchorDate(date);
         setStartDateIso(series.startDate);
@@ -121,10 +128,7 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
             priority: series.priority,
             notes: series.notes ?? "",
             labelIds: series.labelIds,
-            subtasks: series.subtaskTemplate.map((template) => ({
-              title: template.title,
-              done: false,
-            })),
+            subtasks: templates,
             dueDate: date,
             dueTime: time,
             allDay: series.allDay,
@@ -177,20 +181,23 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
   const recurrenceValid =
     recurrence.frequency !== "weekly" || (recurrence.daysOfWeek?.length ?? 0) > 0;
   const busy = saving || deleting;
+  // A ticked template subtask isn't saved, so it is no change.
+  const templates = subtasks.map((subtask) => ({ title: subtask.title, done: false }));
   const current = formSnapshot({
     title,
     priority,
     notes,
     labelIds,
-    // A ticked template subtask isn't saved, so it is no change.
-    subtasks: subtasks.map((subtask) => ({ title: subtask.title, done: false })),
+    subtasks: templates,
     dueDate: anchorDate,
     dueTime,
     allDay,
     recurrence,
   });
   const requestClose = useDrawerForm({ dirty: opened !== null && current !== opened, busy });
-  const canSave = loadState === "ready" && title.trim().length > 0 && !busy && recurrenceValid;
+  const texts = textsToSave({ title, subtasks: templates }, stored);
+  const canSave =
+    loadState === "ready" && title.trim().length > 0 && !texts.tooLong && !busy && recurrenceValid;
 
   async function handleSave() {
     if (!canSave) return;
@@ -202,12 +209,14 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
     setError(null);
     try {
       const saved = await patchSeries(seriesId, {
-        title: title.trim(),
+        ...(texts.title && { title: title.trim() }),
         // Empty notes clear them (same as the task drawer).
         notes: notes.trim(),
         priority,
         labelIds,
-        subtaskTemplate: subtasks.map((subtask) => ({ title: subtask.title })),
+        ...(texts.subtasks && {
+          subtaskTemplate: subtasks.map((subtask) => ({ title: subtask.title })),
+        }),
         recurrence,
         // Only the time-of-day changes; the date part stays the original
         // anchor so the recurrence pattern never shifts.
@@ -296,16 +305,27 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
 
       {loadState === "ready" && (
         <div className="flex flex-1 flex-col gap-5 overflow-y-auto">
-          <label className="flex flex-col gap-1.5">
-            <span className={FIELD_LABEL}>Title</span>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={titleId} className={FIELD_LABEL}>
+              Title
+            </label>
             <input
+              id={titleId}
               type="text"
               value={title}
               onChange={(event) => setTitle(event.target.value)}
               placeholder="What needs to be done?"
+              aria-invalid={title.trim().length > TASK_TITLE_MAX || undefined}
+              aria-describedby={`${titleId}-limit`}
               className={`input w-full ${FIELD_FOCUS}`}
             />
-          </label>
+            <LengthHint
+              id={`${titleId}-limit`}
+              what="a title"
+              text={title.trim()}
+              max={TASK_TITLE_MAX}
+            />
+          </div>
 
           <div className="flex flex-col gap-1.5">
             <span className={FIELD_LABEL}>Priority</span>

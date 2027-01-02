@@ -211,3 +211,39 @@ describe("LabelsView errors and double clicks (#564)", () => {
     await waitFor(() => expect(cachedLabels().map((l) => l.name)).toContain("Garden"));
   });
 });
+
+describe("LabelsView length limit (#656)", () => {
+  const save = () => screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+
+  it("shows the limit at 100 characters and doesn't save more", async () => {
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: /New label/ }));
+    const field = screen.getByPlaceholderText("Label name");
+    fireEvent.change(field, { target: { value: "x".repeat(100) } });
+    expect(screen.getByText(/At most 100 characters for a label name/)).toBeTruthy();
+    expect(save().disabled).toBe(false);
+    fireEvent.change(field, { target: { value: "x".repeat(101) } });
+    expect(screen.getByRole("alert").textContent).toContain("At most 100 characters");
+    expect(field.getAttribute("aria-describedby")).toBe(screen.getByRole("alert").id);
+    expect(save().disabled).toBe(true);
+  });
+
+  it("sends a name within the limit even if it is as loaded", async () => {
+    api.labels = [makeLabel({ id: "l1", name: "Garden" })];
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: "Edit Garden" }));
+    await userEvent.click(save());
+    await waitFor(() => expect(api.writes()).toEqual(["PATCH /api/v1/labels/l1"]));
+    expect(api.calls.find((c) => c.method === "PATCH")?.body).toMatchObject({ name: "Garden" });
+  });
+
+  it("recolors a label with a stored longer name without sending the name", async () => {
+    const name = "x".repeat(101);
+    api.labels = [makeLabel({ id: "l1", name })];
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: `Edit ${name}` }));
+    await userEvent.click(save());
+    await waitFor(() => expect(api.writes()).toEqual(["PATCH /api/v1/labels/l1"]));
+    expect(api.calls.find((c) => c.method === "PATCH")?.body).not.toHaveProperty("name");
+  });
+});

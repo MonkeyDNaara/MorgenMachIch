@@ -152,3 +152,33 @@ describe("TaskQuickAdd errors and refetches (#564)", () => {
     stop();
   });
 });
+
+describe("TaskQuickAdd length limit (#656)", () => {
+  const paste = async (input: HTMLInputElement, text: string) => {
+    await userEvent.clear(input);
+    await userEvent.click(input);
+    await userEvent.paste(text);
+  };
+
+  it("shows the limit at 500 characters and still adds the task", async () => {
+    const input = renderBar();
+    await paste(input, "x".repeat(499));
+    expect(screen.queryByText(/At most 500 characters/)).toBeNull();
+    await userEvent.type(input, "x");
+    expect(screen.getByText(/At most 500 characters for a title/)).toBeTruthy();
+    await userEvent.type(input, "{Enter}");
+    await waitFor(() => expect(api.writes()).toEqual(["POST /api/v1/tasks"]));
+  });
+
+  it.each([
+    ["title", "x".repeat(501), "At most 500 characters for a title"],
+    ["new label", `Trip #${"x".repeat(101)}`, "At most 100 characters for a label name"],
+  ])("keeps a longer %s in the field and sends nothing", async (_name, text, message) => {
+    const input = renderBar();
+    await paste(input, text);
+    expect(screen.getByRole("alert").textContent).toContain(message);
+    await userEvent.type(input, "{Enter}");
+    expect(input.value).toBe(text);
+    expect(api.writes()).toEqual([]);
+  });
+});

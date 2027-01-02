@@ -10,6 +10,8 @@ import { formatQuickAddDue } from "@/features/quick-add/lib/formatQuickAddDue";
 import { useQuickAdd } from "@/features/quick-add/hooks/useQuickAdd";
 import QuickAddHighlight from "@/features/quick-add/components/QuickAddHighlight";
 import QuickAddChips from "@/features/quick-add/components/QuickAddChips";
+import QuickAddLimits from "@/features/quick-add/components/QuickAddLimits";
+import { isQuickAddTooLong } from "@/features/quick-add/lib/isQuickAddTooLong";
 import TagSuggestionList from "@/features/quick-add/components/TagSuggestionList";
 import { useTagAutocomplete } from "@/features/quick-add/hooks/useTagAutocomplete";
 
@@ -75,8 +77,10 @@ export default function QuickAddInput({
   const inputRef = useRef<HTMLInputElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
   const chipsId = useId();
+  const limitsId = useId();
   const autocomplete = useTagAutocomplete({ text, setText, labels, inputRef });
 
+  const tooLong = isQuickAddTooLong(result);
   const hasDate = result.tokens.some((token) => token.kind === "date");
   // Right-side hint: where a dateless task lands ("→ Today"), or — for a
   // series — its first occurrence (#275). Short on the field, with the time
@@ -98,7 +102,7 @@ export default function QuickAddInput({
   });
 
   async function submit() {
-    if (!result.title || submitting) return;
+    if (!result.title || tooLong || submitting) return;
     setSubmitting(true);
     try {
       await onSubmit(result);
@@ -153,7 +157,8 @@ export default function QuickAddInput({
           onBlur={autocomplete.dismiss}
           readOnly={submitting} // not disabled: disabling would drop focus
           aria-label={ariaLabel}
-          aria-describedby={result.tokens.length ? chipsId : undefined}
+          aria-invalid={tooLong || undefined}
+          aria-describedby={`${limitsId} ${chipsId}`}
           role="combobox"
           aria-autocomplete="list"
           aria-expanded={autocomplete.open}
@@ -205,6 +210,8 @@ export default function QuickAddInput({
 
         <TagSuggestionList autocomplete={autocomplete} variant="popover" />
       </div>
+
+      <QuickAddLimits id={limitsId} title={result.title} newLabels={result.newLabels} />
 
       {/* Below sm the hint moves under the field so it can never overlap the text. */}
       {firstLong ? (

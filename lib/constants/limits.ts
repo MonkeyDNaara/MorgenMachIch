@@ -15,3 +15,14 @@ export const TRAINING_IMPORT_MAX = { trainings: 500, exercises: 500, workouts: 5
  */
 export const TASK_SUBTASKS_MAX = 500;
 export const TASK_LABELS_MAX = 200;
+
+/**
+ * Longest texts that come in through the API or a file (#656), in characters as JavaScript
+ * counts them. Like the list sizes not in `TaskSchema` and `LabelSchema`: longer texts that are
+ * already stored are still shown and exported.
+ */
+export const TASK_TITLE_MAX = 500;
+export const LABEL_NAME_MAX = 100;
+
+/** The message for a text above `max`, the same in the API, the file check and the forms. */
+export const atMostCharacters = (max: number): string => `At most ${max} characters`;

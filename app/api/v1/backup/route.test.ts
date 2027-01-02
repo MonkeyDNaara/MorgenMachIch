@@ -233,6 +233,18 @@ describe("PUT /api/v1/backup", () => {
     expect(issues[20].message).toBe("…and more problems.");
   });
 
+  it("refuses a file with a longer title, subtask or label name; the data stays (#656)", async () => {
+    await importFile(sampleFile());
+    const before = await counts();
+    const file = JSON.parse(sampleFile());
+    file.data.tasks[0].title = "x".repeat(501);
+    file.data.labels[0].name = "x".repeat(101);
+    const messages = (await issuesOf(await importFile(JSON.stringify(file)))).map((i) => i.message);
+    expect(messages).toContainEqual(expect.stringMatching(/^Task #1 .*title: At most 500/));
+    expect(messages).toContainEqual(expect.stringMatching(/^Label #1 .*name: At most 100/));
+    expect(await counts()).toEqual(before);
+  });
+
   it("answers 422 (not 500) for an invalid series start date", async () => {
     const file = JSON.parse(sampleFile());
     file.data.taskSeries = [makeSeries({ title: "Gym", startDate: "foo" })];
