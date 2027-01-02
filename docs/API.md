@@ -164,6 +164,8 @@ versioned envelope `{ app: "morgenmachich", version: 4, exportedAt, data: { task
 labels, settings, dashboardEntries } }` without ids of deleted rows and without the time zone. `GET /backup`
 returns it as is, with `Content-Disposition: attachment; filename="morgenmachich-backup-<date>.json"`,
 so `curl … > file` and `PUT` round-trip.
+The file is written without indentation (#662). The export has no size limit, but the import takes at most 5 MB:
+the app warns about a larger file and asks a second time before an import whose safety backup is larger.
 
 - **Import** (`PUT /backup`) replaces **all** tasks, series and labels with the file, in one
   transaction (training data isn't in the file and stays, #597): a broken file leaves the account exactly as it was. Every row gets a new id, so

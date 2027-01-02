@@ -4,6 +4,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import DataSection from "@/features/settings/components/DataSection";
 import { downloadTextFile } from "@/features/settings/lib/downloadFile";
+import { MAX_IMPORT_BYTES } from "@/lib/constants/limits";
 import { makeLabel, makeTask } from "@/lib/test/factories";
 import { apiWrapper, createFakeApi, type FakeApi } from "@/lib/test/fakeApi";
 
@@ -88,6 +89,41 @@ describe("DataSection on the API (#553)", () => {
       expect(downloadTextFile).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("DataSection export size (#662)", () => {
+  const exportBackup = async () => {
+    await userEvent.click(screen.getByRole("button", { name: /Export backup/ }));
+    await screen.findByText(/Last exported: (?!never)/);
+  };
+  const huge = () => makeTask({ title: "x".repeat(MAX_IMPORT_BYTES) });
+
+  it("downloads a file above 5 MB and says it can't be imported", async () => {
+    api.tasks = [huge()];
+    setup();
+    await exportBackup();
+    expect(downloadTextFile).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alert").textContent).toBe(
+      "The file was downloaded, but it's too large to be imported: more than 5 MB.",
+    );
+  });
+
+  it("doesn't warn about a file within the limit", async () => {
+    setup();
+    await exportBackup();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("drops the warning when the next export fits", async () => {
+    api.tasks = [huge()];
+    setup();
+    await exportBackup();
+    await screen.findByRole("alert");
+    api.tasks = [makeTask({ title: "Small" })];
+    await userEvent.click(screen.getByRole("button", { name: /Export backup/ }));
+    await waitFor(() => expect(downloadTextFile).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
 });
 
 describe("DataSection last export (#564)", () => {

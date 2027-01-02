@@ -14,6 +14,7 @@ import { backupFileName, parseBackup, type BackupFile } from "@/lib/domain/backu
 import { describeEntries } from "@/features/settings/lib/describeCounts";
 import { useDataCounts } from "@/hooks/useServerData";
 import { downloadTextFile } from "@/features/settings/lib/downloadFile";
+import { isTooLargeToImport } from "@/features/settings/lib/importSize";
 import {
   describeAccountWriteError,
   formatMegabytes,
@@ -28,7 +29,12 @@ type Stage =
   // `raw` is the file's JSON as written: the server parses it itself (#553).
   | { kind: "preview"; fileName: string; backup: BackupFile; raw: unknown }
   // `added`: upcoming occurrences the server created for the imported series.
-  | { kind: "done"; restored: BackupCounts; added: number; savedSafetyBackup: boolean };
+  | {
+      kind: "done";
+      restored: BackupCounts;
+      added: number;
+      safetyBackup: "none" | "importable" | "tooLarge";
+    };
 
 /** What an import replaces: suggestions and waiting items stay, so they aren't shown (#426). */
 type BackupCounts = Omit<DataCounts, "dashboardItems">;
@@ -57,8 +63,9 @@ function isEmpty(counts: BackupCounts): boolean {
  * limit is refused at once, otherwise it is parsed and validated as a whole (rejected with a
  * list of problems if anything is wrong) -> a preview compares the file with the account
  * now -> on confirm, the account is downloaded as a safety backup and then replaced on the
- * server in one transaction (`PUT /api/v1/backup`, #553). Afterwards the whole query cache
- * is reset, so every screen loads the imported data.
+ * server in one transaction (`PUT /api/v1/backup`, #553). A safety backup above the import
+ * limit needs a second confirm first (#662). Afterwards the whole query cache is reset, so
+ * every screen loads the imported data.
  */
 export default function ImportSection() {
   const queryClient = useQueryClient();
@@ -70,6 +77,8 @@ export default function ImportSection() {
   const [inputKey, setInputKey] = useState(0);
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState<AccountWriteError | null>(null);
+  /** The safety backup is too large to be imported; the import then needs a second confirm. */
+  const [copyTooLarge, setCopyTooLarge] = useState(false);
 
   async function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -108,6 +117,7 @@ export default function ImportSection() {
   function reset() {
     setStage({ kind: "idle" });
     setError(null);
+    setCopyTooLarge(false);
     setInputKey((key) => key + 1);
   }
 
@@ -130,16 +140,24 @@ export default function ImportSection() {
         })
         .catch(() => undefined);
       const hasData = fresh === undefined || !isEmpty(fresh);
+      let tooLarge = false;
       if (hasData) {
         const { text } = await downloadBackup();
         downloadTextFile(backupFileName(new Date(), "before-import"), text);
+        tooLarge = isTooLargeToImport(text);
+        if (tooLarge && !copyTooLarge) {
+          setCopyTooLarge(true);
+          return;
+        }
       }
 
+      // From here on "Nothing was imported yet" may be wrong, and a retry checks its own backup.
+      setCopyTooLarge(false);
       const counts = await importBackup(stage.raw);
       const inFile = stage.backup.data.tasks.length;
       setStage({
         kind: "done",
-        savedSafetyBackup: hasData,
+        safetyBackup: !hasData ? "none" : tooLarge ? "tooLarge" : "importable",
         restored: {
           ...counts,
           tasks: Math.min(counts.tasks, inFile),
@@ -186,8 +204,10 @@ export default function ImportSection() {
             {stage.added > 0 &&
               `, ${stage.added} upcoming ${stage.added === 1 ? "task" : "tasks"} added`}
             .
-            {stage.savedSafetyBackup &&
+            {stage.safetyBackup === "importable" &&
               " Your previous data was downloaded first as a safety backup."}
+            {stage.safetyBackup === "tooLarge" &&
+              " Your previous data was downloaded first, but that file is too large to be imported."}
           </p>
           <button type="button" onClick={reset} className="btn btn-ghost btn-sm self-start">
             Done
@@ -246,14 +266,25 @@ export default function ImportSection() {
                   : `Replacing deletes all ${replacesEntries ? "tasks, recurring series, labels and dashboard entries" : "tasks, recurring series and labels"} in your account on the server. They are downloaded first as a safety backup.`}
               </p>
 
-              <div className="flex items-center gap-2">
+              {copyTooLarge && (
+                <p role="alert" className="text-xs text-warning">
+                  Nothing was imported yet. The safety backup was downloaded, but it can&apos;t be
+                  imported again because it is more than {formatMegabytes(MAX_IMPORT_BYTES)}.
+                </p>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={handleConfirm}
                   disabled={importing}
                   className="btn btn-error btn-sm"
                 >
-                  {importing ? "Importing…" : "Replace everything with this file"}
+                  {importing
+                    ? "Importing…"
+                    : copyTooLarge
+                      ? "Replace anyway"
+                      : "Replace everything with this file"}
                 </button>
                 <button
                   type="button"

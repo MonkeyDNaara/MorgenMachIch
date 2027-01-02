@@ -7,12 +7,17 @@ import { backupFileName } from "@/lib/domain/backup";
 import { describeEntries, hasTrainingCounts } from "@/features/settings/lib/describeCounts";
 import { useDataCounts } from "@/hooks/useServerData";
 import { downloadTextFile } from "@/features/settings/lib/downloadFile";
-import { describeAccountWriteError } from "@/features/settings/lib/accountWriteError";
+import {
+  describeAccountWriteError,
+  formatMegabytes,
+} from "@/features/settings/lib/accountWriteError";
+import { isTooLargeToImport } from "@/features/settings/lib/importSize";
 import {
   readLastExportedAt,
   subscribeLastExportedAt,
   writeLastExportedAt,
 } from "@/features/settings/lib/lastExported";
+import { MAX_IMPORT_BYTES } from "@/lib/constants/limits";
 import { APP_LOCALE } from "@/lib/constants/locale";
 import StatsResetPanel from "@/features/settings/components/StatsResetPanel";
 
@@ -38,16 +43,20 @@ export default function DataSection() {
 
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Whether the last exported file is above the import limit. */
+  const [tooLarge, setTooLarge] = useState(false);
 
   async function handleExport() {
     if (exporting) return;
     setExporting(true);
     setError(null);
+    setTooLarge(false);
     try {
       const { text, fileName } = await downloadBackup();
       const now = new Date();
       downloadTextFile(fileName ?? backupFileName(now), text);
       writeLastExportedAt(now.toISOString());
+      setTooLarge(isTooLargeToImport(text));
     } catch (err) {
       // Same rule as import / delete-all (#554): offline, 401, 403, 429 keep the API's message.
       setError(describeAccountWriteError(err, "Couldn't export your data — try again.").message);
@@ -96,6 +105,12 @@ export default function DataSection() {
         </span>
       </div>
 
+      {tooLarge && (
+        <p role="alert" className="text-xs text-warning">
+          The file was downloaded, but it&apos;s too large to be imported: more than{" "}
+          {formatMegabytes(MAX_IMPORT_BYTES)}.
+        </p>
+      )}
       {error && <p className="text-xs text-error">{error}</p>}
 
       <StatsResetPanel />

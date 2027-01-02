@@ -3,6 +3,7 @@ import { MAX_IMPORT_BYTES, TRAINING_IMPORT_MAX } from "@/lib/constants/limits";
 import { APP_LOCALE } from "@/lib/constants/locale";
 import { TRAINING_BACKUP_APP_NAME } from "@/lib/domain/trainingBackup";
 import { formatMegabytes } from "@/features/settings/lib/accountWriteError";
+import { isTooLargeToImport } from "@/features/settings/lib/importSize";
 
 const KINDS = [
   { kind: "workouts", one: "session", many: "sessions" },
@@ -41,7 +42,7 @@ export function trainingFileNotes(text: string): TrainingFileNotes {
     ({ kind, many }) =>
       `${number(file.data[kind].length)} ${many} (at most ${number(TRAINING_IMPORT_MAX[kind])})`,
   );
-  if (new TextEncoder().encode(text).length > MAX_IMPORT_BYTES) {
+  if (isTooLargeToImport(text)) {
     excess.push(`more than ${formatMegabytes(MAX_IMPORT_BYTES)}`);
   }
   return { missing, excess };

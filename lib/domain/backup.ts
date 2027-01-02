@@ -59,8 +59,9 @@ export function buildBackup(data: BackupData, now: Date = new Date()): BackupFil
   };
 }
 
+/** Without indentation, so that as much data as possible fits under the import limit (#662). */
 export function serializeBackup(backup: BackupFile): string {
-  return JSON.stringify(backup, null, 2);
+  return JSON.stringify(backup);
 }
 
 /** e.g. "morgenmachich-backup-2026-09-30.json", dated in local time so it

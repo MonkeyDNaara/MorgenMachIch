@@ -74,6 +74,17 @@ describe("buildBackup / serializeBackup / parseBackup", () => {
     expect(result.backup.data.settings).toEqual(withSettings.settings);
   });
 
+  it("writes the file without indentation, format and version unchanged (#662)", () => {
+    const text = serializeBackup(buildBackup({ ...good, settings }, new Date(NOW)));
+    expect(text).not.toContain("\n");
+    expect(JSON.parse(text)).toEqual({
+      app: "morgenmachich",
+      version: BACKUP_VERSION,
+      exportedAt: NOW,
+      data: { ...good, settings },
+    });
+  });
+
   it("accepts a valid file and empty collections", () => {
     expect(parseBackup(file({ ...good, settings })).ok).toBe(true);
     expect(parseBackup(file({ tasks: [], taskSeries: [], labels: [], settings })).ok).toBe(true);
