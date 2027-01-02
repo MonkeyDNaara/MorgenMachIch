@@ -82,7 +82,7 @@ describe("TrainingImport (#637)", () => {
 
   it("sends nothing when cancelled", async () => {
     await choose(fileWith([exercise("New")]));
-    await click("Cancel");
+    await click("Cancel training restore");
     expect(api.writes()).toEqual([]);
     expect(downloadTextFile).not.toHaveBeenCalled();
     expect(screen.getByText("Choose training file…")).toBeTruthy();
@@ -152,7 +152,7 @@ describe("TrainingImport (#637)", () => {
       "Nothing was imported yet. The safety copy was downloaded, but it can't bring everything back: 2 sessions couldn't be exported.",
     );
     expect(api.writes()).toEqual([]);
-    await click("Replace anyway");
+    await click("Replace anyway, training data");
     expect((await screen.findByText(/^Import complete/)).textContent).toMatch(
       /but that copy can't bring everything back\.$/,
     );
@@ -165,7 +165,7 @@ describe("TrainingImport (#637)", () => {
     await click(REPLACE);
     await screen.findByText(/Nothing was imported yet/);
     api.timeOutNext("PUT", "/training/backup");
-    await click("Replace anyway");
+    await click("Replace anyway, training data");
     expect(await screen.findByText(/didn't answer in time/)).toBeTruthy();
     expect(screen.queryByText(/Nothing was imported/)).toBeNull();
     // A retry asks again about its own copy.

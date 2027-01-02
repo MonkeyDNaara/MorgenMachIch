@@ -95,7 +95,7 @@ describe("parseTrainingBackup (#637)", () => {
   it("names the right place for a task backup", () => {
     const data = { tasks: [], taskSeries: [], labels: [], settings: DEFAULT_APP_SETTINGS };
     expect(errorsOf(serializeBackup(buildBackup(data)))).toEqual([
-      'This is a backup of your tasks. Use "Restore from backup" for it.',
+      'This is a backup of your tasks. Restore it under "Tasks" in "Backup and restore".',
     ]);
   });
 

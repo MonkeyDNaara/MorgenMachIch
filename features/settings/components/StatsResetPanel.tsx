@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { RotateCcw } from "lucide-react";
 import { patchSettings } from "@/lib/api/data";
@@ -13,8 +13,19 @@ import { startOfLocalDay } from "@/features/stats/lib/stats";
 const formatDay = (iso: string) =>
   new Date(iso).toLocaleDateString(APP_LOCALE, { day: "numeric", month: "short", year: "numeric" });
 
+function StatsCard({ children }: { children: ReactNode }) {
+  return (
+    <section aria-labelledby="stats-card" className="flex flex-col gap-3 surface-panel p-4">
+      <h2 id="stats-card" className="font-mono text-eyebrow text-muted uppercase">
+        Stats
+      </h2>
+      {children}
+    </section>
+  );
+}
+
 /**
- * "Reset stats" in Settings → Data (#226): sets a stats start date so
+ * "Reset stats" in the "Stats" card of Settings (#226, #670): sets a stats start date so
  * /stats and the streak badge only count completions from today on. No
  * task is changed, so it is fully reversible with "Count all history
  * again" — which is why that side needs no confirm, while the reset asks
@@ -44,8 +55,7 @@ export default function StatsResetPanel() {
 
   if (settings === undefined) {
     return (
-      <div className="flex flex-col gap-1 border-t border-line pt-4">
-        <h3 className="text-xs font-semibold">Stats</h3>
+      <StatsCard>
         {settingsQuery.isError ? (
           <LoadError
             compact
@@ -55,21 +65,18 @@ export default function StatsResetPanel() {
         ) : (
           <p className="text-xs text-subtle">Loading…</p>
         )}
-      </div>
+      </StatsCard>
     );
   }
   const today = startOfLocalDay(new Date()).toISOString();
 
   return (
-    <div className="flex flex-col gap-3 border-t border-line pt-4">
-      <div className="flex flex-col gap-1">
-        <h3 className="text-xs font-semibold">Stats</h3>
-        <p className="text-xs text-subtle">
-          {settings.statsSince
-            ? `Stats count from ${formatDay(settings.statsSince)}. Earlier completions are kept, just not counted.`
-            : "Stats count every task you've ever completed."}
-        </p>
-      </div>
+    <StatsCard>
+      <p className="text-xs text-subtle">
+        {settings.statsSince
+          ? `Stats count from ${formatDay(settings.statsSince)}. Earlier completions are kept, just not counted.`
+          : "Stats count every task you've ever completed."}
+      </p>
 
       {settings.statsSince ? (
         <div>
@@ -100,6 +107,7 @@ export default function StatsResetPanel() {
             <button
               type="button"
               onClick={() => setConfirming(false)}
+              aria-label="Cancel stats reset"
               className="btn btn-ghost btn-sm"
             >
               Cancel
@@ -120,6 +128,6 @@ export default function StatsResetPanel() {
       )}
 
       {error && <p className="text-xs text-error">{error}</p>}
-    </div>
+    </StatsCard>
   );
 }

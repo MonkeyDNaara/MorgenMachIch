@@ -10,6 +10,7 @@ import {
   describeAccountWriteError,
   type AccountWriteError,
 } from "@/features/settings/lib/accountWriteError";
+import { announceDataReplaced } from "@/features/settings/lib/dataReplaced";
 import {
   allEntries,
   describeCounts,
@@ -43,6 +44,7 @@ export default function DangerZoneSection() {
     setError(null);
     try {
       await deleteAllData();
+      announceDataReplaced("tasks", "training");
       setConfirming(false);
       setDeleted(true);
       void queryClient.resetQueries();
@@ -112,6 +114,7 @@ export default function DangerZoneSection() {
               type="button"
               onClick={() => setConfirming(false)}
               disabled={deleting}
+              aria-label="Cancel deleting all data"
               className="btn btn-ghost btn-sm"
             >
               Cancel

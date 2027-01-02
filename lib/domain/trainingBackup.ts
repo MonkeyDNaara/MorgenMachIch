@@ -80,7 +80,9 @@ export function parseTrainingBackup(text: string): TrainingBackupParseResult {
     return refuse("This file isn't valid JSON.");
   }
   if (isRecord(raw) && raw.app === BACKUP_APP_NAME) {
-    return refuse('This is a backup of your tasks. Use "Restore from backup" for it.');
+    return refuse(
+      'This is a backup of your tasks. Restore it under "Tasks" in "Backup and restore".',
+    );
   }
   if (!isRecord(raw) || raw.app !== TRAINING_BACKUP_APP_NAME) {
     return refuse("This doesn't look like a MorgenMachIch training file.");

@@ -112,7 +112,7 @@ describe("DangerZoneSection on the API (#553)", () => {
   it("sends nothing on Cancel", async () => {
     setup();
     await openConfirm();
-    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(screen.getByRole("button", { name: "Cancel deleting all data" }));
     expect(api.writes()).toEqual([]);
   });
 

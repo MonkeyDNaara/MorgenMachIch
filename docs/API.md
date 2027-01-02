@@ -161,7 +161,7 @@ created, without an error; the next day tries again.
 - A label id that isn't the user's is `403 forbidden`; an unknown, malformed or another user's
   `{id}` is `404` (also for the counts).
 
-**Backup and data (#460).** The backup file is the same as the app's Settings → Export: a
+**Backup and data (#460).** The backup file is the same as the app's Settings → Backup and restore → Export backup: a
 versioned envelope `{ app: "morgenmachich", version: 4, exportedAt, data: { tasks, taskSeries,
 labels, settings, dashboardEntries } }` without ids of deleted rows and without the time zone. `GET /backup`
 returns it as is, with `Content-Disposition: attachment; filename="morgenmachich-backup-<date>.json"`,

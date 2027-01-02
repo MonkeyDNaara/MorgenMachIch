@@ -15,6 +15,8 @@ import { describeEntries } from "@/features/settings/lib/describeCounts";
 import { useDataCounts } from "@/hooks/useServerData";
 import { downloadTextFile } from "@/features/settings/lib/downloadFile";
 import { isTooLargeToImport } from "@/features/settings/lib/importSize";
+import { announceDataReplaced } from "@/features/settings/lib/dataReplaced";
+import { isTrainingFile } from "@/features/settings/lib/trainingFile";
 import {
   describeAccountWriteError,
   formatMegabytes,
@@ -59,15 +61,15 @@ function isEmpty(counts: BackupCounts): boolean {
 }
 
 /**
- * "Restore from backup" on /settings (#162). Flow: pick a file -> a file over the server's
- * limit is refused at once, otherwise it is parsed and validated as a whole (rejected with a
- * list of problems if anything is wrong) -> a preview compares the file with the account
- * now -> on confirm, the account is downloaded as a safety backup and then replaced on the
- * server in one transaction (`PUT /api/v1/backup`, #553). A safety backup above the import
- * limit needs a second confirm first (#662). Afterwards the whole query cache is reset, so
- * every screen loads the imported data.
+ * The restore of the "Tasks" block on /settings (#162). Flow: pick a file -> a file over the
+ * server's limit is refused at once, otherwise it is parsed and validated as a whole (rejected with
+ * a list of problems if anything is wrong) -> a preview compares the file with the account now -> on
+ * confirm, the account is downloaded as a safety backup and then replaced on the server in one
+ * transaction (`PUT /api/v1/backup`, #553). A safety backup above the import limit needs a second
+ * confirm first (#662). Afterwards the whole query cache is reset, so every screen loads the
+ * imported data.
  */
-export default function ImportSection() {
+export default function TaskImport({ isOwner = false }: { isOwner?: boolean }) {
   const queryClient = useQueryClient();
   const { data: currentCounts, isError: countsFailed, isPaused } = useDataCounts();
 
@@ -109,7 +111,15 @@ export default function ImportSection() {
     setStage(
       result.ok
         ? { kind: "preview", fileName: file.name, backup: result.backup, raw: JSON.parse(text) }
-        : { kind: "rejected", fileName: file.name, errors: result.errors },
+        : {
+            kind: "rejected",
+            fileName: file.name,
+            // Only the owner has a "Training" block to send them to.
+            errors:
+              isOwner && isTrainingFile(text)
+                ? ['This is a training file. Restore it under "Training" in "Backup and restore".']
+                : result.errors,
+          },
     );
     setInputKey((key) => key + 1);
   }
@@ -156,6 +166,7 @@ export default function ImportSection() {
       setCopyTooLarge(false);
       sent = true;
       const counts = await importBackup(stage.raw);
+      announceDataReplaced("tasks");
       const inFile = stage.backup.data.tasks.length;
       setStage({
         kind: "done",
@@ -191,14 +202,11 @@ export default function ImportSection() {
     currentCounts.dashboardEntries > 0;
 
   return (
-    <section className="flex flex-col gap-4 surface-panel p-4">
-      <div className="flex flex-col gap-1">
-        <h2 className="font-mono text-eyebrow text-muted uppercase">Restore from backup</h2>
-        <p className="text-xs text-subtle">
-          Import a backup file exported from this app. It replaces all tasks, recurring series and
-          labels in your account.
-        </p>
-      </div>
+    <div className="flex flex-col gap-3">
+      <p className="text-xs text-subtle">
+        Import a backup file exported from this app. It replaces all tasks, recurring series and
+        labels in your account.
+      </p>
 
       {stage.kind === "done" ? (
         <div className="flex flex-col gap-3">
@@ -215,7 +223,12 @@ export default function ImportSection() {
             {stage.safetyBackup === "tooLarge" &&
               " Your previous data was downloaded first, but that file is too large to be imported."}
           </p>
-          <button type="button" onClick={reset} className="btn btn-ghost btn-sm self-start">
+          <button
+            type="button"
+            onClick={reset}
+            aria-label="Done, tasks restore"
+            className="btn btn-ghost btn-sm self-start"
+          >
             Done
           </button>
         </div>
@@ -284,6 +297,13 @@ export default function ImportSection() {
                   type="button"
                   onClick={handleConfirm}
                   disabled={importing}
+                  aria-label={
+                    importing
+                      ? "Importing… tasks"
+                      : copyTooLarge
+                        ? "Replace anyway, tasks"
+                        : undefined
+                  }
                   className="btn btn-error btn-sm"
                 >
                   {importing
@@ -296,6 +316,7 @@ export default function ImportSection() {
                   type="button"
                   onClick={reset}
                   disabled={importing}
+                  aria-label="Cancel tasks restore"
                   className="btn btn-ghost btn-sm"
                 >
                   Cancel
@@ -307,6 +328,6 @@ export default function ImportSection() {
       )}
 
       {error && <ImportError error={error} />}
-    </section>
+    </div>
   );
 }

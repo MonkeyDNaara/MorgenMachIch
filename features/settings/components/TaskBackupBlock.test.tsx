@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import DataSection from "@/features/settings/components/DataSection";
+import TaskBackupBlock from "@/features/settings/components/TaskBackupBlock";
 import { downloadTextFile } from "@/features/settings/lib/downloadFile";
 import { MAX_IMPORT_BYTES } from "@/lib/constants/limits";
 import { makeLabel, makeTask } from "@/lib/test/factories";
@@ -26,12 +26,12 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
-function setup() {
+function setup(isOwner = false) {
   const { Wrapper } = apiWrapper(api);
-  render(<DataSection />, { wrapper: Wrapper });
+  render(<TaskBackupBlock isOwner={isOwner} />, { wrapper: Wrapper });
 }
 
-describe("DataSection on the API (#553)", () => {
+describe("TaskBackupBlock on the API (#553)", () => {
   it("shows the server's counts", async () => {
     setup();
     expect(await screen.findByText("1 task · 0 recurring series · 1 label")).toBeTruthy();
@@ -49,12 +49,12 @@ describe("DataSection on the API (#553)", () => {
   it("tells only the owner that training data is not in the backup (#597)", async () => {
     setup();
     await screen.findByText("1 task · 0 recurring series · 1 label");
-    expect(screen.queryByText(/not part of the backup/)).toBeNull();
+    expect(screen.queryByText(/not part of this backup/)).toBeNull();
     cleanup();
     api.training = { trainings: 1, workouts: 0, exercises: 0 };
-    setup();
+    setup(true);
     expect(
-      await screen.findByText(/sessions and exercises are not part of the backup/),
+      await screen.findByText(/sessions and exercises are not part of this backup/),
     ).toBeTruthy();
   });
 
@@ -91,7 +91,7 @@ describe("DataSection on the API (#553)", () => {
   );
 });
 
-describe("DataSection export size (#662)", () => {
+describe("TaskBackupBlock export size (#662)", () => {
   const exportBackup = async () => {
     await userEvent.click(screen.getByRole("button", { name: /Export backup/ }));
     await screen.findByText(/Last exported: (?!never)/);
@@ -126,7 +126,7 @@ describe("DataSection export size (#662)", () => {
   });
 });
 
-describe("DataSection last export (#564)", () => {
+describe("TaskBackupBlock last export (#564)", () => {
   it("says the date belongs to this browser and doesn't push for an export", async () => {
     setup();
     expect(await screen.findByText("Last exported: never (in this browser)")).toBeTruthy();

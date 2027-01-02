@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { onlineManager, type QueryClient } from "@tanstack/react-query";
-import ImportSection from "@/features/settings/components/ImportSection";
+import TaskImport from "@/features/settings/components/TaskImport";
 import { downloadTextFile } from "@/features/settings/lib/downloadFile";
 import { queryKeys } from "@/lib/api/queries";
 import { MAX_IMPORT_BYTES } from "@/lib/constants/limits";
@@ -43,7 +43,7 @@ afterEach(() => {
 function setup() {
   const wrapper = apiWrapper(api);
   client = wrapper.client;
-  const { container } = render(<ImportSection />, { wrapper: wrapper.Wrapper });
+  const { container } = render(<TaskImport />, { wrapper: wrapper.Wrapper });
   return container.querySelector<HTMLInputElement>('input[type="file"]')!;
 }
 
@@ -53,7 +53,7 @@ async function choose(input: HTMLInputElement, text: string, size?: number) {
   await userEvent.upload(input, file);
 }
 
-describe("ImportSection on the API (#553)", () => {
+describe("TaskImport on the API (#553)", () => {
   it("refuses a file above 5 MB before sending anything", async () => {
     const input = setup();
     await choose(input, backupText(["New"]), 6 * 1024 * 1024);
@@ -66,7 +66,7 @@ describe("ImportSection on the API (#553)", () => {
     const input = setup();
     await choose(input, backupText(["New"]));
     await screen.findByText(/In your account now:/);
-    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(screen.getByRole("button", { name: "Cancel tasks restore" }));
     expect(api.writes()).toEqual([]);
     expect(api.tasks.map((t) => t.title)).toEqual(["Old"]);
   });
@@ -223,7 +223,7 @@ describe("ImportSection on the API (#553)", () => {
   });
 });
 
-describe("ImportSection after a timeout (#564)", () => {
+describe("TaskImport after a timeout (#564)", () => {
   it("loads everything again and doesn't claim that nothing changed", async () => {
     const input = setup();
     const invalidate = vi.spyOn(client, "invalidateQueries");
@@ -254,7 +254,7 @@ describe("ImportSection after a timeout (#564)", () => {
   });
 });
 
-describe("ImportSection result and preview (#564)", () => {
+describe("TaskImport result and preview (#564)", () => {
   it("counts the tasks of the file apart from the upcoming ones the server adds", async () => {
     const input = setup();
     const real = api.fetch;
@@ -305,11 +305,11 @@ describe("ImportSection result and preview (#564)", () => {
   });
 });
 
-describe("ImportSection with a safety backup above 5 MB (#662)", () => {
+describe("TaskImport with a safety backup above 5 MB (#662)", () => {
   const replace = () =>
     userEvent.click(screen.getByRole("button", { name: "Replace everything with this file" }));
   const replaceAnyway = () =>
-    userEvent.click(screen.getByRole("button", { name: "Replace anyway" }));
+    userEvent.click(screen.getByRole("button", { name: "Replace anyway, tasks" }));
 
   beforeEach(() => {
     api.tasks = [makeTask({ title: "x".repeat(MAX_IMPORT_BYTES) })];
@@ -347,7 +347,7 @@ describe("ImportSection with a safety backup above 5 MB (#662)", () => {
     await preview();
     await replace();
     await screen.findByRole("alert");
-    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(screen.getByRole("button", { name: "Cancel tasks restore" }));
     await choose(document.querySelector<HTMLInputElement>('input[type="file"]')!, backupText([]));
     await screen.findByText(/In your account now:/);
     expect(screen.queryByRole("alert")).toBeNull();
@@ -384,7 +384,7 @@ describe("ImportSection with a safety backup above 5 MB (#662)", () => {
   });
 });
 
-describe("ImportSection with an older, indented file (#662)", () => {
+describe("TaskImport with an older, indented file (#662)", () => {
   it("imports it as before", async () => {
     const input = setup();
     await choose(input, JSON.stringify(JSON.parse(backupText(["New"])), null, 2));

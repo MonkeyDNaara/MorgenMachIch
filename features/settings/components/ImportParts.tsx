@@ -1,7 +1,7 @@
 import { Upload } from "lucide-react";
 import type { AccountWriteError } from "@/features/settings/lib/accountWriteError";
 
-/** What the two imports on /settings share: the backup (#162) and the training data (#637). */
+/** What the two restores on /settings share: the tasks (#162) and the training data (#637). */
 
 /**
  * A styled label instead of the native file button, whose text follows the browser language
@@ -38,7 +38,10 @@ export function ImportFilePicker({
 
 export function RejectedFile({ fileName, errors }: { fileName: string; errors: string[] }) {
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-error/40 bg-error/5 p-3">
+    <div
+      role="alert"
+      className="flex flex-col gap-2 rounded-lg border border-error/40 bg-error/5 p-3"
+    >
       <p className="text-xs font-medium text-error">
         Couldn&apos;t import {fileName} — nothing was changed.
       </p>
