@@ -40,6 +40,21 @@ export const importBackup = (backup: unknown): Promise<DataCounts> =>
     timeoutMs: ACCOUNT_TIMEOUT_MS,
   });
 
+const TrainingCountsSchema = z.object({
+  trainings: z.number().int(),
+  workouts: z.number().int(),
+  exercises: z.number().int(),
+});
+export type TrainingCounts = z.infer<typeof TrainingCountsSchema>;
+
+/** Replaces all training data with the file's JSON (#637); answers the counts. */
+export const importTrainingBackup = (file: unknown): Promise<TrainingCounts> =>
+  apiRequest(TrainingCountsSchema, "/api/v1/training/backup", {
+    method: "PUT",
+    body: file,
+    timeoutMs: ACCOUNT_TIMEOUT_MS,
+  });
+
 export const deleteAllData = (): Promise<void> =>
   apiRequest(z.undefined(), "/api/v1/data?confirm=delete-all-data", {
     method: "DELETE",

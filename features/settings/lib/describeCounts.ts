@@ -1,4 +1,4 @@
-import type { DataCounts } from "@/lib/api/data";
+import type { DataCounts, TrainingCounts } from "@/lib/api/data";
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -10,11 +10,11 @@ export const joinWords = (words: string[]): string =>
 export const hasTrainingCounts = (counts: DataCounts): boolean => counts.trainings !== undefined;
 
 /** True when the account holds any training data (#636). */
-export const hasTrainingData = (counts: DataCounts): boolean =>
+export const hasTrainingData = (counts: Partial<TrainingCounts>): boolean =>
   [counts.trainings, counts.workouts, counts.exercises].some((n) => (n ?? 0) > 0);
 
 /** ["1 training", "3 sessions", "2 exercises"] */
-export const describeTrainingCounts = (counts: DataCounts): string[] => [
+export const describeTrainingCounts = (counts: Partial<TrainingCounts>): string[] => [
   plural(counts.trainings ?? 0, "training", "trainings"),
   plural(counts.workouts ?? 0, "session", "sessions"),
   plural(counts.exercises ?? 0, "exercise", "exercises"),
