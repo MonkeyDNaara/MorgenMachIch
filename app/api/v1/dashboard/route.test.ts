@@ -9,13 +9,14 @@ import { createTestDb, createTestUser } from "@/server/test/db";
 import { newSeries, newTask } from "@/server/test/fixtures";
 
 /**
- * The dashboard routes (#426) against PGlite, with a fake session and a fake key whose name and
- * scopes a test chooses. One file for all route modules, so they share one database.
+ * The dashboard routes (#426) against PGlite, with a fake owner id, a fake session and a fake key
+ * whose name and scopes a test chooses. One file for all route modules, so they share one database.
  */
 const SECRET = `mmi_${"a".repeat(43)}`;
 const state = vi.hoisted(() => ({
   db: null as unknown,
   userId: null as string | null,
+  ownerId: null as string | null,
   keyName: "manager-agent",
   scopes: [] as string[],
 }));
@@ -45,6 +46,7 @@ vi.mock("@/server/api/handle", async () => {
     }),
   };
 });
+vi.mock("@/server/auth/isOwner", () => ({ getOwnerId: () => state.ownerId }));
 
 const range = await import("@/app/api/v1/dashboard/route");
 const review = await import("@/app/api/v1/dashboard/[date]/review/route");
@@ -54,6 +56,7 @@ const waiting = await import("@/app/api/v1/dashboard/waiting/route");
 const entries = await import("@/app/api/v1/dashboard/entries/route");
 const entry = await import("@/app/api/v1/dashboard/entries/[id]/route");
 const decision = await import("@/app/api/v1/dashboard/entries/[id]/decision/route");
+const unknown = await import("@/app/api/v1/[...path]/route");
 
 let db: Database;
 let close: () => Promise<void>;
@@ -70,9 +73,15 @@ beforeEach(async () => {
   state.scopes = ["read", "dashboard:write"];
 });
 
+/** The signed-in user is also the owner, unless a test sets `state.ownerId` itself. */
+function actAs(userId: string) {
+  state.userId = userId;
+  state.ownerId = userId;
+}
+
 async function signIn(): Promise<Services> {
   const userId = await createTestUser(db);
-  state.userId = userId;
+  actAs(userId);
   const user = services({ db, userId, source: "ui" });
   await user.updateSettings({ timeZone: "Europe/Berlin" });
   return user;
@@ -346,7 +355,7 @@ describe("replacing the lists (#426)", () => {
     await suggest([create("old")]);
     const other = await signIn();
     const foreign = await other.createTask(newTask());
-    state.userId = api.ctx.userId;
+    actAs(api.ctx.userId);
     const refused = await suggest([create("new"), move("m", foreign.id)]);
     expect(refused.status).toBe(422);
     expect(refused.error.details.issues[0].path).toBe("items.1.taskId");
@@ -381,7 +390,7 @@ describe("replacing the lists (#426)", () => {
   });
 
   it("needs a saved time zone", async () => {
-    state.userId = await createTestUser(db);
+    actAs(await createTestUser(db));
     const refused = await suggest([create("a")]);
     expect(refused.status).toBe(422);
     expect(refused.error.details.issues[0].path).toBe("timeZone");
@@ -416,6 +425,103 @@ describe("control characters in a suggestion (#665)", () => {
       .from(dashboardEntries)
       .where(eq(dashboardEntries.userId, api.ctx.userId));
     expect([row.state, row.taskId]).toEqual(["open", null]);
+  });
+});
+
+describe("owner only (#673)", () => {
+  const params = { date: "2026-12-31" };
+  const daily = { body: "x" };
+  const query = "?from=2026-12-31&to=2026-12-31";
+  /** Every route once, with a request that works for the owner: `id` is a note, `item` a suggestion. */
+  const routes = (id: string, item: string) => [
+    { name: "range", route: range.GET, method: "GET", query },
+    { name: "review", route: review.PUT, method: "PUT", params, body: daily },
+    { name: "learning", route: learning.PUT, method: "PUT", params, body: daily },
+    {
+      name: "create",
+      route: entries.POST,
+      method: "POST",
+      body: { date: params.date, kind: "note", body: "x" },
+    },
+    {
+      name: "decision",
+      route: decision.POST,
+      method: "POST",
+      params: { id: item },
+      body: { decision: "accept" },
+      sessionOnly: true,
+    },
+    { name: "suggestions", route: suggestions.PUT, method: "PUT", body: { items: [create("b")] } },
+    { name: "waiting", route: waiting.PUT, method: "PUT", body: { items: [check("c")] } },
+    { name: "delete", route: entry.DELETE, method: "DELETE", params: { id } },
+  ];
+
+  /** One note and one open suggestion of the signed-in user. */
+  async function seed() {
+    const body = { date: params.date, kind: "note", body: "Mine" };
+    const note = (await call(entries.POST, "POST", { body })).data as DashboardEntry;
+    const [item] = (await suggest([create("a")], "session")).data as DashboardEntry[];
+    return routes(note.id, item.id);
+  }
+  const rows = () => db.select().from(dashboardEntries).orderBy(dashboardEntries.id);
+  const notFound = async () => (await (await unknown.GET()).json()).error;
+
+  /** Every route answers like an unknown path, with a session and with a key, and no row changes. */
+  async function expectUnknown(all: ReturnType<typeof routes>) {
+    const before = await rows();
+    const expected = await notFound();
+    for (const { name, route, method, sessionOnly, ...options } of all) {
+      const attempts: CallOptions[] = [options, { ...options, query: "?nope=1" }];
+      if ("body" in options) attempts.push({ ...options, body: { nope: true } });
+      for (const attempt of attempts) {
+        for (const via of sessionOnly ? (["session"] as const) : (["session", "key"] as const)) {
+          const result = await call(route, method, { ...attempt, via });
+          expect(result.status, `${name} ${via}`).toBe(404);
+          expect(result.error, `${name} ${via}`).toEqual(expected);
+        }
+      }
+    }
+    expect(await rows()).toEqual(before);
+    expect(await db.$count(tasks, eq(tasks.userId, state.userId!))).toBe(0);
+  }
+
+  it("answers the owner on every route, with the session and with a key", async () => {
+    for (const via of ["session", "key"] as const) {
+      await signIn();
+      for (const { name, route, method, sessionOnly, ...options } of await seed()) {
+        const { status } = await call(route, method, {
+          ...options,
+          via: sessionOnly ? "session" : via,
+        });
+        expect([200, 201, 204], `${name} ${via}`).toContain(status);
+      }
+    }
+  });
+
+  it("answers another user like an unknown path and stores nothing", async () => {
+    const mine = await seed();
+    const ownerId = state.ownerId;
+    await signIn();
+    const own = await seed();
+    state.ownerId = ownerId;
+    await expectUnknown(mine);
+    await expectUnknown(own);
+  });
+
+  it("answers every user like an unknown path while no owner is configured", async () => {
+    const own = await seed();
+    state.ownerId = null;
+    await expectUnknown(own);
+  });
+
+  it("checks the owner before the name of the key", async () => {
+    const [, ...writes] = await seed();
+    state.ownerId = null;
+    state.keyName = "n8n";
+    for (const { name, route, method, sessionOnly, ...options } of writes) {
+      if (sessionOnly) continue;
+      expect((await call(route, method, { ...options, via: "key" })).status, name).toBe(404);
+    }
   });
 });
 

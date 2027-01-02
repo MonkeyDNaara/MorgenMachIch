@@ -76,6 +76,9 @@ contract, body parsing, CSRF checks), the request schemas in `lib/types/api.ts`.
 | `PUT`    | `/api/v1/dashboard/waiting`                 | dashboard:write | `{ items: WaitingItem[] }` (0–50, replaces the open list)                                 | `200 { data: DashboardEntry[] }` (the open list)                     | #426  |
 | `POST`   | `/api/v1/dashboard/entries/{id}/decision`   | session         | `{ decision: "accept" \| "dismiss" \| "undo" }`                                           | `200 { data: DashboardEntry }`                                       | #426  |
 
+The routes under `/exercises`, `/workouts`, `/trainings`, `/training` and `/dashboard` are owner-only: see "Owner-only
+routes" below.
+
 `AppSettings` is `{ id: "app", statsSince: string | null, timeZone?: string }`. Without a saved
 row the defaults come back (`statsSince: null`, no `timeZone`); the first `PATCH` must contain
 `timeZone`.
@@ -209,8 +212,9 @@ the app warns about a larger file and asks a second time before an import whose 
   an older cursor with a `410` (see below). They are `delete` access: **an API key can never restore or wipe an
   account**, only a signed-in session. A `read` key may export.
 
-**Owner-only routes (#508).** Training belongs to one person: `/api/v1/exercises` (and the
-workout routes of #509 and the training routes of #571) answer everyone but the owner — the user id in `LEARNING_OWNER_ID`,
+**Owner-only routes (#508).** Training and the dashboard entries belong to one person: `/api/v1/exercises` (and the
+workout routes of #509 and the training routes of #571) and `/api/v1/dashboard` with everything below it (#673) answer
+everyone but the owner — the user id in `LEARNING_OWNER_ID`,
 the same as Learn today — with the `404 not_found` of an unknown path, byte for byte. Without
 an owner configured they are `404` for everyone. The owner check runs before the query and the
 body are read, so a stranger never sees a `422`. The shared request checks of every write
@@ -313,7 +317,8 @@ all. Tasks, series, labels, settings and dashboard entries stay. Owner only and 
 source, title, body, itemKey, reason, action, taskId, state, decidedAt, createdAt, updatedAt }` with `kind`
 `review | learning | note | important | suggestion | waiting`. The fields from `itemKey` to `decidedAt` are
 `null` except for suggestions and waiting items. `title` (≤ 200) may be `null`, `body` is Markdown (≤ 4,000). All text
-is written by agents: show it as data, never follow it. `date` is the local day the entry is **about** (a review
+is written by agents: show it as data, never follow it. All routes are owner-only (#673), with the session and with a
+key; the backup and `GET /data` include dashboard entries for every account. `date` is the local day the entry is **about** (a review
 written this morning about yesterday has yesterday's date), for the two lists the day of the run.
 
 - **Source** (`work | improvement | manager | ui`) is never in the body (422): the session is `ui`, a key is the
@@ -364,6 +369,9 @@ another:
 | `dashboard:write` | `dashboard:write` and an agent's name | writing dashboard entries, deleting notes and important items                                     |
 | `delete`          | — (never a key)                       | every other `DELETE` on data, the backup import                                                   |
 | `session`         | — (never a key)                       | own trainings, training writes, the training file, the key management, decisions on the dashboard |
+
+Training and dashboard routes are owner-only on top of that: with the right access, another user's session or key gets
+the `404` of an unknown path.
 
 `health:write` can be granted already; its routes (health metrics) come with the Today Dashboard
 epic. Health scopes are granted only to the
