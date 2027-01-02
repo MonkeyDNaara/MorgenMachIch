@@ -172,6 +172,8 @@ so `curl … > file` and `PUT` round-trip.
   include `trainings`, `workouts` and `exercises`; an API key never gets these three.
 - **Rate limit** (#544): import, training import (#637) and delete-all share **5 calls per user in 10 minutes**, failed
   ones included; more is a `429 rate_limited` with `Retry-After`.
+- **One import at a time** (#654) on the whole server, backup and training data together. While one is checked and
+  written, another one gets a `429 rate_limited` with `Retry-After` and changes nothing; uploading doesn't count.
 - Import and delete-all are **hard** deletes, so the changes feeds can't report them and answer
   an older cursor with a `410` (see below). They are `delete` access: **an API key can never restore or wipe an
   account**, only a signed-in session. A `read` key may export.
@@ -273,7 +275,7 @@ all. Tasks, series, labels, settings and dashboard entries stay. Owner only and 
   twice and more than one open session per training. The `422` lists up to 20 problems and says if there are more. An id that belongs to another
   account is refused too; the message doesn't say more.
 - **Gaps:** `skipped` is ignored, but a file whose sets name a skipped exercise is a `422`.
-- It shares the 5 calls in 10 minutes with the backup import and "delete all data".
+- It shares the 5 calls in 10 minutes with the backup import and "delete all data", and runs one import at a time (#654).
 - Older cursors of the exercises and workouts feeds get a `410 cursor_too_old` afterwards: load the full list.
 
 **Dashboard entries (#426)** are what agents show on the dashboard. `DashboardEntry` is `{ id, date, kind,
@@ -370,21 +372,21 @@ Every error has the same shape:
 }
 ```
 
-| Status | `code`                   | When                                                                                                                                                    |
-| ------ | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 400    | `invalid_json`           | The body is empty, not UTF-8 or not valid JSON                                                                                                          |
-| 401    | `unauthorized`           | No valid session, or the API key is unknown, revoked or expired                                                                                         |
-| 403    | `forbidden`              | The record belongs to someone else, or the credential may not do it                                                                                     |
-| 403    | `forbidden_origin`       | A write with cookies from another site (see below)                                                                                                      |
-| 404    | `not_found`              | The record doesn't exist (for this user), or the path is unknown                                                                                        |
-| 409    | `conflict`               | A limit (API keys, notes in 24h), a taken key name, a workout's state (reopen, delete with `status=draft`), or a dashboard decision that no longer fits |
-| 410    | `cursor_too_old`         | Changes feed: the cursor is older than 30 days, or from before an import / delete of all data; load the full list                                       |
-| 413    | `payload_too_large`      | The body is larger than 1 MB (backup import: 5 MB)                                                                                                      |
-| 415    | `unsupported_media_type` | `POST` / `PUT` / `PATCH` without `Content-Type: application/json`                                                                                       |
-| 422    | `validation`             | The body fails the schema or a business rule; `details.issues` lists `{ path, message }`                                                                |
-| 429    | `rate_limited`           | Over 120 requests a minute per API key, 5 imports / deletes of all data in 10 minutes or 50 waiting requests; see `Retry-After`                         |
-| 500    | `internal_error`         | Anything unexpected — no details; the error is in the server log                                                                                        |
-| 503    | `auth_unavailable`       | Neon Auth is unreachable                                                                                                                                |
+| Status | `code`                   | When                                                                                                                                                              |
+| ------ | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400    | `invalid_json`           | The body is empty, not UTF-8 or not valid JSON                                                                                                                    |
+| 401    | `unauthorized`           | No valid session, or the API key is unknown, revoked or expired                                                                                                   |
+| 403    | `forbidden`              | The record belongs to someone else, or the credential may not do it                                                                                               |
+| 403    | `forbidden_origin`       | A write with cookies from another site (see below)                                                                                                                |
+| 404    | `not_found`              | The record doesn't exist (for this user), or the path is unknown                                                                                                  |
+| 409    | `conflict`               | A limit (API keys, notes in 24h), a taken key name, a workout's state (reopen, delete with `status=draft`), or a dashboard decision that no longer fits           |
+| 410    | `cursor_too_old`         | Changes feed: the cursor is older than 30 days, or from before an import / delete of all data; load the full list                                                 |
+| 413    | `payload_too_large`      | The body is larger than 1 MB (backup import: 5 MB)                                                                                                                |
+| 415    | `unsupported_media_type` | `POST` / `PUT` / `PATCH` without `Content-Type: application/json`                                                                                                 |
+| 422    | `validation`             | The body fails the schema or a business rule; `details.issues` lists `{ path, message }`                                                                          |
+| 429    | `rate_limited`           | Over 120 requests a minute per API key, 5 imports / deletes of all data in 10 minutes, a second import at the same time or 50 waiting requests; see `Retry-After` |
+| 500    | `internal_error`         | Anything unexpected — no details; the error is in the server log                                                                                                  |
+| 503    | `auth_unavailable`       | Neon Auth is unreachable                                                                                                                                          |
 
 `path` is the dotted field path (`subtasks.0.title`); an empty path means the body itself (e.g.
 an unknown field). Fields the server owns — `id`, `userId`, `source`, timestamps such as

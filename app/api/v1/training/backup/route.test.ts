@@ -6,6 +6,7 @@ import { MAX_IMPORT_BYTES } from "@/lib/constants/limits";
 import { appSettings, exercises, trainingExercises, trainings, workouts } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
 import { services } from "@/server/services";
+import { runImport } from "@/server/api/importSlot";
 import { createTestDb, createTestUser } from "@/server/test/db";
 import { newSet, newTask, newTraining, newWorkout } from "@/server/test/fixtures";
 
@@ -523,6 +524,16 @@ describe("access to the import (#637)", () => {
     expect(limited.status).toBe(429);
     expect(limited.headers.get("Retry-After")).toBeTruthy();
   });
+});
+
+it("shares one import at a time with the task import (#654)", async () => {
+  const file = await exported();
+  let finish = () => {};
+  const running = runImport(() => new Promise<void>((resolve) => (finish = resolve)));
+  expect((await put(file)).status).toBe(429);
+  finish();
+  await running;
+  expect((await put(file)).status).toBe(200);
 });
 
 describe("access (#636)", () => {
