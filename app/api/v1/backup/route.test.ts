@@ -6,6 +6,7 @@ import { makeSeries } from "@/lib/test/factories";
 import { DEFAULT_APP_SETTINGS } from "@/lib/types";
 import type { Database } from "@/server/db/types";
 import { services } from "@/server/services";
+import { importSlot, runImport } from "@/server/api/importSlot";
 import { createTestDb, createTestUser } from "@/server/test/db";
 
 /**
@@ -309,6 +310,51 @@ describe("rate limit and caps (#544)", () => {
       },
     ]);
     expect(await counts()).toEqual(before);
+  });
+});
+
+describe("one import at a time (#654)", () => {
+  it("refuses an import of any account while one runs, changes nothing, then takes the next", async () => {
+    await importFile(sampleFile());
+    const before = await counts();
+    let finish = () => {};
+    const running = runImport(() => new Promise<void>((resolve) => (finish = resolve)));
+
+    const refused = await importFile(JSON.stringify({ broken: true }));
+    expect(refused.status).toBe(429);
+    expect((await refused.json()).error.code).toBe("rate_limited");
+    expect(Number(refused.headers.get("Retry-After"))).toBeGreaterThan(0);
+    expect(await counts()).toEqual(before);
+
+    finish();
+    await running;
+    expect((await importFile(sampleFile())).status).toBe(200);
+  });
+
+  it("is free again after a failed import", async () => {
+    expect((await importFile(JSON.stringify({ broken: true }))).status).toBe(422);
+    expect(importSlot.size()).toBe(0);
+    expect((await importFile(sampleFile())).status).toBe(200);
+  });
+
+  it("doesn't hold up others while a file is still uploading", async () => {
+    let upload!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({
+      start: (controller) => void (upload = controller),
+    });
+    const slow = backupRoute.PUT(
+      new Request(BACKUP, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body,
+        duplex: "half",
+      } as RequestInit),
+      noParams,
+    );
+    expect((await importFile(sampleFile())).status).toBe(200);
+    upload.enqueue(new TextEncoder().encode(sampleFile()));
+    upload.close();
+    expect((await slow).status).toBe(200);
   });
 });
 
