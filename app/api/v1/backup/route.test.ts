@@ -229,7 +229,7 @@ describe("PUT /api/v1/backup", () => {
     file.data.tasks = Array.from({ length: 30 }, () => ({ title: "x" }));
     const issues = await issuesOf(await importFile(JSON.stringify(file)));
     expect(issues).toHaveLength(21);
-    expect(issues[20].message).toBe("…and 10 more problems.");
+    expect(issues[20].message).toBe("…and more problems.");
   });
 
   it("answers 422 (not 500) for an invalid series start date", async () => {

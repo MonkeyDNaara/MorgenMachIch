@@ -1,3 +1,4 @@
+import { TASK_LABELS_MAX, TASK_SUBTASKS_MAX } from "@/lib/constants/limits";
 import { z } from "zod";
 import {
   ExerciseKindSchema,
@@ -86,8 +87,8 @@ export const TaskCreateBodySchema = z
     priority: PrioritySchema.default("none"),
     dueDate: DueDateSchema.default(null),
     allDay: z.boolean().default(false),
-    labelIds: z.array(z.string()).default([]),
-    subtasks: z.array(SubtaskCreateSchema).default([]),
+    labelIds: z.array(z.string()).max(TASK_LABELS_MAX).default([]),
+    subtasks: z.array(SubtaskCreateSchema).max(TASK_SUBTASKS_MAX).default([]),
   })
   .strict();
 export type TaskCreateBody = z.infer<typeof TaskCreateBodySchema>;
@@ -101,8 +102,8 @@ export const TaskPatchBodySchema = z
     priority: PrioritySchema,
     dueDate: DueDateSchema,
     allDay: z.boolean(),
-    labelIds: z.array(z.string()),
-    subtasks: z.array(SubtaskPatchSchema),
+    labelIds: z.array(z.string()).max(TASK_LABELS_MAX),
+    subtasks: z.array(SubtaskPatchSchema).max(TASK_SUBTASKS_MAX),
   })
   .partial()
   .strict();

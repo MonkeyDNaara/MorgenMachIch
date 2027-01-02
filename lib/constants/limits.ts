@@ -6,3 +6,12 @@ export const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
 
 /** Rows a training file may have to be imported (#636); its size limit is `MAX_IMPORT_BYTES`. */
 export const TRAINING_IMPORT_MAX = { trainings: 500, exercises: 500, workouts: 5_000 } as const;
+
+/**
+ * Items per task (and per series in a backup file) that come in through the API or a file (#651).
+ * Every list in a request schema needs a limit: Zod checks it before the items, and describing
+ * the problems of each item costs far more memory than the body itself. Not in `TaskSchema`, which
+ * also reads stored rows: a task above the limit would disappear from the app.
+ */
+export const TASK_SUBTASKS_MAX = 500;
+export const TASK_LABELS_MAX = 200;

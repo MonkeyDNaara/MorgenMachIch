@@ -105,6 +105,7 @@ are stored as none, and `notes` is then missing in the answer (#564).
   `labelIds: []`, `subtasks: []`. Subtasks are `{ title, done? }` — the server assigns the ids.
   `status`, `seriesId`, `sortOrder`, `completedAt` and timestamps are refused (422): a new task is
   open, lands at the bottom of the Backlog, and occurrences belong to their series.
+- At most 500 subtasks and 200 labels per task (`422` above, #651).
 - **Patch** takes any subset. `labelIds` and `subtasks` replace the old lists; a subtask with an
   `id` keeps it, one without gets a new id. `completedAt` is the server's: set when the task
   becomes `done`, kept while it stays done, cleared otherwise.
@@ -159,10 +160,11 @@ so `curl … > file` and `PUT` round-trip.
   the same file can go into any number of accounts. Older formats (v1 to v3) are accepted. `dashboardEntries` (#426) has reviews, learning, notes and
   important items, never suggestions or waiting items; those stay as they are, and a file without the list
   leaves all entries alone. A
-  broken file is a `422` with one issue per problem (`path: ""`, at most 20 plus a summary
-  line) — the messages of the app's import preview. Without a saved time zone it is a `422`
+  broken file is a `422` with one issue per problem (`path: ""`, at most 20 plus a line
+  that there are more) — the messages of the app's import preview. Without a saved time zone it is a `422`
   with the path `timeZone`. Up to 5 MB (`413` above) and at most 5,000 tasks, 500 series,
-  200 labels and 5,000 dashboard entries per file, notes up to 10,000 characters (`422` above, #544).
+  200 labels and 5,000 dashboard entries per file, notes up to 10,000 characters (`422` above, #544), 500 subtasks
+  and 200 labels per task or series (#651).
 - **Data** (`GET /data`) answers `DataCounts`, `{ tasks, taskSeries, labels, dashboardEntries, dashboardItems }`: it counts what the user sees (deleted rows don't count) — the numbers of
   the delete dialog. `dashboardEntries` is what a backup holds, `dashboardItems` the suggestions and waiting items (#426). **Delete all** needs `?confirm=delete-all-data` (anything else is a `422`
   with the path `confirm`); the saved time zone stays, the stats start date is reset.
@@ -268,7 +270,7 @@ all. Tasks, series, labels, settings and dashboard entries stay. Owner only and 
 - **Ids stay the same**, unlike in the backup import, so a reader that knows a session by its id finds it again.
 - **Everything is checked before anything is written:** format, limits (5 MB → `413`; 5,000 sessions, 500 trainings,
   500 exercises → `422`), every row, references (an exercise or training that isn't in the file), names used
-  twice and more than one open session per training. The `422` lists up to 20 problems. An id that belongs to another
+  twice and more than one open session per training. The `422` lists up to 20 problems and says if there are more. An id that belongs to another
   account is refused too; the message doesn't say more.
 - **Gaps:** `skipped` is ignored, but a file whose sets name a skipped exercise is a `422`.
 - It shares the 5 calls in 10 minutes with the backup import and "delete all data".

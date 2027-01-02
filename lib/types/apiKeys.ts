@@ -57,6 +57,7 @@ export const ApiKeyCreateBodySchema = z
     scopes: z
       .array(ApiKeyScopeSchema)
       .min(1, "Choose at least one scope")
+      .max(ApiKeyScopeSchema.options.length)
       .refine((scopes) => new Set(scopes).size === scopes.length, "Each scope only once"),
     source: ApiKeySourceSchema,
     expiresInDays: z
