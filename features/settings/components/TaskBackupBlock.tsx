@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Download } from "lucide-react";
 import { downloadBackup } from "@/lib/api/data";
 import { backupFileName } from "@/lib/domain/backup";
@@ -46,10 +46,21 @@ export default function TaskBackupBlock({ isOwner = false }: { isOwner?: boolean
   /** Whether the last exported file is above the import limit. */
   const [tooLarge, setTooLarge] = useState(false);
 
-  useEffect(() => subscribeDataReplaced("tasks", () => setTooLarge(false)), []);
+  /** Imports and deletes so far: an export that one of them overtakes has nothing left to say. */
+  const replaced = useRef(0);
+
+  useEffect(
+    () =>
+      subscribeDataReplaced("tasks", () => {
+        replaced.current += 1;
+        setTooLarge(false);
+      }),
+    [],
+  );
 
   async function handleExport() {
     if (exporting) return;
+    const replacedBefore = replaced.current;
     setExporting(true);
     setError(null);
     setTooLarge(false);
@@ -58,7 +69,7 @@ export default function TaskBackupBlock({ isOwner = false }: { isOwner?: boolean
       const now = new Date();
       downloadTextFile(fileName ?? backupFileName(now), text);
       writeLastExportedAt(now.toISOString());
-      setTooLarge(isTooLargeToImport(text));
+      if (replaced.current === replacedBefore) setTooLarge(isTooLargeToImport(text));
     } catch (err) {
       // Same rule as import / delete-all (#554): offline, 401, 403, 429 keep the API's message.
       setError(describeAccountWriteError(err, "Couldn't export your data — try again.").message);
@@ -117,7 +128,11 @@ export default function TaskBackupBlock({ isOwner = false }: { isOwner?: boolean
           {formatMegabytes(MAX_IMPORT_BYTES)}.
         </p>
       )}
-      {error && <p className="text-xs text-error">{error}</p>}
+      {error && (
+        <p role="alert" className="text-xs text-error">
+          {error}
+        </p>
+      )}
 
       <TaskImport isOwner={isOwner} />
     </div>

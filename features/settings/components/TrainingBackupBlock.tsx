@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Download } from "lucide-react";
 import TrainingImport from "@/features/settings/components/TrainingImport";
 import { downloadTrainingBackup } from "@/lib/api/data";
@@ -24,10 +24,21 @@ export default function TrainingBackupBlock() {
   /** What to know about the last file. */
   const [notes, setNotes] = useState<TrainingFileNotes | null>(null);
 
-  useEffect(() => subscribeDataReplaced("training", () => setNotes(null)), []);
+  /** Imports and deletes so far: an export that one of them overtakes has nothing left to say. */
+  const replaced = useRef(0);
+
+  useEffect(
+    () =>
+      subscribeDataReplaced("training", () => {
+        replaced.current += 1;
+        setNotes(null);
+      }),
+    [],
+  );
 
   async function handleExport() {
     if (exporting) return;
+    const replacedBefore = replaced.current;
     setExporting(true);
     setError(null);
     setNotes(null);
@@ -36,7 +47,7 @@ export default function TrainingBackupBlock() {
       // First, so a broken answer isn't saved as a copy.
       const fileNotes = trainingFileNotes(text);
       downloadTextFile(fileName ?? backupFileName(new Date(), "training"), text);
-      setNotes(fileNotes);
+      if (replaced.current === replacedBefore) setNotes(fileNotes);
     } catch (err) {
       setError(
         describeAccountWriteError(err, "Couldn't export your training data — try again.").message,

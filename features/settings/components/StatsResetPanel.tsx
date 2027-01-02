@@ -107,6 +107,7 @@ export default function StatsResetPanel() {
             <button
               type="button"
               onClick={() => setConfirming(false)}
+              aria-label="Cancel stats reset"
               className="btn btn-ghost btn-sm"
             >
               Cancel

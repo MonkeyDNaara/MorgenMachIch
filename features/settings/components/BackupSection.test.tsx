@@ -213,3 +213,67 @@ describe("BackupSection names (#670)", () => {
     expect(names).toContain("Cancel training restore");
   });
 });
+
+/** Keeps back the next request of `method` to `path` until the returned function is called. */
+function delayNext(method: string, path: string): () => void {
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let waiting = true;
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (waiting && url === `/api/v1${path}` && (init?.method ?? "GET") === method) {
+      waiting = false;
+      await gate;
+    }
+    return api.fetch(url, init);
+  });
+  return release;
+}
+
+describe("BackupSection with an export overtaken by an import (#670)", () => {
+  it.each([
+    ["Tasks", "/backup", "Export backup"],
+    ["Training", "/training/backup", "Export training"],
+  ] as const)("says nothing about the old %s data", async (name, path, exportName) => {
+    setup();
+    const release = delayNext("GET", path);
+    const button = block(name).getByRole<HTMLButtonElement>("button", { name: exportName });
+    await waitFor(() => expect(button.disabled).toBe(false));
+    await userEvent.click(button);
+    // The import reads its own safety copy, which isn't kept back.
+    await startImport(name);
+    await confirmImport(name);
+    await block(name).findByText(/^Import complete/);
+    release();
+    await waitFor(() => expect(button.textContent).toBe(exportName));
+    expect(notices()).toEqual({ tasks: false, training: false });
+  });
+});
+
+describe("BackupSection names while busy (#670)", () => {
+  it.each([
+    ["Tasks", "/backup", "Export backup", "Exporting… tasks"],
+    ["Training", "/training/backup", "Export training", "Exporting… training"],
+  ] as const)("names the block of a running %s export", async (name, path, exportName, busy) => {
+    setup();
+    const release = delayNext("GET", path);
+    const button = block(name).getByRole<HTMLButtonElement>("button", { name: exportName });
+    await waitFor(() => expect(button.disabled).toBe(false));
+    await userEvent.click(button);
+    expect(block(name).getByRole("button", { name: busy })).toBe(button);
+    release();
+    await waitFor(() => expect(button.textContent).toBe(exportName));
+  });
+
+  it.each([
+    ["Tasks", "/backup", "Importing… tasks"],
+    ["Training", "/training/backup", "Importing… training data"],
+  ] as const)("names the block of a running %s import", async (name, path, busy) => {
+    setup();
+    await startImport(name);
+    const release = delayNext("PUT", path);
+    await confirmImport(name);
+    expect(await block(name).findByRole("button", { name: busy })).toBeTruthy();
+    release();
+    await block(name).findByText(/^Import complete/);
+  });
+});

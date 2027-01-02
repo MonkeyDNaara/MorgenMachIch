@@ -38,7 +38,10 @@ export function ImportFilePicker({
 
 export function RejectedFile({ fileName, errors }: { fileName: string; errors: string[] }) {
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-error/40 bg-error/5 p-3">
+    <div
+      role="alert"
+      className="flex flex-col gap-2 rounded-lg border border-error/40 bg-error/5 p-3"
+    >
       <p className="text-xs font-medium text-error">
         Couldn&apos;t import {fileName} — nothing was changed.
       </p>

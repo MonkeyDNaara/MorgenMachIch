@@ -114,6 +114,7 @@ export default function DangerZoneSection() {
               type="button"
               onClick={() => setConfirming(false)}
               disabled={deleting}
+              aria-label="Cancel deleting all data"
               className="btn btn-ghost btn-sm"
             >
               Cancel
