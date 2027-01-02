@@ -368,6 +368,9 @@ whole server**, for all users together. Further ones wait in the order they arri
 is a `429 rate_limited` with `Retry-After`. The changes feed (`?updatedSince=`) and all other requests don't count,
 so a client that reads often should use the feed.
 
+A complete read may run for **60 seconds**, counted from its start; waiting for its turn doesn't count (#663). A longer
+one is answered with `503 timeout`, and the next waiting read starts. The app doesn't send it again by itself.
+
 ### Success responses
 
 - `200 { "data": … }`, plus `"meta": { … }` where a list needs it (e.g. the changes feed, #456)
@@ -404,6 +407,7 @@ Every error has the same shape:
 | 429    | `rate_limited`           | Over 120 requests a minute per API key, 5 imports / deletes of all data in 10 minutes, a second import at the same time, 50 waiting requests or 50 waiting complete reads; see `Retry-After` |
 | 500    | `internal_error`         | Anything unexpected — no details; the error is in the server log                                                                                                                             |
 | 503    | `auth_unavailable`       | Neon Auth is unreachable                                                                                                                                                                     |
+| 503    | `timeout`                | A complete read ran for more than 60 seconds                                                                                                                                                 |
 
 `path` is the dotted field path (`subtasks.0.title`); an empty path means the body itself (e.g.
 an unknown field). Fields the server owns — `id`, `userId`, `source`, timestamps such as
