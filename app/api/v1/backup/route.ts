@@ -5,16 +5,20 @@ import { runImport } from "@/server/api/importSlot";
 import { ok, readText } from "@/server/api/json";
 import { MAX_IMPORT_BYTES } from "@/lib/constants/limits";
 import { readQuery } from "@/server/api/query";
+import { runFullRead } from "@/server/api/readSlot";
 import { ValidationError } from "@/server/services/errors";
 
 /**
  * `GET /api/v1/backup` (#460): the whole account as a backup file — the raw envelope
  * (format v4), not wrapped in `{ data }`, as a download. `curl … > file` and `PUT` round-trip.
+ * One complete read runs at a time on the whole server (#658).
  */
 export const GET = handle({ access: "read" }, async ({ api, request }) => {
   readQuery(request, []);
   const now = new Date();
-  const text = serializeBackup(buildBackup(await api.exportAll(), now));
+  const text = await runFullRead(async () =>
+    serializeBackup(buildBackup(await api.exportAll(), now)),
+  );
   return new Response(text, {
     headers: {
       "Content-Type": "application/json; charset=utf-8",

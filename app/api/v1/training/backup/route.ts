@@ -6,6 +6,7 @@ import { handle } from "@/server/api/handle";
 import { runImport } from "@/server/api/importSlot";
 import { ok, readText } from "@/server/api/json";
 import { readQuery } from "@/server/api/query";
+import { runFullRead } from "@/server/api/readSlot";
 import { getOwnerId } from "@/server/auth/isOwner";
 import { requireOwner } from "@/server/auth/owner";
 import { ValidationError } from "@/server/services/errors";
@@ -13,13 +14,15 @@ import { ValidationError } from "@/server/services/errors";
 /**
  * `GET /api/v1/training/backup` (#636, owner only): the training data as a file, not wrapped in
  * `{ data }`. Session only: every key with `read` can load the task backup, so health data has a
- * file of its own that no key gets.
+ * file of its own that no key gets. Takes its turn with the other complete reads (#658).
  */
 export const GET = handle({ access: "session" }, async ({ api, request }) => {
   requireOwner(getOwnerId(), api.ctx.userId);
   readQuery(request, []);
   const now = new Date();
-  const text = serializeTrainingBackup(await api.exportTrainingData(), now);
+  const text = await runFullRead(async () =>
+    serializeTrainingBackup(await api.exportTrainingData(), now),
+  );
   return new Response(text, {
     headers: {
       "Content-Type": "application/json; charset=utf-8",

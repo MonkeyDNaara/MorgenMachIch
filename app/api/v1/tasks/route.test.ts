@@ -6,7 +6,9 @@ import { isBacklogTask, sortBacklogTasks } from "@/lib/domain/backlog";
 import type { Task } from "@/lib/types";
 import type { Database } from "@/server/db/types";
 import { services } from "@/server/services";
+import { MAX_FULL_READS, MAX_WAITING_FULL_READS, readSlot } from "@/server/api/readSlot";
 import { createTestDb, createTestUser } from "@/server/test/db";
+import { holdReads, isWaiting } from "@/server/test/readSlots";
 
 /**
  * The real task routes (#458) against PGlite, with a fake session — like the label route
@@ -516,5 +518,54 @@ describe("a full account (#657)", () => {
     }
     expect((await patch(last.id, { status: "done" })).status).toBe(200);
     expect((await patch(last.id, { title: "A longer title" })).status).toBe(200); // text is free
+  });
+});
+
+describe("complete reads in turn (#658)", () => {
+  const getAll = (query = "") => list.GET(new Request(`${BASE}${query}`), noParams);
+
+  it("waits while another complete read is running, then gets its data", async () => {
+    await createTask({ title: "Mine" });
+    const others = holdReads(MAX_FULL_READS);
+    const read = getAll();
+    expect(await isWaiting(read)).toBe(true);
+    await others.release();
+    const response = await read;
+    expect(response.status).toBe(200);
+    expect((await response.json()).data).toMatchObject([{ title: "Mine" }]);
+    expect(readSlot.size()).toBe(0);
+  });
+
+  it("answers 429 with Retry-After when too many are waiting", async () => {
+    const others = holdReads(MAX_FULL_READS + MAX_WAITING_FULL_READS);
+    const response = await getAll();
+    expect(response.status).toBe(429);
+    expect(Number(response.headers.get("Retry-After"))).toBeGreaterThan(0);
+    expect((await response.json()).error.code).toBe("rate_limited");
+    await others.release();
+    expect((await getAll()).status).toBe(200);
+  });
+
+  it("starts the next one after a failed read", async () => {
+    const userId = state.userId;
+    state.userId = "not-a-user-id"; // the query fails
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const failed = await Promise.all([getAll(), getAll()]);
+    expect(failed.map((response) => response.status)).toEqual([500, 500]);
+    log.mockRestore();
+    state.userId = userId;
+    expect(readSlot.size()).toBe(0);
+    expect((await getAll()).status).toBe(200);
+  });
+
+  it("doesn't hold up the changes feed, other requests or a wrong query", async () => {
+    const task = await createTask();
+    const others = holdReads(MAX_FULL_READS + MAX_WAITING_FULL_READS);
+    const since = new Date(Date.now() - 60_000).toISOString();
+    expect((await getAll(`?updatedSince=${since}`)).status).toBe(200);
+    expect((await one.GET(new Request(`${BASE}/${task.id}`), withId(task.id))).status).toBe(200);
+    expect((await post({ title: "New" })).status).toBe(201);
+    expect((await getAll("?since=1")).status).toBe(422);
+    await others.release();
   });
 });
