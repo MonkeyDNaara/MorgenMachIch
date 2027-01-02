@@ -217,27 +217,63 @@ export type NewTraining = z.input<typeof NewTrainingSchema>;
 /** A change to a training; `exercises`, when given, replaces the whole list. */
 export type TrainingPatch = Partial<NewTraining>;
 
-/* ── The file of the training export (#636) ── */
+/* ── The file of the training export (#636) and import (#637) ── */
+
+/** Ids stay the same on import, so they must fit a `uuid` column; equal ids compare as text. */
+const BackupIdSchema = z
+  .string()
+  .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, "Invalid id")
+  .toLowerCase();
+
+const BACKUP_TIME_MIN = Date.parse(`${WORKOUT_DATE_MIN}T00:00:00Z`);
+const BACKUP_TIME_MAX = Date.parse(`${WORKOUT_DATE_MAX}T23:59:59.999Z`);
+
+/** A point in time Postgres can store, in the same years as a workout's day. */
+const BackupTimeSchema = z.iso
+  .datetime({ offset: true })
+  .refine((time) => !(Date.parse(time) < BACKUP_TIME_MIN || Date.parse(time) > BACKUP_TIME_MAX), {
+    message: `Must be between ${WORKOUT_DATE_MIN} and ${WORKOUT_DATE_MAX}`,
+  });
+
+const backupRow = {
+  id: BackupIdSchema,
+  createdAt: BackupTimeSchema,
+  updatedAt: BackupTimeSchema,
+};
 
 /**
  * `deletedAt` is set for a deleted exercise that a session or training in the file still uses:
  * without it their sets would point at nothing.
  */
-export const BackupExerciseSchema = ExerciseSchema.extend({ deletedAt: z.string().nullable() });
+export const BackupExerciseSchema = ExerciseSchema.extend({
+  ...backupRow,
+  deletedAt: BackupTimeSchema.nullable(),
+});
 export type BackupExercise = z.infer<typeof BackupExerciseSchema>;
 
 /** A training with the time of each weight change (#573), which decides the next start weight. */
 export const BackupTrainingSchema = TrainingFieldsSchema.omit({ openWorkoutId: true })
   .extend({
+    ...backupRow,
     exercises: z
-      .array(TrainingExerciseSchema.extend({ weightChangedAt: z.string().nullable() }))
+      .array(
+        TrainingExerciseSchema.extend({
+          exerciseId: BackupIdSchema,
+          weightChangedAt: BackupTimeSchema.nullable(),
+        }),
+      )
       .max(TRAINING_EXERCISES_MAX),
   })
   .refine(fitsSets, FITS_SETS_MESSAGE);
 export type BackupTraining = z.infer<typeof BackupTrainingSchema>;
 
 /** A session with its training, `null` if it has none. */
-export const BackupWorkoutSchema = WorkoutFieldsSchema.extend({ trainingId: z.string().nullable() })
+export const BackupWorkoutSchema = WorkoutFieldsSchema.extend({
+  ...backupRow,
+  trainingId: BackupIdSchema.nullable(),
+  completedAt: BackupTimeSchema.nullable(),
+  sets: z.array(WorkoutSetSchema.extend({ exerciseId: BackupIdSchema })).max(WORKOUT_SETS_MAX),
+})
   .refine(completionFits, COMPLETION_MESSAGE)
   .refine((w) => uniqueSlots(w.sets), SLOTS_MESSAGE);
 export type BackupWorkout = z.infer<typeof BackupWorkoutSchema>;

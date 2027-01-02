@@ -149,6 +149,8 @@ export function workoutServices(ctx: ServiceContext) {
       updatedAt: now,
     });
     return db.transaction(async (tx) => {
+      // The same lock as the import (#637): it would delete the exercises under a new session.
+      await lockUserScope(tx, "trainings", userId);
       await checkWorkoutExercises(tx, workout.sets);
       await tx.insert(workouts).values(workoutToRow(workout, { userId, source }));
       await insertSets(tx, workout.id, workout.sets);

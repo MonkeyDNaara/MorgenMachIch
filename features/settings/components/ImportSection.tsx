@@ -2,7 +2,11 @@
 
 import { useState } from "react";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
-import { Upload } from "lucide-react";
+import {
+  ImportError,
+  ImportFilePicker,
+  RejectedFile,
+} from "@/features/settings/components/ImportParts";
 import { downloadBackup, getDataCounts, importBackup, type DataCounts } from "@/lib/api/data";
 import { offlineError } from "@/lib/api/client";
 import { queryKeys, refetchAfterTimeout } from "@/lib/api/queries";
@@ -192,35 +196,16 @@ export default function ImportSection() {
       ) : (
         <>
           {(stage.kind === "idle" || stage.kind === "rejected") && (
-            // A styled label instead of the native file button, whose text
-            // follows the browser language ("Datei auswählen") (#240).
-            <div className="flex flex-wrap items-center gap-3">
-              <label className="btn btn-sm cursor-pointer gap-1.5 border-0 bg-base-300 shadow-raised-sm has-[:focus-visible]:shadow-focus">
-                <Upload size={14} />
-                Choose backup file…
-                <input
-                  key={inputKey}
-                  type="file"
-                  accept=".json,application/json"
-                  onChange={handleFileChange}
-                  className="sr-only"
-                />
-              </label>
-              <span className="font-mono text-meta text-subtle">.json from Export backup</span>
-            </div>
+            <ImportFilePicker
+              label="Choose backup file…"
+              hint=".json from Export backup"
+              inputKey={inputKey}
+              onChange={handleFileChange}
+            />
           )}
 
           {stage.kind === "rejected" && (
-            <div className="flex flex-col gap-2 rounded-lg border border-error/40 bg-error/5 p-3">
-              <p className="text-xs font-medium text-error">
-                Couldn&apos;t import {stage.fileName} — nothing was changed.
-              </p>
-              <ul className="flex list-disc flex-col gap-1 pl-4 text-xs text-base-content/70">
-                {stage.errors.map((message, index) => (
-                  <li key={index}>{message}</li>
-                ))}
-              </ul>
-            </div>
+            <RejectedFile fileName={stage.fileName} errors={stage.errors} />
           )}
 
           {stage.kind === "preview" && (
@@ -284,18 +269,7 @@ export default function ImportSection() {
         </>
       )}
 
-      {error && (
-        <div role="alert" className="flex flex-col gap-1 text-xs text-error">
-          <p>{error.message}</p>
-          {error.details.length > 0 && (
-            <ul className="flex list-disc flex-col gap-1 pl-4 text-base-content/70">
-              {error.details.map((message, index) => (
-                <li key={index}>{message}</li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
+      {error && <ImportError error={error} />}
     </section>
   );
 }

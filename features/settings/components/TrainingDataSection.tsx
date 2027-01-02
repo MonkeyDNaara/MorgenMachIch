@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Download } from "lucide-react";
+import TrainingImport from "@/features/settings/components/TrainingImport";
 import { downloadTrainingBackup } from "@/lib/api/data";
 import { backupFileName } from "@/lib/domain/backup";
 import { useDataCounts } from "@/hooks/useServerData";
@@ -11,8 +12,8 @@ import { downloadTextFile } from "@/features/settings/lib/downloadFile";
 import { trainingFileNotes, type TrainingFileNotes } from "@/features/settings/lib/trainingFile";
 
 /**
- * "Training data" on /settings (#636), for the owner only: the trainings, exercises and sessions
- * as a file of their own, because the backup doesn't contain them.
+ * "Training data" on /settings (#636, #637), for the owner only: the trainings, exercises and
+ * sessions as a file of their own, because the backup doesn't contain them.
  */
 export default function TrainingDataSection() {
   const { data: counts, isError } = useDataCounts();
@@ -48,8 +49,8 @@ export default function TrainingDataSection() {
           Training data
         </h2>
         <p className="text-xs text-subtle">
-          Save your trainings, exercises and sessions as a file. The backup above doesn&apos;t
-          contain them.
+          Save your trainings, exercises and sessions as a file, or restore them from one. The
+          backup above doesn&apos;t contain them.
         </p>
       </div>
 
@@ -93,6 +94,8 @@ export default function TrainingDataSection() {
           {error}
         </p>
       )}
+
+      <TrainingImport />
     </section>
   );
 }

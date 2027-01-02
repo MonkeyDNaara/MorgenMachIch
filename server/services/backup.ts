@@ -35,7 +35,7 @@ import {
 import { occurrenceServices } from "@/server/services/occurrences";
 import { seriesServices } from "@/server/services/series";
 import { settingsServices } from "@/server/services/settings";
-import { DASHBOARD_LOCK, lockUserScope } from "@/server/services/shared";
+import { chunks, DASHBOARD_LOCK, lockUserScope } from "@/server/services/shared";
 import { taskServices } from "@/server/services/tasks";
 import { loggableError } from "@/server/db/loggableError";
 
@@ -49,13 +49,6 @@ export type DataCounts = {
   dashboardItems: number;
 };
 export type TrainingCounts = { trainings: number; workouts: number; exercises: number };
-
-/** Postgres allows 65,535 bind parameters per statement — tasks have ~16 columns. */
-const CHUNK = 500;
-const chunks = <T>(rows: T[]): T[][] =>
-  Array.from({ length: Math.ceil(rows.length / CHUNK) }, (_, i) =>
-    rows.slice(i * CHUNK, (i + 1) * CHUNK),
-  );
 
 /** done > skipped > open: which of two occurrences on the same day keeps the slot. */
 const STATUS_RANK: Record<Task["status"], number> = { done: 0, skipped: 1, open: 2 };

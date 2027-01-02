@@ -22,6 +22,13 @@ export async function lockUserScope(tx: Database, scope: string, userId: string)
   await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`${scope}:${userId}`}, 0))`);
 }
 
+/** Postgres allows 65,535 bind parameters per statement — tasks have ~16 columns. */
+const CHUNK = 500;
+export const chunks = <T>(rows: T[]): T[][] =>
+  Array.from({ length: Math.ceil(rows.length / CHUNK) }, (_, i) =>
+    rows.slice(i * CHUNK, (i + 1) * CHUNK),
+  );
+
 /** `lockUserScope` scope of everything that writes dashboard entries (#426). */
 export const DASHBOARD_LOCK = "dashboard_entries";
 

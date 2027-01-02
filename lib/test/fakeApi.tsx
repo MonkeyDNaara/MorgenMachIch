@@ -199,6 +199,16 @@ function answer(
       },
     });
   }
+  if (method === "PUT" && path === "/api/v1/training/backup") {
+    const { trainings, workouts, exercises } = (body as { data: Record<string, unknown[]> }).data;
+    api.training = {
+      trainings: trainings.length,
+      workouts: workouts.length,
+      exercises: exercises.filter((row) => (row as { deletedAt: unknown }).deletedAt === null)
+        .length,
+    };
+    return json(200, { data: api.training });
+  }
   if (method === "PUT" && path === "/api/v1/backup") {
     const parsed = parseBackup(JSON.stringify(body));
     if (!parsed.ok) {

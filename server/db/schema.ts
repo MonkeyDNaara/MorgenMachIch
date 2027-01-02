@@ -232,7 +232,7 @@ export const appSettings = pgTable("app_settings", {
    * "delete all data"). The changes feed refuses older cursors with a 410.
    */
   dataResetAt: timestamptz("data_reset_at"),
-  /** The same for exercises and workouts; an import keeps them, so only "delete all" sets it. */
+  /** The same for exercises and workouts: the training import (#637) and "delete all"; a backup import keeps them. */
   trainingResetAt: timestamptz("training_reset_at"),
   updatedAt: timestamptz("updated_at")
     .notNull()

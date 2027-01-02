@@ -1,9 +1,13 @@
 import { backupFileName } from "@/lib/domain/backup";
-import { serializeTrainingBackup } from "@/lib/domain/trainingBackup";
+import { parseTrainingBackup, serializeTrainingBackup } from "@/lib/domain/trainingBackup";
+import { MAX_IMPORT_BYTES } from "@/lib/constants/limits";
+import { limitAccountWrite } from "@/server/api/accountLimit";
 import { handle } from "@/server/api/handle";
+import { ok, readText } from "@/server/api/json";
 import { readQuery } from "@/server/api/query";
 import { getOwnerId } from "@/server/auth/isOwner";
 import { requireOwner } from "@/server/auth/owner";
+import { ValidationError } from "@/server/services/errors";
 
 /**
  * `GET /api/v1/training/backup` (#636, owner only): the training data as a file, not wrapped in
@@ -21,4 +25,23 @@ export const GET = handle({ access: "session" }, async ({ api, request }) => {
       "Content-Disposition": `attachment; filename="${backupFileName(now, "training")}"`,
     },
   });
+});
+
+/**
+ * `PUT /api/v1/training/backup` (#637, owner only): replaces all training data with the file,
+ * completely or not at all; tasks and everything else stay. Up to 5 MB, and it shares the 5 calls in
+ * 10 minutes with the backup import and "delete all data". Answers the counts of the restored data.
+ */
+export const PUT = handle({ access: "session" }, async ({ api, request }) => {
+  requireOwner(getOwnerId(), api.ctx.userId);
+  limitAccountWrite(api.ctx.userId);
+  readQuery(request, []);
+  const parsed = parseTrainingBackup(await readText(request, { maxBytes: MAX_IMPORT_BYTES }));
+  if (!parsed.ok) {
+    throw new ValidationError(
+      "training file",
+      parsed.errors.map((message) => ({ path: "", message })),
+    );
+  }
+  return ok(await api.importTrainingData(parsed.file.data));
 });
