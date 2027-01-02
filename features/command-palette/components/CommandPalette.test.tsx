@@ -2,6 +2,9 @@
 import { useEffect } from "react";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { Label } from "@/lib/types";
+import { makeLabel } from "@/lib/test/factories";
 import { apiWrapper, createFakeApi } from "@/lib/test/fakeApi";
 import { stubModalDialogs } from "@/lib/test/modalDialogs";
 import CommandPalette from "@/features/command-palette/components/CommandPalette";
@@ -25,8 +28,8 @@ afterEach(() => {
 });
 
 /** Opens the palette and returns its text field. */
-async function openPalette() {
-  const api = createFakeApi({});
+async function openPalette(labels: Label[] = []) {
+  const api = createFakeApi({ labels });
   vi.stubGlobal("fetch", api.fetch);
   function Open() {
     const { openPalette } = useCommandPalette();
@@ -64,4 +67,17 @@ it("removes pasted control characters (#665)", async () => {
   fireEvent.change(field, { target: { value: "\u0001Trip\u0002 #tra\u0003vel" } });
   expect((field as HTMLInputElement).value).toBe("Trip #travel");
   expect(screen.getByRole("option", { name: /^Add “Trip”/ })).toBeTruthy();
+});
+
+it("keeps the cursor and the tag list where text was pasted (#665)", async () => {
+  const field = (await openPalette([
+    makeLabel({ id: "l-travel", name: "travel" }),
+  ])) as HTMLInputElement;
+  fireEvent.change(field, { target: { value: "Buy  now" } });
+  field.focus();
+  field.setSelectionRange(4, 4);
+  await userEvent.paste("\u0001#tr\u0002a");
+  expect(field.value).toBe("Buy #tra now");
+  expect(field.selectionStart).toBe(8);
+  expect(await screen.findByRole("option", { name: /travel/ })).toBeTruthy();
 });

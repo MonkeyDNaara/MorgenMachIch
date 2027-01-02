@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { pipeToNodeResponse } from "next/dist/server/pipe-readable";
 import { signalFromNodeResponse } from "next/dist/server/web/spec-extension/adapters/next-request";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { rememberConnections } from "@/server/api/connection";
+import { connectionEnder, rememberConnections } from "@/server/api/connection";
 import { releaseWhenSent, SEND_LIMIT_MS } from "@/server/api/sending";
 
 /** More than the buffers of a local connection hold. */
@@ -95,5 +95,16 @@ describe("sending to a real connection (#665)", () => {
     await vi.waitFor(() => expect(received).toBeGreaterThan(ANSWER.length), { interval: 5 });
     expect(console.warn).not.toHaveBeenCalled();
     close();
+  });
+});
+
+describe("without a known connection (#665)", () => {
+  it("says so once when the answer has to be ended", () => {
+    const end = connectionEnder();
+    expect(console.warn).not.toHaveBeenCalled();
+    end();
+    expect(vi.mocked(console.warn).mock.calls).toEqual([
+      ["[answers] no connection is known to end"],
+    ]);
   });
 });

@@ -7,7 +7,7 @@ import { FIELD_FOCUS } from "@/lib/styles/fieldFocus";
 import { parseQuickAdd, type QuickAddResult } from "@/features/quick-add/lib/parseQuickAdd";
 import QuickAddHighlight from "@/features/quick-add/components/QuickAddHighlight";
 import QuickAddChips from "@/features/quick-add/components/QuickAddChips";
-import { removeControlCharacters } from "@/lib/domain/controlCharacters";
+import { removeControlCharactersFromInput } from "@/features/quick-add/lib/removeControlCharactersFromInput";
 import { TASK_TITLE_MAX } from "@/lib/constants/limits";
 import QuickAddLimits from "@/features/quick-add/components/QuickAddLimits";
 import { isQuickAddTooLong } from "@/features/quick-add/lib/isQuickAddTooLong";
@@ -94,7 +94,8 @@ export default function QuickAddTitleField({
           type="text"
           value={value}
           onChange={(event) => {
-            const next = removeControlCharacters(event.target.value); // see useQuickAdd
+            removeControlCharactersFromInput(event.target); // first: both read the input
+            const next = event.target.value;
             onChange(next);
             autocomplete.onInputChange(event.target);
             // Drop ignores whose token no longer matches (see useQuickAdd).

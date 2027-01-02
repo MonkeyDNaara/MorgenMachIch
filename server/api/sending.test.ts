@@ -83,6 +83,18 @@ describe("releaseWhenSent (#665)", () => {
     expect(release).toHaveBeenCalledOnce();
   });
 
+  it("queues copies, which don't hold the whole answer in memory", async () => {
+    const original = Uint8Array.from({ length: 200_000 }, (_, i) => i % 251);
+    const { sent } = await send(new Response(bodyOf([original])));
+    const pieces: Uint8Array[] = [];
+    const reader = sent.body!.getReader();
+    for (let read = await reader.read(); !read.done; read = await reader.read()) {
+      pieces.push(read.value);
+    }
+    expect(Math.max(...pieces.map((piece) => piece.buffer.byteLength))).toBeLessThanOrEqual(65_536);
+    expect(Buffer.concat(pieces).equals(original)).toBe(true);
+  });
+
   it("sends a body of several chunks completely and in order", async () => {
     const parts = ["a", "b", "c"].map((letter) => letter.repeat(50_000));
     const body = bodyOf(parts.map((part) => Buffer.from(part)));
@@ -125,6 +137,8 @@ describe("releaseWhenSent (#665)", () => {
     expect(release).toHaveBeenCalledOnce();
     await expect(sent.text()).rejects.toMatchObject({ name: "AbortError" });
     expect(vi.mocked(console.warn).mock.calls).toEqual([
+      // No server here, so there is no connection to end.
+      ["[answers] no connection is known to end"],
       ["[answers] an answer was ended after 120000 ms of sending"],
     ]);
   });

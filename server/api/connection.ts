@@ -24,9 +24,14 @@ export function rememberConnections(): void {
 
 /**
  * Ends the connection of the current request, also in the middle of an answer. Ask for it while the
- * request runs; it does nothing once the answer is sent, or when no connection is known (tests).
+ * request runs and call the result only for an answer that isn't sent: when no connection is known
+ * (any more), it can only log that.
  */
 export function connectionEnder(): () => void {
   const connection = connections.getStore();
-  return () => void connection?.deref()?.destroy();
+  return () => {
+    const response = connection?.deref();
+    if (response) response.destroy();
+    else console.warn("[answers] no connection is known to end");
+  };
 }

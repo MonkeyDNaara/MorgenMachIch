@@ -103,7 +103,8 @@ function inPieces(
             chunks.push(value);
           }
           const [chunk] = chunks;
-          stream.enqueue(chunk.subarray(0, PIECE_BYTES));
+          // A copy: a queued view would keep the whole answer in memory after the place is free.
+          stream.enqueue(new Uint8Array(chunk.subarray(0, PIECE_BYTES)));
           if (chunk.byteLength > PIECE_BYTES) chunks[0] = chunk.subarray(PIECE_BYTES);
           else chunks.shift();
         } catch (error) {

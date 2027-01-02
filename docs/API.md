@@ -92,10 +92,11 @@ row the defaults come back (`statsSince: null`, no `timeZone`); the first `PATCH
   `#tag` and creating the missing ones with the next unused palette colors (`created` lists the
   new ones). It is idempotent — the way agents set up their labels (see below).
 - A NUL character (`\u0000`) anywhere in a JSON body is a `422` with the path `""` (#597).
-- Control characters (U+0000 to U+001F) other than tab, line feed and carriage return are refused in names, and in the
-  titles, subtasks and notes of tasks and series: `422` with the path of the field, e.g. `names.1` or `subtasks.0.title` (#665). The
-  app removes them before it sends a text. One that is already stored is still shown, exported and restored, and the
-  task can be changed as long as the body doesn't contain that text.
+- Control characters (U+0000 to U+001F) other than tab, line feed and carriage return are refused in label names, and in the
+  titles, subtasks and notes of tasks and series: `422` with the path of the field, e.g. `names.1` (in `ensure`) or
+  `subtasks.0.title` (#665). The app removes them before it sends a text. One that is already stored is still shown,
+  exported and restored, and the task can be changed as long as the body doesn't contain that text. Dashboard texts take
+  them; accepting a suggestion removes them from the new task, and is a `422` on `title` when nothing is left.
 - Unknown or repeated query parameters are a `422` with the parameter name as the path, so a
   typo like `?since=` never returns the full list silently.
 - An unknown or another user's `{id}` (also a malformed one) is `404 not_found`.

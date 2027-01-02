@@ -1,5 +1,6 @@
 import "server-only";
 import { and, asc, between, eq, gt, inArray, isNull, or } from "drizzle-orm";
+import { removeControlCharacters, textToSave } from "@/lib/domain/controlCharacters";
 import { localDayIn, sameTimeToday, startOfLocalDay } from "@/lib/domain/occurrencePlan";
 import {
   DashboardEntrySchema,
@@ -261,9 +262,11 @@ export function dashboardServices(ctx: ServiceContext) {
     const taskApi = taskServices({ ...ctx, db: tx });
     if (entry.action === "confirm_check") return {};
     if (entry.action === "create_task") {
+      // The dashboard takes control characters, tasks don't (#665). A title of nothing else is a 422.
+      const notes = removeControlCharacters(entry.body);
       const task = await taskApi.createTask({
-        title: entry.title ?? "",
-        ...(entry.body && { notes: entry.body }),
+        title: textToSave(entry.title ?? ""),
+        ...(notes && { notes }),
         priority: "none",
         dueDate: null,
         allDay: false,
