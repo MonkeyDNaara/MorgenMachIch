@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildSampleData } from "@/server/test/sampleData";
 import { LABEL_COLOR_HEXES } from "@/lib/constants/labelColors";
 import { BACKUP_APP_NAME, BACKUP_VERSION, buildBackup, serializeBackup } from "@/lib/domain/backup";
@@ -7,7 +7,7 @@ import { DEFAULT_APP_SETTINGS } from "@/lib/types";
 import type { Database } from "@/server/db/types";
 import { services } from "@/server/services";
 import { importSlot, runImport } from "@/server/api/importSlot";
-import { MAX_FULL_READS } from "@/server/api/readSlot";
+import { FULL_READ_LIMIT_MS, MAX_FULL_READS } from "@/server/api/readSlot";
 import { createTestDb, createTestUser } from "@/server/test/db";
 import { holdReads, isWaiting } from "@/server/test/readSlots";
 
@@ -383,6 +383,33 @@ describe("export while a complete read is running (#658)", () => {
     const response = await read;
     expect(response.status).toBe(200);
     expect((await response.json()).app).toBe(BACKUP_APP_NAME);
+  });
+});
+
+describe("export that takes too long (#663)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("answers 503 `timeout`, and the next export gets its file", async () => {
+    let started!: () => void;
+    const reading = new Promise<void>((resolve) => (started = resolve));
+    // The export's transaction never ends, like one on a dead connection.
+    vi.spyOn(state.db as Database, "transaction").mockImplementationOnce(() => {
+      started();
+      return new Promise<never>(() => {});
+    });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const stuck = exportFile();
+    await reading;
+    await vi.advanceTimersByTimeAsync(FULL_READ_LIMIT_MS);
+    const response = await stuck;
+    expect(response.status).toBe(503);
+    expect((await response.json()).error.code).toBe("timeout");
+    vi.useRealTimers();
+    expect((await exportFile()).status).toBe(200);
   });
 });
 

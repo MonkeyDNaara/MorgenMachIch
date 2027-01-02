@@ -155,8 +155,9 @@ export function taskServices(ctx: ServiceContext) {
       updatedAt: now,
     };
     return db.transaction(async (tx) => {
-      (await accountRoom(tx, userId)).take(taskSize(task));
+      const room = await accountRoom(tx, userId);
       const labelIds = await checkLabelIds(tx, userId, task.labelIds);
+      room.take(taskSize({ ...task, labelIds }));
       await tx.insert(tasks).values(taskToRow(task, { userId, source }));
       await writeSubtasks(tx, task.id, task.subtasks);
       await writeLabelLinks(tx, task.id, labelIds);
@@ -172,7 +173,9 @@ export function taskServices(ctx: ServiceContext) {
   async function updateTask(id: string, patch: TaskPatch): Promise<Task> {
     return db.transaction(async (tx) => {
       // Only these can add to a limit (#657); completing or moving a task doesn't wait.
-      const sizeMayChange = [patch.title, patch.notes, patch.subtasks].some((v) => v !== undefined);
+      const sizeMayChange = [patch.title, patch.notes, patch.subtasks, patch.labelIds].some(
+        (value) => value !== undefined,
+      );
       if (sizeMayChange) await lockAccount(tx, userId);
       await lockTask(tx, id);
       const current = await loadTask(tx, id);
@@ -203,20 +206,23 @@ export function taskServices(ctx: ServiceContext) {
       if (!result.success) throw new ValidationError("task", result.error);
       const next = result.data;
 
+      const labelIds =
+        changes.labelIds === undefined
+          ? current.labelIds
+          : await checkLabelIds(tx, userId, next.labelIds);
       if (sizeMayChange) {
-        const [was, will] = [taskSize(current), taskSize(next)];
+        const [was, will] = [taskSize(current), taskSize({ ...next, labelIds })];
         const growth = {
           subtasks: will.subtasks - was.subtasks,
+          labelLinks: will.labelLinks - was.labelLinks,
           textBytes: will.textBytes - was.textBytes,
         };
-        if (growth.subtasks > 0 || growth.textBytes > 0) {
+        if (Object.values(growth).some((more) => more > 0)) {
           (await accountRoom(tx, userId)).take(growth);
         }
       }
 
-      if (changes.labelIds !== undefined) {
-        await writeLabelLinks(tx, id, await checkLabelIds(tx, userId, next.labelIds));
-      }
+      if (changes.labelIds !== undefined) await writeLabelLinks(tx, id, labelIds);
       if (changes.subtasks !== undefined) await writeSubtasks(tx, id, next.subtasks);
 
       const row = taskToRow(next, { userId, source });
@@ -277,7 +283,12 @@ export function taskServices(ctx: ServiceContext) {
         .select({ title: subtasks.title })
         .from(subtasks)
         .where(eq(subtasks.taskId, id));
-      room.take(taskSize({ ...restored, subtasks: list }));
+      const links = await tx
+        .select({ labelId: taskLabels.labelId })
+        .from(taskLabels)
+        .where(eq(taskLabels.taskId, id));
+      const labelIds = links.map((link) => link.labelId);
+      room.take(taskSize({ ...restored, subtasks: list, labelIds }));
       return (await loadTask(tx, id)) as Task;
     });
   }

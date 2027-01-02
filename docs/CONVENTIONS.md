@@ -206,7 +206,8 @@ The service layer in `server/services/`. A route builds one object per request:
   lock a task after it, never the other way round. An entry's `task_id` has no foreign key.
 - **Occurrences** (#312) are generated on the server in the user's time zone
   (`lib/domain/occurrencePlan.ts`, `@date-fns/tz` only at the edges): after series writes and
-  lazily in `getTasks`, once per local day. Insert with `on conflict do nothing` on
+  lazily in `getTasks`, once per local day (checked again after the account lock, so parallel reads
+  generate once). Insert with `on conflict do nothing` on
   `(series_id, occurrence_date)` — a deleted occurrence stays a tombstone and is never recreated.
   Editing a series regenerates **in place** (#407): open today-or-later occurrences keep their id;
   dates the new rule drops are soft-deleted, open tombstones on dates it contains are restored.

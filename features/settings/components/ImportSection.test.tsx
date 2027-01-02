@@ -6,6 +6,7 @@ import { onlineManager, type QueryClient } from "@tanstack/react-query";
 import ImportSection from "@/features/settings/components/ImportSection";
 import { downloadTextFile } from "@/features/settings/lib/downloadFile";
 import { queryKeys } from "@/lib/api/queries";
+import { MAX_IMPORT_BYTES } from "@/lib/constants/limits";
 import { buildBackup, serializeBackup } from "@/lib/domain/backup";
 import { DEFAULT_APP_SETTINGS } from "@/lib/types";
 import type { BackupDashboardEntry } from "@/lib/types/dashboard";
@@ -236,6 +237,21 @@ describe("ImportSection after a timeout (#564)", () => {
     expect(screen.queryByText(/was not changed/)).toBeNull();
     expect(invalidate).toHaveBeenCalledWith({ queryKey: [] });
   });
+
+  it("loads nothing again when the safety backup times out: no import was sent (#663)", async () => {
+    const message = "Reading your data took too long. Try again shortly.";
+    api.failNext("GET", { status: 503, code: "timeout", message }, "/backup");
+    const input = setup();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    await choose(input, backupText(["New"]));
+    await screen.findByText(/In your account now:/);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Replace everything with this file" }),
+    );
+    expect(await screen.findByText(/your existing data was not changed/)).toBeTruthy();
+    expect(api.writes()).toEqual([]);
+    expect(invalidate).not.toHaveBeenCalled();
+  });
 });
 
 describe("ImportSection result and preview (#564)", () => {
@@ -286,5 +302,97 @@ describe("ImportSection result and preview (#564)", () => {
     );
     expect((await screen.findByRole("alert")).textContent).toContain("You're offline.");
     expect(api.writes()).toEqual([]);
+  });
+});
+
+describe("ImportSection with a safety backup above 5 MB (#662)", () => {
+  const replace = () =>
+    userEvent.click(screen.getByRole("button", { name: "Replace everything with this file" }));
+  const replaceAnyway = () =>
+    userEvent.click(screen.getByRole("button", { name: "Replace anyway" }));
+
+  beforeEach(() => {
+    api.tasks = [makeTask({ title: "x".repeat(MAX_IMPORT_BYTES) })];
+  });
+
+  async function preview() {
+    const input = setup();
+    await choose(input, backupText(["New"]));
+    await screen.findByText(/In your account now:/);
+  }
+
+  it("downloads it, replaces nothing and says why", async () => {
+    await preview();
+    await replace();
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Nothing was imported yet. The safety backup was downloaded, but it can't be imported again because it is more than 5 MB.",
+    );
+    expect(downloadTextFile).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(downloadTextFile).mock.calls[0][0]).toMatch(/before-import/);
+    expect(api.writes()).toEqual([]);
+  });
+
+  it("replaces the data on the second confirm, with a fresh safety backup", async () => {
+    await preview();
+    await replace();
+    await screen.findByRole("alert");
+    await replaceAnyway();
+    expect(await screen.findByText(/Import complete — 1 task /)).toBeTruthy();
+    expect(screen.getByText(/that file is too large to be imported/)).toBeTruthy();
+    expect(downloadTextFile).toHaveBeenCalledTimes(2);
+    expect(api.tasks.map((t) => t.title)).toEqual(["New"]);
+  });
+
+  it("asks again after Cancel", async () => {
+    await preview();
+    await replace();
+    await screen.findByRole("alert");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await choose(document.querySelector<HTMLInputElement>('input[type="file"]')!, backupText([]));
+    await screen.findByText(/In your account now:/);
+    expect(screen.queryByRole("alert")).toBeNull();
+    await replace();
+    await screen.findByRole("alert");
+    expect(api.writes()).toEqual([]);
+  });
+
+  it("asks again after an import that failed on the second confirm", async () => {
+    const puts = () => api.calls.filter((call) => call.method === "PUT").length;
+    await preview();
+    await replace();
+    await screen.findByRole("alert");
+    api.failNext("PUT", { status: 500 }, "/backup");
+    await replaceAnyway();
+    expect(await screen.findByText(/your existing data was not changed/)).toBeTruthy();
+    expect(screen.queryByText(/Nothing was imported yet/)).toBeNull();
+    expect(puts()).toBe(1);
+
+    await replace();
+    expect(await screen.findByText(/Nothing was imported yet/)).toBeTruthy();
+    expect(downloadTextFile).toHaveBeenCalledTimes(3);
+    expect(puts()).toBe(1);
+  });
+
+  it("imports nothing when the backup of the second confirm can't be downloaded", async () => {
+    await preview();
+    await replace();
+    await screen.findByRole("alert");
+    api.failNext("GET", { status: 500 }, "/backup");
+    await replaceAnyway();
+    expect(await screen.findByText(/your existing data was not changed/)).toBeTruthy();
+    expect(api.writes()).toEqual([]);
+  });
+});
+
+describe("ImportSection with an older, indented file (#662)", () => {
+  it("imports it as before", async () => {
+    const input = setup();
+    await choose(input, JSON.stringify(JSON.parse(backupText(["New"])), null, 2));
+    await screen.findByText(/In your account now:/);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Replace everything with this file" }),
+    );
+    expect(await screen.findByText(/Import complete — 1 task /)).toBeTruthy();
+    expect(api.tasks.map((t) => t.title)).toEqual(["New"]);
   });
 });

@@ -12,7 +12,12 @@ import {
   tasks,
 } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
-import { accountRoom, occurrenceSize, type AccountRoom } from "@/server/services/accountRoom";
+import {
+  accountRoom,
+  lockAccount,
+  occurrenceSize,
+  type AccountRoom,
+} from "@/server/services/accountRoom";
 import type { ServiceContext } from "@/server/services/context";
 import { keysBetween } from "@/lib/domain/orderKey";
 import { notesOrNull, parseRows, rowToSeries } from "@/server/services/mappers";
@@ -124,15 +129,21 @@ export function occurrenceServices(ctx: ServiceContext) {
     return inserted.length;
   }
 
+  const isDoneFor = (settings: typeof appSettings.$inferSelect, now: Date) =>
+    settings.occurrencesGeneratedOn === localDayIn(settings.timeZone, now);
+
   /**
    * Tops up every active series of the user and remembers the local day. Without a
    * settings row there is no time zone yet — nothing to do (the browser saves it right
-   * after sign-in, #309).
+   * after sign-in, #309). With `oncePerDay` it does nothing if the day is already done.
    */
-  async function generateOccurrences(now: Date = new Date()): Promise<number> {
+  async function topUpAll(now: Date, { oncePerDay }: { oncePerDay: boolean }): Promise<number> {
     return db.transaction(async (tx) => {
+      // Before the settings are read: a run that held the lock may have just finished the day.
+      await lockAccount(tx, userId);
       const settings = await readSettings(tx);
       if (!settings) return 0;
+      if (oncePerDay && isDoneFor(settings, now)) return 0;
       const room = await accountRoom(tx, userId);
       const rows = await tx
         .select()
@@ -174,12 +185,18 @@ export function occurrenceServices(ctx: ServiceContext) {
     });
   }
 
-  /** The lazy trigger: generates at most once per local day of the user. */
+  /** Generates in any case, also when the day is already done (e.g. after an import). */
+  const generateOccurrences = (now: Date = new Date()) => topUpAll(now, { oncePerDay: false });
+
+  /**
+   * The lazy trigger: generates at most once per local day of the user. Most calls end at the
+   * first check, without a transaction; parallel ones on a new day are checked again in it.
+   */
   async function ensureOccurrences(now: Date = new Date()): Promise<void> {
     const settings = await readSettings(db);
     if (!settings) return;
-    if (settings.occurrencesGeneratedOn === localDayIn(settings.timeZone, now)) return;
-    await generateOccurrences(now);
+    if (isDoneFor(settings, now)) return;
+    await topUpAll(now, { oncePerDay: true });
   }
 
   return { topUpSeries, generateOccurrences, ensureOccurrences };

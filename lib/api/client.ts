@@ -36,6 +36,7 @@ export class ApiRequestError extends Error {
   /**
    * No answer or a server error: trying again may help. A 4xx answer won't change, and after a
    * timeout the server may still have done the work (#564), so nothing is sent again by itself.
+   * That includes the server's own `503 timeout` of a complete read (#663).
    */
   get retryable(): boolean {
     return this.code !== "timeout" && (this.status === 0 || this.status >= 500);

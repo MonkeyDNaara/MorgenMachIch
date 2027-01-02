@@ -160,6 +160,46 @@ describe("ensureOccurrences (lazy trigger in getTasks)", () => {
     expect(rows.at(-1)?.occurrenceDate).toBe("2026-12-17");
   });
 
+  /** Like `db`, but `meanwhile` runs between the first check and the transaction. */
+  const waiting = (meanwhile: () => Promise<unknown>) =>
+    occurrenceServices({
+      db: Object.create(db, {
+        transaction: {
+          value: async (...args: Parameters<Database["transaction"]>) => {
+            await meanwhile();
+            return db.transaction(...args);
+          },
+        },
+      }) as Database,
+      userId,
+      source: "ui",
+    });
+
+  it("does nothing when another run finished the day while it waited", async () => {
+    let series!: TaskSeries;
+    const other = async () => {
+      await occurrences.ensureOccurrences(now);
+      series = await insertSeries();
+    };
+    await waiting(other).ensureOccurrences(now);
+    expect(await occurrenceRows(series.id)).toEqual([]);
+
+    // A direct call generates in any case.
+    expect(await waiting(other).generateOccurrences(now)).toBe(122);
+  });
+
+  it("uses the time zone saved while it waited", async () => {
+    const series = await insertSeries();
+    await waiting(() =>
+      settingsServices({ db, userId, source: "ui" }).updateSettings({
+        timeZone: "America/Los_Angeles",
+      }),
+    ).ensureOccurrences(now);
+    const [settings] = await db.select().from(appSettings).where(eq(appSettings.userId, userId));
+    expect(settings.occurrencesGeneratedOn).toBe("2026-10-16");
+    expect((await occurrenceRows(series.id))[0].occurrenceDate).toBe("2026-10-16");
+  });
+
   it("getTasks returns the generated occurrences", async () => {
     await insertSeries();
     const list = await taskApi.getTasks();

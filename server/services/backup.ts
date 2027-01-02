@@ -64,6 +64,7 @@ export const IMPORT_MAX = {
   subtasks: ACCOUNT_MAX.subtasks,
   taskSeries: ACCOUNT_MAX.taskSeries,
   labels: ACCOUNT_MAX.labels,
+  labelLinks: ACCOUNT_MAX.labelLinks,
   dashboardEntries: 5_000,
 } as const;
 
@@ -89,6 +90,11 @@ export function backupProblems(data: BackupData): string[] {
     ["subtasks", "subtasks", data.tasks.reduce((sum, task) => sum + task.subtasks.length, 0)],
     ["series", "taskSeries", data.taskSeries.length],
     ["labels", "labels", data.labels.length],
+    [
+      "labels on tasks and series",
+      "labelLinks",
+      sizes.reduce((sum, size) => sum + size.labelLinks, 0),
+    ],
     ["dashboard entries", "dashboardEntries", data.dashboardEntries?.length ?? 0],
   ] as const;
   for (const [word, kind, length] of kinds) {

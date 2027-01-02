@@ -2,9 +2,18 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ACCOUNT_MAX } from "@/lib/constants/limits";
 import { LABEL_COLOR_HEXES } from "@/lib/constants/labelColors";
+import type { BackupData } from "@/lib/domain/backup";
 import { DEFAULT_APP_SETTINGS } from "@/lib/types";
-import { makeTask } from "@/lib/test/factories";
-import { appSettings, labels, subtasks, tasks, taskSeries } from "@/server/db/schema";
+import { makeLabel, makeSeries, makeTask } from "@/lib/test/factories";
+import {
+  appSettings,
+  labels,
+  seriesLabels,
+  subtasks,
+  taskLabels,
+  tasks,
+  taskSeries,
+} from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
 import { services, type Services } from "@/server/services";
 import { ConflictError, ValidationError } from "@/server/services/errors";
@@ -50,6 +59,38 @@ const fillLabels = (n: number) =>
     insert into labels (id, user_id, name, color)
     select gen_random_uuid(), ${userId}, 'label' || i, ${LABEL_COLOR_HEXES[0]}
     from generate_series(1, ${n}::int) i`);
+
+/** `n` labels on tasks titled "filler", up to 200 each; creates the account's 200 labels first. */
+async function fillLinks(n: number, { deleted = false } = {}) {
+  if ((await countOf(labels)) === 0) await fillLabels(ACCOUNT_MAX.labels);
+  await db.execute(sql`
+    with new_tasks as (
+      insert into tasks (id, user_id, title, deleted_at)
+      select gen_random_uuid(), ${userId}, 'filler', case when ${deleted}::boolean then now() end
+      from generate_series(1, ceil(${n}::numeric / 200)::int)
+      returning id
+    )
+    insert into task_labels (task_id, label_id)
+    select new_tasks.id, labels.id from new_tasks cross join labels
+    where labels.user_id = ${userId}
+    order by new_tasks.id, labels.id
+    limit ${n}::int`);
+}
+const labelIds = async (n: number) => (await me.getLabels()).slice(0, n).map((label) => label.id);
+/** Every stored link of rows that aren't deleted. */
+async function linkCount() {
+  const onTasks = await db
+    .select({ id: taskLabels.labelId })
+    .from(taskLabels)
+    .innerJoin(tasks, eq(tasks.id, taskLabels.taskId))
+    .where(and(eq(tasks.userId, userId), isNull(tasks.deletedAt)));
+  const onSeries = await db
+    .select({ id: seriesLabels.labelId })
+    .from(seriesLabels)
+    .innerJoin(taskSeries, eq(taskSeries.id, seriesLabels.seriesId))
+    .where(and(eq(taskSeries.userId, userId), isNull(taskSeries.deletedAt)));
+  return onTasks.length + onSeries.length;
+}
 
 const countOf = (table: typeof tasks | typeof taskSeries | typeof labels) =>
   db.$count(table, and(eq(table.userId, userId), isNull(table.deletedAt)));
@@ -140,14 +181,14 @@ describe("labels per account (#657)", () => {
   });
 });
 
-describe("series in a full account (#657)", () => {
-  const occurrences = (seriesId: string) =>
-    db
-      .select()
-      .from(tasks)
-      .where(and(eq(tasks.seriesId, seriesId), isNull(tasks.deletedAt)))
-      .orderBy(tasks.occurrenceDate);
+const occurrences = (seriesId: string) =>
+  db
+    .select()
+    .from(tasks)
+    .where(and(eq(tasks.seriesId, seriesId), isNull(tasks.deletedAt)))
+    .orderBy(tasks.occurrenceDate);
 
+describe("series in a full account (#657)", () => {
   it("refuses the 501st series", async () => {
     await fillSeries(ACCOUNT_MAX.taskSeries - 1);
     await me.createTaskSeries(newSeries(), now);
@@ -245,12 +286,171 @@ describe("series in a full account (#657)", () => {
   });
 });
 
+describe("labels on tasks and series per account (#657)", () => {
+  const MAX = ACCOUNT_MAX.labelLinks;
+  const LIMIT = "20,000 labels on tasks and series";
+
+  it("gives away the last places and refuses a new, a changed and a restored task", async () => {
+    await fillLinks(MAX - 3);
+    const [a, b, c] = await labelIds(3);
+    const deleted = await me.createTask(newTask({ labelIds: [a] }));
+    await me.deleteTask(deleted.id);
+    const task = await me.createTask(newTask({ labelIds: [a] }));
+
+    await expectFull(me.createTask(newTask({ labelIds: [a, b, c] })), LIMIT);
+    await expectFull(
+      me.updateTask(task.id, { labelIds: [a, b, c, (await labelIds(4))[3]] }),
+      LIMIT,
+    );
+    expect((await me.getTask(task.id))?.labelIds).toEqual([a]);
+    await me.updateTask(task.id, { labelIds: [a, b, c] });
+    expect(await linkCount()).toBe(MAX);
+    await expectFull(me.restoreTask(deleted.id), LIMIT);
+    expect(await me.getTask(deleted.id)).toBeUndefined();
+
+    // Other labels, the same number: no growth. Fewer make room again.
+    await me.updateTask(task.id, { labelIds: (await labelIds(6)).slice(3) });
+    await me.updateTask(task.id, { labelIds: [c] });
+    expect((await me.restoreTask(deleted.id)).labelIds).toEqual([a]);
+  });
+
+  it("counts what is stored: each label once, none that was deleted meanwhile", async () => {
+    await fillLinks(MAX - 1);
+    const [a, b] = await labelIds(2);
+    await db.update(labels).set({ deletedAt: new Date() }).where(eq(labels.id, b));
+    const task = await me.createTask(newTask({ labelIds: [a, a, b] }));
+    expect(task.labelIds).toEqual([a]);
+    expect(await linkCount()).toBe(MAX);
+  });
+
+  it("counts a link to a deleted label as long as it is stored", async () => {
+    await fillLinks(MAX);
+    const [a, b] = await labelIds(2);
+    await db.update(labels).set({ deletedAt: new Date() }).where(eq(labels.id, b));
+    await expectFull(me.createTask(newTask({ labelIds: [a] })), LIMIT);
+    await db.update(labels).set({ deletedAt: null }).where(eq(labels.id, b));
+    await me.deleteLabel(b);
+    await expect(me.createTask(newTask({ labelIds: [a] }))).resolves.toBeTruthy();
+  });
+
+  it("counts neither deleted tasks and series nor those of other users", async () => {
+    await fillLinks(MAX, { deleted: true });
+    const [a] = await labelIds(1);
+    const series = await me.createTaskSeries(newSeries({ labelIds: [a], active: false }), now);
+    await me.deleteTaskSeriesAndOccurrences(series.id);
+    const first = { userId, me };
+    userId = await createTestUser(db);
+    me = services({ db, userId, source: "ui" });
+    await fillLinks(MAX);
+    ({ userId, me } = first);
+    await expect(me.createTask(newTask({ labelIds: [a] }))).resolves.toBeTruthy();
+    expect(await linkCount()).toBe(1);
+  });
+
+  it("doesn't count the labels of a deleted series", async () => {
+    await fillLabels(ACCOUNT_MAX.labels);
+    const ids = await labelIds(2);
+    const series = await me.createTaskSeries(newSeries({ labelIds: ids, active: false }), now);
+    await me.deleteTaskSeriesAndOccurrences(series.id);
+    await fillLinks(MAX - 1);
+    await expect(me.createTask(newTask({ labelIds: [ids[0]] }))).resolves.toBeTruthy();
+  });
+
+  it("doesn't count the labels of another user's series", async () => {
+    const other = services({ db, userId: await createTestUser(db), source: "ui" });
+    await other.updateSettings({ timeZone: "Europe/Berlin" });
+    await other.ensureLabels(["one", "two"]);
+    const theirs = (await other.getLabels()).map((label) => label.id);
+    await other.createTaskSeries(newSeries({ labelIds: theirs, active: false }), now);
+    await fillLinks(MAX - 1);
+    const [a] = await labelIds(1);
+    await expect(me.createTask(newTask({ labelIds: [a] }))).resolves.toBeTruthy();
+  });
+
+  it("stays usable above the limit", async () => {
+    await fillLabels(ACCOUNT_MAX.labels);
+    const [a, b, c] = await labelIds(3);
+    const task = await me.createTask(newTask({ title: "Long title", labelIds: [a, b] }));
+    const series = await me.createTaskSeries(newSeries({ labelIds: [a, b] }), now);
+    await fillLinks(MAX + 5);
+
+    expect((await me.updateTask(task.id, { status: "done" })).status).toBe("done");
+    await me.updateTask(task.id, { title: "An even longer title", labelIds: [b, c] });
+    await expectFull(me.updateTask(task.id, { labelIds: [a, b, c] }), LIMIT);
+    expect((await me.updateTask(task.id, { labelIds: [b] })).labelIds).toEqual([b]);
+    await me.updateTaskSeriesAndRegenerate(series.id, { title: "Other", labelIds: [a] }, now);
+    expect(new Set((await occurrences(series.id)).map((row) => row.title))).toEqual(
+      new Set(["Other"]),
+    );
+    await me.createTask(newTask());
+    expect((await me.ensureLabels(["label1"])).created).toEqual([]);
+    await me.deleteLabel(c);
+    await me.deleteTask(task.id);
+    expect(await linkCount()).toBeGreaterThan(MAX - 200);
+  });
+
+  it("creates the tasks of a series that fit, and the rest once there is room", async () => {
+    await fillLinks(MAX - 9);
+    const ids = await labelIds(2);
+    const series = await me.createTaskSeries(newSeries({ labelIds: ids }), now);
+    // 2 for the series, 2 for each task: the last place stays free.
+    expect((await occurrences(series.id)).map((row) => row.occurrenceDate)).toEqual([
+      "2026-10-17",
+      "2026-10-18",
+      "2026-10-19",
+    ]);
+    expect(await linkCount()).toBe(MAX - 1);
+    await expectFull(me.createTaskSeries(newSeries({ labelIds: ids }), now), LIMIT);
+
+    await db.delete(tasks).where(eq(tasks.title, "filler"));
+    await me.ensureOccurrences(now); // the first daily run of this day
+    expect(await occurrences(series.id)).toHaveLength(61);
+    await fillLinks(MAX - (await linkCount()));
+    await me.ensureOccurrences(tomorrow);
+    expect(await occurrences(series.id)).toHaveLength(61);
+    expect(await linkCount()).toBe(MAX);
+  });
+
+  it("refuses new labels for a series when its tasks have no room, and changes nothing", async () => {
+    await fillLabels(ACCOUNT_MAX.labels);
+    const [a, b] = await labelIds(2);
+    const series = await me.createTaskSeries(newSeries({ labelIds: [a] }), now); // 1 + 61
+    await fillLinks(MAX - 62 - 61);
+    const more = { labelIds: [a, b] }; // + 62
+    await expectFull(me.updateTaskSeriesAndRegenerate(series.id, more, now), LIMIT);
+    expect((await me.getTaskSeries(series.id))?.labelIds).toEqual([a]);
+    expect(await linkCount()).toBe(MAX - 61);
+
+    await fillLinks(61);
+    await expectFull(me.updateTaskSeries(series.id, more, now), LIMIT);
+    await me.updateTaskSeriesAndRegenerate(series.id, { labelIds: [b] }, now);
+    expect(await linkCount()).toBe(MAX);
+  });
+
+  it("brings back only as many deleted tasks of a series as fit", async () => {
+    await fillLabels(ACCOUNT_MAX.labels);
+    const ids = await labelIds(2);
+    const series = await me.createTaskSeries(newSeries({ labelIds: ids }), now);
+    for (const { id } of (await occurrences(series.id)).slice(0, 2)) await me.deleteTask(id);
+    await fillLinks(MAX - (await linkCount()) - 3);
+    await me.updateTaskSeriesAndRegenerate(series.id, { title: "Other" }, now);
+    const rows = await occurrences(series.id);
+    expect(rows).toHaveLength(60);
+    expect(rows[0].occurrenceDate).toBe("2026-10-17");
+    expect(await linkCount()).toBe(MAX - 1);
+  });
+});
+
 describe("backup above a limit (#657)", () => {
-  const backup = (list: ReturnType<typeof makeTask>[]) => ({
+  const backup = (
+    list: ReturnType<typeof makeTask>[],
+    rest: Partial<Pick<BackupData, "taskSeries" | "labels">> = {},
+  ) => ({
     tasks: list,
     taskSeries: [],
     labels: [],
     settings: DEFAULT_APP_SETTINGS,
+    ...rest,
   });
   const messagesOf = async (write: Promise<void>) => {
     const error = await write.then(
@@ -275,6 +475,34 @@ describe("backup above a limit (#657)", () => {
       "The backup has more than 5 MB of text in titles, subtasks and notes.",
     ]);
     expect((await me.getTasks()).map((task) => task.title)).toEqual(["Mine"]);
+  });
+
+  it("counts the labels on tasks and series together and keeps the account", async () => {
+    await me.createTask(newTask({ title: "Mine" }));
+    const list = Array.from({ length: 200 }, (_, i) => makeLabel({ id: `l${i}`, name: `l${i}` }));
+    const all = list.map((label) => label.id);
+    const series = makeSeries({
+      id: "s1",
+      labelIds: all.slice(0, 2),
+      startDate: now.toISOString(),
+      recurrence: { frequency: "daily", interval: 1 },
+    });
+    const file = (last: number) =>
+      backup(
+        Array.from({ length: 100 }, (_, i) =>
+          makeTask({ id: `t${i}`, labelIds: i < 99 ? all : all.slice(0, last) }),
+        ),
+        { labels: list, taskSeries: [series] },
+      );
+    expect(await messagesOf(me.importAll(file(199)))).toEqual([
+      "The backup has 20001 labels on tasks and series; at most 20000 can be imported.",
+    ]);
+    expect((await me.getTasks()).map((task) => task.title)).toEqual(["Mine"]);
+
+    // Exactly the limit fits; the tasks of the series find no room afterwards.
+    await me.importAll(file(198), now);
+    expect(await linkCount()).toBe(ACCOUNT_MAX.labelLinks);
+    expect(await countOf(tasks)).toBe(100);
   });
 
   it("replaces a full account with a full backup", async () => {

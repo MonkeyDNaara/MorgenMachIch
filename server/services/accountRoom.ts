@@ -1,7 +1,7 @@
 import "server-only";
 import { and, count, eq, isNull, sql, type SQL } from "drizzle-orm";
 import { ACCOUNT_MAX } from "@/lib/constants/limits";
-import { labels, subtasks, tasks, taskSeries } from "@/server/db/schema";
+import { labels, seriesLabels, subtasks, taskLabels, tasks, taskSeries } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
 import { ConflictError } from "@/server/services/errors";
 import { lockUserScope } from "@/server/services/shared";
@@ -18,6 +18,7 @@ const LIMIT_TEXT: Record<Kind, string> = {
   subtasks: "20,000 subtasks",
   taskSeries: "500 series",
   labels: "200 labels",
+  labelLinks: "20,000 labels on tasks and series",
   textBytes: "5 MB of text in titles, subtasks and notes",
 };
 
@@ -33,23 +34,33 @@ const titlesSize = (list: { title: string }[]) =>
   list.reduce((sum, { title }) => sum + bytes(title), 0);
 
 /** The room a task takes. */
-export const taskSize = (task: Texts & { subtasks: { title: string }[] }) => ({
+export const taskSize = (task: Texts & { subtasks: { title: string }[]; labelIds: string[] }) => ({
   tasks: 1,
   subtasks: task.subtasks.length,
+  labelLinks: task.labelIds.length,
   textBytes: bytes(task.title) + bytes(task.notes) + titlesSize(task.subtasks),
 });
 
-type SeriesTexts = Texts & { subtaskTemplate: { title: string }[] };
+type SeriesContent = Texts & { subtaskTemplate: { title: string }[]; labelIds: string[] };
 /** The room a series takes, without its tasks. */
-export const seriesSize = (series: SeriesTexts) => ({
+export const seriesSize = (series: SeriesContent) => ({
   taskSeries: 1,
+  labelLinks: series.labelIds.length,
   textBytes: bytes(series.title) + bytes(series.notes) + titlesSize(series.subtaskTemplate),
 });
 /** The room each task of a series takes. */
-export const occurrenceSize = (series: SeriesTexts) =>
-  taskSize({ title: series.title, notes: series.notes, subtasks: series.subtaskTemplate });
+export const occurrenceSize = (series: SeriesContent) =>
+  taskSize({
+    title: series.title,
+    notes: series.notes,
+    subtasks: series.subtaskTemplate,
+    labelIds: series.labelIds,
+  });
 
-/** What the user's rows that aren't deleted take, in one query. */
+/**
+ * What the user's rows that aren't deleted take, in one query. A link to a deleted label can be left
+ * over (#612) and counts as long as it is stored.
+ */
 async function readUsage(tx: Database, userId: string): Promise<Usage> {
   const sum = (size: SQL) => sql<number>`coalesce(sum(${size}), 0)`.mapWith(Number);
   const liveTasks = and(eq(tasks.userId, userId), isNull(tasks.deletedAt));
@@ -74,6 +85,13 @@ async function readUsage(tx: Database, userId: string): Promise<Usage> {
     .where(liveTasks)
     .as("of_subtasks");
   const template = sql`(select coalesce(sum(octet_length(item->>'title')), 0) from jsonb_array_elements(${taskSeries.subtaskTemplate}) item)`;
+  const ofTaskLabels = tx
+    .select({ rows: count().as("task_label_rows") })
+    .from(taskLabels)
+    .innerJoin(tasks, eq(tasks.id, taskLabels.taskId))
+    .where(liveTasks)
+    .as("of_task_labels");
+  const liveSeries = and(eq(taskSeries.userId, userId), isNull(taskSeries.deletedAt));
   const ofSeries = tx
     .select({
       rows: count().as("series_rows"),
@@ -82,8 +100,14 @@ async function readUsage(tx: Database, userId: string): Promise<Usage> {
       ).as("series_text"),
     })
     .from(taskSeries)
-    .where(and(eq(taskSeries.userId, userId), isNull(taskSeries.deletedAt)))
+    .where(liveSeries)
     .as("of_series");
+  const ofSeriesLabels = tx
+    .select({ rows: count().as("series_label_rows") })
+    .from(seriesLabels)
+    .innerJoin(taskSeries, eq(taskSeries.id, seriesLabels.seriesId))
+    .where(liveSeries)
+    .as("of_series_labels");
   const ofLabels = tx
     .select({ rows: count().as("label_rows") })
     .from(labels)
@@ -96,6 +120,8 @@ async function readUsage(tx: Database, userId: string): Promise<Usage> {
       subtasks: ofSubtasks.rows,
       taskSeries: ofSeries.rows,
       labels: ofLabels.rows,
+      onTasks: ofTaskLabels.rows,
+      onSeries: ofSeriesLabels.rows,
       taskText: ofTasks.text,
       subtaskText: ofSubtasks.text,
       seriesText: ofSeries.text,
@@ -103,9 +129,15 @@ async function readUsage(tx: Database, userId: string): Promise<Usage> {
     .from(ofTasks)
     .crossJoin(ofSubtasks)
     .crossJoin(ofSeries)
-    .crossJoin(ofLabels);
-  const { taskText, subtaskText, seriesText, ...rows } = row;
-  return { ...rows, textBytes: taskText + subtaskText + seriesText };
+    .crossJoin(ofLabels)
+    .crossJoin(ofTaskLabels)
+    .crossJoin(ofSeriesLabels);
+  const { taskText, subtaskText, seriesText, onTasks, onSeries, ...rows } = row;
+  return {
+    ...rows,
+    labelLinks: onTasks + onSeries,
+    textBytes: taskText + subtaskText + seriesText,
+  };
 }
 
 /**

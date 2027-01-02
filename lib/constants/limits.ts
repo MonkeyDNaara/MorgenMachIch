@@ -6,13 +6,15 @@ export const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
 
 /**
  * What one account may hold (#657); deleted rows don't count. `textBytes` is the UTF-8 size of the
- * titles, subtasks and notes of its tasks and series together.
+ * titles, subtasks and notes of its tasks and series together, `labelLinks` the labels on each of its
+ * tasks and series added up.
  */
 export const ACCOUNT_MAX = {
   tasks: 5_000,
   subtasks: 20_000,
   taskSeries: 500,
   labels: 200,
+  labelLinks: 20_000,
   textBytes: 5 * 1024 * 1024,
 } as const;
 

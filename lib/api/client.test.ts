@@ -210,6 +210,18 @@ describe("timeout (#564)", () => {
     await expect(apiDownload("/x", fetchImpl, 5)).rejects.toMatchObject({ code: "timeout" });
   });
 
+  it("keeps the server's own 503 `timeout` and message, and doesn't try again (#663)", async () => {
+    const message = "Reading your data took too long. Try again shortly.";
+    const fetchImpl = vi.fn(async () => json(503, { error: { code: "timeout", message } }));
+    for (const call of [
+      apiRequest(Item, "/x", { fetchImpl }),
+      apiDownload("/x", fetchImpl),
+    ] as Promise<unknown>[]) {
+      const error = (await call.catch((e: unknown) => e)) as ApiRequestError;
+      expect(error).toMatchObject({ status: 503, code: "timeout", message, retryable: false });
+    }
+  });
+
   it("waits longer than a sleeping server needs, longest for the whole account", async () => {
     const spy = vi.spyOn(AbortSignal, "timeout");
     const fetchImpl = vi.fn(async () => json(200, { data: { id: "a" } }));

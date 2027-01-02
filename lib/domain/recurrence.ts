@@ -78,7 +78,10 @@ function matchesRule(date: Date, startDate: Date, rule: RecurrenceRule): boolean
  * Walks day by day rather than computing a closed-form "next date" —
  * the horizon is only ~60 days (GENERATION_HORIZON_DAYS), so a plain
  * loop is far simpler to get right across three different frequencies
- * than interval arithmetic, and just as fast at this scale.
+ * than interval arithmetic, and just as fast at this scale. The walk
+ * starts at the first day of the window (the day after `from`, or
+ * `startDate` if that is later); `startDate` stays the anchor the
+ * intervals are counted from.
  */
 export function occurrencesBetween(
   rule: RecurrenceRule,
@@ -88,12 +91,13 @@ export function occurrencesBetween(
 ): Date[] {
   const cutoff = rule.endDate ? startOfDay(parseDateOnly(rule.endDate)) : null;
   const effectiveHorizon = cutoff && cutoff < horizon ? cutoff : horizon;
-  const fromDay = startOfDay(from);
+  const startDay = startOfDay(startDate);
+  const firstDay = new Date(from.getFullYear(), from.getMonth(), from.getDate() + 1);
 
   const results: Date[] = [];
-  const cursor = startOfDay(startDate);
+  const cursor = startDay > firstDay ? startDay : firstDay;
   while (cursor <= effectiveHorizon) {
-    if (cursor > fromDay && matchesRule(cursor, startDate, rule)) {
+    if (matchesRule(cursor, startDate, rule)) {
       results.push(new Date(cursor));
     }
     cursor.setDate(cursor.getDate() + 1);

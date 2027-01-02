@@ -107,11 +107,13 @@ are stored as none, and `notes` is then missing in the answer (#564).
   `status`, `seriesId`, `sortOrder`, `completedAt` and timestamps are refused (422): a new task is
   open, lands at the bottom of the Backlog, and occurrences belong to their series.
 - At most 500 subtasks and 200 labels per task (`422` above, #651).
-- **Limits per account (#657):** at most 5,000 tasks, 20,000 subtasks, 500 series, 200 labels and 5 MB of text (UTF-8) in
+- **Limits per account (#657):** at most 5,000 tasks, 20,000 subtasks, 500 series, 200 labels, 20,000 labels on tasks and
+  series (the labels of each one added up) and 5 MB of text (UTF-8) in
   the titles, subtasks and notes of tasks and series together. Deleted rows don't count. A write that would pass a limit is a
   `409 conflict` that names it, and nothing changes: creating, changing and restoring tasks, creating and changing series,
-  new labels (also in `ensure`) and accepting a suggestion that creates a task. Reading, completing, shortening and deleting
-  always work, also in an account that is already above a limit.
+  new labels (also in `ensure`) and accepting a suggestion that creates a task. Reading, completing, shortening, removing labels and deleting
+  always work, also in an account that is already above a limit — except that a series edit which changes its labels and
+  so puts labels back on upcoming open tasks counts as new data there and can get the 409.
 - The title of a task, series or subtask has at most 500 characters (`422` with its path above, e.g.
   `subtasks.0.title`, #656). A longer one that is already stored is still shown and exported, and the
   task can be changed as long as the body doesn't contain it.
@@ -164,6 +166,8 @@ versioned envelope `{ app: "morgenmachich", version: 4, exportedAt, data: { task
 labels, settings, dashboardEntries } }` without ids of deleted rows and without the time zone. `GET /backup`
 returns it as is, with `Content-Disposition: attachment; filename="morgenmachich-backup-<date>.json"`,
 so `curl … > file` and `PUT` round-trip.
+The file is written without indentation (#662). The export has no size limit, but the import takes at most 5 MB:
+the app warns about a larger file and asks a second time before an import whose safety backup is larger.
 
 - **Import** (`PUT /backup`) replaces **all** tasks, series and labels with the file, in one
   transaction (training data isn't in the file and stays, #597): a broken file leaves the account exactly as it was. Every row gets a new id, so
@@ -173,7 +177,7 @@ so `curl … > file` and `PUT` round-trip.
   broken file is a `422` with one issue per problem (`path: ""`, at most 20 plus a line
   that there are more) — the messages of the app's import preview. Without a saved time zone it is a `422`
   with the path `timeZone`. Up to 5 MB (`413` above) and at most 5,000 tasks, 500 series,
-  200 labels and 5,000 dashboard entries per file, 20,000 subtasks and 5 MB of text like an account (#657), notes up to 10,000 characters (`422` above, #544), 500 subtasks
+  200 labels and 5,000 dashboard entries per file, 20,000 subtasks, 20,000 labels on tasks and series and 5 MB of text like an account (#657), notes up to 10,000 characters (`422` above, #544), 500 subtasks
   and 200 labels per task or series (#651), titles up to 500 and label names up to 100 characters (#656).
 - **Data** (`GET /data`) answers `DataCounts`, `{ tasks, taskSeries, labels, dashboardEntries, dashboardItems }`: it counts what the user sees (deleted rows don't count) — the numbers of
   the delete dialog. `dashboardEntries` is what a backup holds, `dashboardItems` the suggestions and waiting items (#426). **Delete all** needs `?confirm=delete-all-data` (anything else is a `422`
@@ -366,6 +370,11 @@ whole server**, for all users together. Further ones wait in the order they arri
 is a `429 rate_limited` with `Retry-After`. The changes feed (`?updatedSince=`) and all other requests don't count,
 so a client that reads often should use the feed.
 
+A complete read may run for **60 seconds**, counted from its start; waiting for its turn doesn't count (#663). A longer
+one is answered with `503 timeout`, and the next waiting read starts. The app doesn't send it again by itself. The
+database may still be busy with a read that was ended: while that is the case for more than 2, the next waiting read starts
+as soon as one of them has finished.
+
 ### Success responses
 
 - `200 { "data": … }`, plus `"meta": { … }` where a list needs it (e.g. the changes feed, #456)
@@ -402,6 +411,7 @@ Every error has the same shape:
 | 429    | `rate_limited`           | Over 120 requests a minute per API key, 5 imports / deletes of all data in 10 minutes, a second import at the same time, 50 waiting requests or 50 waiting complete reads; see `Retry-After` |
 | 500    | `internal_error`         | Anything unexpected — no details; the error is in the server log                                                                                                                             |
 | 503    | `auth_unavailable`       | Neon Auth is unreachable                                                                                                                                                                     |
+| 503    | `timeout`                | A complete read ran for more than 60 seconds                                                                                                                                                 |
 
 `path` is the dotted field path (`subtasks.0.title`); an empty path means the body itself (e.g.
 an unknown field). Fields the server owns — `id`, `userId`, `source`, timestamps such as
