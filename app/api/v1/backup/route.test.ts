@@ -7,7 +7,9 @@ import { DEFAULT_APP_SETTINGS } from "@/lib/types";
 import type { Database } from "@/server/db/types";
 import { services } from "@/server/services";
 import { importSlot, runImport } from "@/server/api/importSlot";
+import { MAX_FULL_READS } from "@/server/api/readSlot";
 import { createTestDb, createTestUser } from "@/server/test/db";
+import { holdReads, isWaiting } from "@/server/test/readSlots";
 
 /**
  * The real backup and data routes (#460) against PGlite, with a fake session and a fake
@@ -367,6 +369,20 @@ describe("one import at a time (#654)", () => {
     upload.enqueue(new TextEncoder().encode(sampleFile()));
     upload.close();
     expect((await slow).status).toBe(200);
+  });
+});
+
+describe("export while a complete read is running (#658)", () => {
+  it("waits for its turn; a wrong query and an import don't", async () => {
+    const others = holdReads(MAX_FULL_READS);
+    const read = backupRoute.GET(new Request(BACKUP), noParams);
+    expect(await isWaiting(read)).toBe(true);
+    expect((await backupRoute.GET(new Request(`${BACKUP}?x=1`), noParams)).status).toBe(422);
+    expect((await importFile(sampleFile())).status).toBe(200);
+    await others.release();
+    const response = await read;
+    expect(response.status).toBe(200);
+    expect((await response.json()).app).toBe(BACKUP_APP_NAME);
   });
 });
 

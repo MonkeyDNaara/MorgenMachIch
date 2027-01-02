@@ -361,6 +361,11 @@ Further ones wait and are answered in the order they arrived, so a client can se
 only has to expect a longer answer time. With 50 requests already waiting, the next one is refused
 with `429 rate_limited` and `Retry-After`, and nothing is changed. The learning routes don't count.
 
+**Complete reads (#658):** the full `GET /tasks`, `GET /backup` and `GET /training/backup` run **one at a time on the
+whole server**, for all users together. Further ones wait in the order they arrived; with 50 already waiting, the next one
+is a `429 rate_limited` with `Retry-After`. The changes feed (`?updatedSince=`) and all other requests don't count,
+so a client that reads often should use the feed.
+
 ### Success responses
 
 - `200 { "data": … }`, plus `"meta": { … }` where a list needs it (e.g. the changes feed, #456)
@@ -382,21 +387,21 @@ Every error has the same shape:
 }
 ```
 
-| Status | `code`                   | When                                                                                                                                                                 |
-| ------ | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 400    | `invalid_json`           | The body is empty, not UTF-8 or not valid JSON                                                                                                                       |
-| 401    | `unauthorized`           | No valid session, or the API key is unknown, revoked or expired                                                                                                      |
-| 403    | `forbidden`              | The record belongs to someone else, or the credential may not do it                                                                                                  |
-| 403    | `forbidden_origin`       | A write with cookies from another site (see below)                                                                                                                   |
-| 404    | `not_found`              | The record doesn't exist (for this user), or the path is unknown                                                                                                     |
-| 409    | `conflict`               | A limit (the account, API keys, notes in 24h), a taken key name, a workout's state (reopen, delete with `status=draft`), or a dashboard decision that no longer fits |
-| 410    | `cursor_too_old`         | Changes feed: the cursor is older than 30 days, or from before an import / delete of all data; load the full list                                                    |
-| 413    | `payload_too_large`      | The body is larger than 1 MB (backup import: 5 MB)                                                                                                                   |
-| 415    | `unsupported_media_type` | `POST` / `PUT` / `PATCH` without `Content-Type: application/json`                                                                                                    |
-| 422    | `validation`             | The body fails the schema or a business rule; `details.issues` lists `{ path, message }`                                                                             |
-| 429    | `rate_limited`           | Over 120 requests a minute per API key, 5 imports / deletes of all data in 10 minutes, a second import at the same time or 50 waiting requests; see `Retry-After`    |
-| 500    | `internal_error`         | Anything unexpected — no details; the error is in the server log                                                                                                     |
-| 503    | `auth_unavailable`       | Neon Auth is unreachable                                                                                                                                             |
+| Status | `code`                   | When                                                                                                                                                                                         |
+| ------ | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400    | `invalid_json`           | The body is empty, not UTF-8 or not valid JSON                                                                                                                                               |
+| 401    | `unauthorized`           | No valid session, or the API key is unknown, revoked or expired                                                                                                                              |
+| 403    | `forbidden`              | The record belongs to someone else, or the credential may not do it                                                                                                                          |
+| 403    | `forbidden_origin`       | A write with cookies from another site (see below)                                                                                                                                           |
+| 404    | `not_found`              | The record doesn't exist (for this user), or the path is unknown                                                                                                                             |
+| 409    | `conflict`               | A limit (the account, API keys, notes in 24h), a taken key name, a workout's state (reopen, delete with `status=draft`), or a dashboard decision that no longer fits                         |
+| 410    | `cursor_too_old`         | Changes feed: the cursor is older than 30 days, or from before an import / delete of all data; load the full list                                                                            |
+| 413    | `payload_too_large`      | The body is larger than 1 MB (backup import: 5 MB)                                                                                                                                           |
+| 415    | `unsupported_media_type` | `POST` / `PUT` / `PATCH` without `Content-Type: application/json`                                                                                                                            |
+| 422    | `validation`             | The body fails the schema or a business rule; `details.issues` lists `{ path, message }`                                                                                                     |
+| 429    | `rate_limited`           | Over 120 requests a minute per API key, 5 imports / deletes of all data in 10 minutes, a second import at the same time, 50 waiting requests or 50 waiting complete reads; see `Retry-After` |
+| 500    | `internal_error`         | Anything unexpected — no details; the error is in the server log                                                                                                                             |
+| 503    | `auth_unavailable`       | Neon Auth is unreachable                                                                                                                                                                     |
 
 `path` is the dotted field path (`subtasks.0.title`); an empty path means the body itself (e.g.
 an unknown field). Fields the server owns — `id`, `userId`, `source`, timestamps such as

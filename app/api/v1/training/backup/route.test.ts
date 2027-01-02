@@ -7,8 +7,10 @@ import { appSettings, exercises, trainingExercises, trainings, workouts } from "
 import type { Database } from "@/server/db/types";
 import { services } from "@/server/services";
 import { runImport } from "@/server/api/importSlot";
+import { MAX_FULL_READS } from "@/server/api/readSlot";
 import { createTestDb, createTestUser } from "@/server/test/db";
 import { newSet, newTask, newTraining, newWorkout } from "@/server/test/fixtures";
+import { holdReads, isWaiting } from "@/server/test/readSlots";
 
 /** The real export (#636) and import (#637) route against PGlite, with a fake session, key and owner id. */
 const state = vi.hoisted(() => ({
@@ -577,5 +579,17 @@ describe("the task backup (#636)", () => {
       "taskSeries",
       "tasks",
     ]);
+  });
+});
+
+describe("export while a complete read is running (#658)", () => {
+  it("waits for its turn; a user who isn't the owner is refused at once", async () => {
+    const others = holdReads(MAX_FULL_READS);
+    const read = get();
+    expect(await isWaiting(read)).toBe(true);
+    state.ownerId = null;
+    expect((await get()).status).toBeGreaterThanOrEqual(403);
+    await others.release();
+    expect((await read).status).toBe(200);
   });
 });
