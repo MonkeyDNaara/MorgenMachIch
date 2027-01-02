@@ -98,8 +98,10 @@ row the defaults come back (`statsSince: null`, no `timeZone`); the first `PATCH
 - Control characters (U+0000 to U+001F) other than tab, line feed and carriage return are refused in label names, and in the
   titles, subtasks and notes of tasks and series: `422` with the path of the field, e.g. `names.1` (in `ensure`) or
   `subtasks.0.title` (#665). The app removes them before it sends a text. One that is already stored is still shown,
-  exported and restored, and the task can be changed as long as the body doesn't contain that text. Dashboard texts take
-  them; accepting a suggestion removes them from the new task, and is a `422` on `title` when nothing is left.
+  exported and restored, and the task can be changed as long as the body doesn't contain that text. Dashboard titles,
+  bodies, reasons and keys follow the same rule, e.g. `items.0.reason`. An entry that is already stored with one is still
+  read, decided, exported and deleted; accepting such a suggestion removes them from the new task, and is a `422` on
+  `title` when nothing is left.
 - Unknown or repeated query parameters are a `422` with the parameter name as the path, so a
   typo like `?since=` never returns the full list silently.
 - An unknown or another user's `{id}` (also a malformed one) is `404 not_found`.
@@ -195,10 +197,11 @@ the app warns about a larger file and asks a second time before an import whose 
   with the path `timeZone`. Up to 5 MB (`413` above) and at most 5,000 tasks, 500 series,
   200 labels and 5,000 dashboard entries per file, 20,000 subtasks, 20,000 labels on tasks and series and 5 MB of text like an account (#657), notes up to 10,000 characters (`422` above, #544), 500 subtasks
   and 200 labels per task or series (#651), titles up to 500 and label names up to 100 characters (#656).
-  Control characters in titles, subtasks, notes and label names are removed first (#665), except a NUL, which is a `422`
+  Control characters in titles, subtasks, notes, label names and dashboard entries are removed first (#665), except a NUL, which is a `422`
   like in every body (#597); an export never contains one.
   Where that leaves nothing of a required text, the file is still accepted: such a subtask (or template item) is left out,
-  and such a task or series title or label name becomes `Untitled`.
+  and such a task or series title or label name becomes `Untitled`. The same goes for the titles and bodies of dashboard
+  entries: `Untitled` where only spaces or line breaks would be left.
 - **Data** (`GET /data`) answers `DataCounts`, `{ tasks, taskSeries, labels, dashboardEntries, dashboardItems }`: it counts what the user sees (deleted rows don't count) — the numbers of
   the delete dialog. `dashboardEntries` is what a backup holds, `dashboardItems` the suggestions and waiting items (#426). **Delete all** needs `?confirm=delete-all-data` (anything else is a `422`
   with the path `confirm`); the saved time zone stays, the stats start date is reset.

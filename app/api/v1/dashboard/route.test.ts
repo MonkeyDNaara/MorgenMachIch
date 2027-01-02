@@ -3,6 +3,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { DASHBOARD_MAX } from "@/lib/constants/limits";
+import { NO_CONTROL_CHARACTERS } from "@/lib/domain/controlCharacters";
 import type { ApiKeyScope } from "@/lib/types/apiKeys";
 import { NOTES_PER_DAY_MAX, type DashboardEntry } from "@/lib/types/dashboard";
 import * as schema from "@/server/db/schema";
@@ -717,8 +718,10 @@ describe("replacing the lists (#426)", () => {
 });
 
 describe("control characters in a suggestion (#665)", () => {
-  const accept = async (extra: object) => {
-    const [item] = (await suggest([create("a", extra)])).data as DashboardEntry[];
+  /** The API refuses such texts, so the row gets them in the database, as an older one holds them. */
+  const accept = async (texts: { title?: string; body?: string }) => {
+    const [item] = (await suggest([create("a")])).data as DashboardEntry[];
+    await db.update(dashboardEntries).set(texts).where(eq(dashboardEntries.id, item.id));
     return decide(item.id, "accept");
   };
 
@@ -744,6 +747,84 @@ describe("control characters in a suggestion (#665)", () => {
       .from(dashboardEntries)
       .where(eq(dashboardEntries.userId, api.ctx.userId));
     expect([row.state, row.taskId]).toEqual(["open", null]);
+  });
+});
+
+describe("control characters in request bodies", () => {
+  const params = { date: "2026-12-31" };
+  const note = { date: "2026-12-31", kind: "note", body: "x" };
+  const put = (route: unknown, body: object) => call(route, "PUT", { params, body, via: "key" });
+  const post = (body: object) => call(entries.POST, "POST", { body, via: "key" });
+  const rows = () =>
+    db
+      .select()
+      .from(dashboardEntries)
+      .where(eq(dashboardEntries.userId, api.ctx.userId))
+      .orderBy(dashboardEntries.id);
+
+  it("refuses them in every text with the path of the field and stores nothing", async () => {
+    await put(review.PUT, { body: "Old" });
+    await suggest([create("old")]);
+    await wait([check("old")]);
+    const before = await rows();
+    const bad = "a\u0001b";
+    const attempts: [string, () => ReturnType<typeof call>][] = [
+      ["title", () => put(review.PUT, { title: bad, body: "x" })],
+      // A trim would drop this one at the end of a title.
+      ["title", () => put(review.PUT, { title: "a\u000c", body: "x" })],
+      ["body", () => put(review.PUT, { body: "\u000b" })],
+      ["title", () => put(learning.PUT, { title: bad, body: "x" })],
+      ["body", () => put(learning.PUT, { body: bad })],
+      ["title", () => post({ ...note, title: "\u001f" })],
+      ["body", () => post({ ...note, body: bad })],
+      ["items.1.key", () => suggest([create("a"), create(bad, { title: "T" })])],
+      ["items.0.title", () => suggest([create("a", { title: bad })])],
+      ["items.0.reason", () => suggest([create("a", { reason: bad })])],
+      ["items.0.body", () => suggest([create("a", { body: bad })])],
+      ["items.0.key", () => wait([{ ...check(bad), title: "T" }])],
+      ["items.0.title", () => wait([{ ...check("c"), title: bad }])],
+      ["items.0.reason", () => wait([{ ...check("c"), reason: bad }])],
+      ["items.0.body", () => wait([{ ...check("c"), body: bad }])],
+    ];
+    for (const [path, attempt] of attempts) {
+      const refused = await attempt();
+      expect(refused.status, path).toBe(422);
+      expect(refused.error.details.issues, path).toEqual([
+        { path, message: NO_CONTROL_CHARACTERS },
+      ]);
+    }
+    expect(await rows()).toEqual(before);
+  });
+
+  it("still takes tabs and line breaks", async () => {
+    const text = "a\tb\r\nc";
+    for (const route of [review.PUT, learning.PUT]) {
+      expect((await put(route, { title: text, body: text })).data).toMatchObject({
+        title: text,
+        body: text,
+      });
+    }
+    expect((await post({ ...note, title: text, body: text })).status).toBe(201);
+    const extra = { key: text, reason: text, body: text };
+    expect((await suggest([create("a", extra)])).data[0]).toMatchObject({
+      itemKey: text,
+      reason: text,
+      body: text,
+    });
+    expect((await wait([{ ...check("c"), ...extra }])).status).toBe(200);
+  });
+
+  it("still reads, decides, exports and deletes stored entries that hold one", async () => {
+    const stored = (await post(note)).data as DashboardEntry;
+    const [item] = (await suggest([create("a")])).data as DashboardEntry[];
+    const texts = { title: "T\u0001", body: "B\u0002" };
+    await db.update(dashboardEntries).set(texts).where(eq(dashboardEntries.userId, api.ctx.userId));
+    const listed = await read("2026-12-31", "2026-12-31");
+    expect(listed.map(({ title, body }) => ({ title, body }))).toEqual([texts, texts]);
+    expect((await decide(item.id, "dismiss")).status).toBe(200);
+    expect((await api.exportAll()).dashboardEntries).toMatchObject([texts]);
+    const removed = await call(entry.DELETE, "DELETE", { params: { id: stored.id } });
+    expect(removed.status).toBe(204);
   });
 });
 

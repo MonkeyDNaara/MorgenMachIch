@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { hasControlCharacter, NO_CONTROL_CHARACTERS } from "@/lib/domain/controlCharacters";
 import { IsoDateTimeSchema, TaskSchema } from "@/lib/types";
 import { LocalDateSchema } from "@/lib/types/training";
 
@@ -89,9 +90,25 @@ export type DashboardRange = z.infer<typeof DashboardRangeSchema>;
 /** The `{date}` of a path. */
 export const DashboardDateSchema = z.object({ date: LocalDateSchema });
 
+/**
+ * A text without control characters, like those of tasks; checked before a trim could drop one.
+ * Only for bodies: a stored entry that holds one is still read and exported.
+ */
+const textBody = <T extends z.ZodType<unknown, string>>(schema: T) =>
+  z
+    .string()
+    .refine((text) => !hasControlCharacter(text), NO_CONTROL_CHARACTERS)
+    .pipe(schema);
+
+const TitleBodySchema = textBody(TitleSchema);
+const NotesBodySchema = textBody(TextSchema).default("");
+
 /** `PUT /api/v1/dashboard/{date}/{review|learning}` */
 export const DailyEntryBodySchema = z
-  .object({ title: TitleSchema.nullable().default(null), body: FilledTextSchema })
+  .object({
+    title: TitleBodySchema.nullable().default(null),
+    body: textBody(FilledTextSchema),
+  })
   .strict();
 export type DailyEntryBody = z.infer<typeof DailyEntryBodySchema>;
 
@@ -103,22 +120,18 @@ export const NoteEntryBodySchema = DailyEntryBodySchema.extend({
 export type NoteEntryBody = z.infer<typeof NoteEntryBodySchema>;
 
 const itemFields = {
-  key: z.string().trim().min(1).max(ITEM_KEY_MAX),
-  title: TitleSchema.pipe(TaskSchema.shape.title),
-  reason: z.string().trim().min(1).max(ITEM_REASON_MAX),
+  key: textBody(z.string().trim().min(1).max(ITEM_KEY_MAX)),
+  title: TitleBodySchema.pipe(TaskSchema.shape.title),
+  reason: textBody(z.string().trim().min(1).max(ITEM_REASON_MAX)),
 };
 const SuggestionSchema = z.discriminatedUnion("action", [
   // `body` becomes the notes of the new task.
-  z
-    .object({ ...itemFields, action: z.literal("create_task"), body: TextSchema.default("") })
-    .strict(),
+  z.object({ ...itemFields, action: z.literal("create_task"), body: NotesBodySchema }).strict(),
   z.object({ ...itemFields, action: z.literal("move_to_today"), taskId: z.uuid() }).strict(),
 ]);
 const WaitingItemSchema = z.discriminatedUnion("action", [
   z.object({ ...itemFields, action: z.literal("confirm_done"), taskId: z.uuid() }).strict(),
-  z
-    .object({ ...itemFields, action: z.literal("confirm_check"), body: TextSchema.default("") })
-    .strict(),
+  z.object({ ...itemFields, action: z.literal("confirm_check"), body: NotesBodySchema }).strict(),
 ]);
 export type DashboardItem = z.infer<typeof SuggestionSchema> | z.infer<typeof WaitingItemSchema>;
 

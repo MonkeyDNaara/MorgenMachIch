@@ -455,6 +455,23 @@ describe("GET / DELETE /api/v1/data", () => {
     expect(task.title).toBe("a\u0001b");
   });
 
+  it("imports the account's own export with control characters in dashboard entries", async () => {
+    const date = "2026-12-31";
+    await api().createDashboardEntry(
+      { date, kind: "note", title: "a\u0001b", body: "c\u0002" },
+      "ui",
+    );
+    await api().putDailyEntry(date, "review", { title: "\u0001 \u0002", body: "\u0003\n" }, "ui");
+    const text = await (await exportFile()).text();
+    expect(JSON.parse(text).data.dashboardEntries).toHaveLength(2);
+    expect((await importFile(text)).status).toBe(200);
+    const entries = await api().getDashboardEntries({ from: date, to: date });
+    expect(entries.map(({ title, body }) => [title, body]).sort()).toEqual([
+      ["Untitled", "Untitled"],
+      ["ab", "c"],
+    ]);
+  });
+
   it("needs confirm=delete-all-data (422), else deletes nothing", async () => {
     await importFile(sampleFile());
     const before = await counts();

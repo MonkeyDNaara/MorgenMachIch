@@ -425,6 +425,7 @@ Task CRUD, card-view list, calendar view, labels + filtering, priority levels, s
 - Reviews, learning entries, important items and notes together at most 5,000 entries and 5 MB of text; a new or longer entry above that is a `409`, replacing with one that isn't longer and deleting always work — built (#674)
 - The newest 500 decided suggestions and waiting items are kept; a decision removes older ones and never refuses. So an accepted item stays away, and a dismissed one for 30 days, only while it is among them — built (#674)
 - A deleted note or important item is removed at once: there is no undo, and nothing reads it. The daily cleanup still removes the ones marked as deleted before — built (#674)
+- Titles, bodies, reasons and keys of dashboard entries refuse the same control characters as tasks; the import of a backup removes them, and stored entries are still read, decided, exported and deleted — built (#665 rule, decided 2027-01-02)
 - `GET /dashboard` runs in the shared slot for complete reads, after its parameters were checked. The limits live next to the account limits (`lib/constants/limits.ts`); no migration, dependency or environment variable — built (#674)
 
 ### Epic: Projects (idea, epic #435)
