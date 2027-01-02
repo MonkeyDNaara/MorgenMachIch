@@ -179,17 +179,18 @@ The service layer in `server/services/`. A route builds one object per request:
 - **Soft delete:** `delete*` sets `deleted_at` and reads filter it out; a soft delete doesn't fire the
   database cascade, so the service removes link rows itself and bumps `updated_at` of what changed.
   Hard deletes: `deleteAllData` (it keeps the settings row with the time zone), the backup import, the training import (#637),
-  the purge, and the early removal of deleted rows (#664).
+  the purge, the early removal of deleted rows (#664), and dashboard entries (#674: notes have no undo, decided items are
+  trimmed).
 - **Label links** (#612): every query that reads `task_labels` or `series_labels` for their labels joins
   `labels` and skips deleted ones. A label deleted while it is being added can leave its link behind until
   the purge; returned, its id would make a backup that the import refuses.
-- **Purge** (#412): `purgeDeleted` removes tasks, series, labels and dashboard entries (#426) 30 days after their deletion, for
+- **Purge** (#412): `purgeDeleted` removes tasks, series and labels 30 days after their deletion (and dashboard entries marked before #674), for
   **all accounts** — the one service without a `userId`. The day's first `GET /api/v1/tasks` starts
   it after the answer (`server/api/dailyPurge.ts`); there is no scheduled job. It gives up
   when a row stays locked for 500 ms, so a user's request wins; after a failure it tries again
   10 minutes later at the earliest. Deleted occurrences
   of an existing series stay until their day is over, or the generator would create them again.
-  A new hard delete must also set the reset marker (`markReset`), so the feeds refuse old cursors.
+  A new hard delete must also set the reset marker (`markReset`), so the feeds refuse old cursors (dashboard entries have no feed).
 - **Limits for deleted rows** (#664): every write that adds to the account calls `trimDeleted` as the **last step of its
   transaction**, a restore doesn't. Nothing may wait for a lock after it: it holds deleted tasks, and with
   another order it deadlocks with a request that deletes a label. It skips locked rows itself. Deleting a series takes the
@@ -209,7 +210,8 @@ The service layer in `server/services/`. A route builds one object per request:
   in the same order everywhere, or two requests can deadlock: series label links, series, tasks, task
   label links.
 - **Dashboard entries** (#426): every write, the import and delete-all take `DASHBOARD_LOCK` first and
-  lock a task after it, never the other way round. An entry's `task_id` has no foreign key.
+  lock a task after it, never the other way round. An entry's `task_id` has no foreign key. What is kept is limited (`DASHBOARD_MAX`, #674):
+  a write that adds entries or text counts under that lock (409), and a decision removes the oldest decided items.
 - **Occurrences** (#312) are generated on the server in the user's time zone
   (`lib/domain/occurrencePlan.ts`, `@date-fns/tz` only at the edges): after series writes and
   lazily in `getTasks`, once per local day (checked again after the account lock, so parallel reads

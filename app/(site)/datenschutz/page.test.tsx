@@ -43,7 +43,8 @@ describe("/datenschutz (#563)", () => {
     expect(text).toContain("Dazu kommen Dashboard-Einträge");
     expect(text).toContain("aber keine Vorschläge und wartenden Punkte");
     expect(text).toContain("Wiederholungen und Dashboard-Einträge sofort und endgültig");
-    expect(text).toContain("Wiederholungen und Dashboard-Einträge sind zunächst nur als gelöscht");
+    expect(text).toContain("Einzeln gelöschte Dashboard-Einträge sind sofort endgültig entfernt.");
+    expect(text).toContain("Aufgaben, Labels und Wiederholungen sind zunächst nur als gelöscht");
   });
 
   it("says that new dashboard entries exist only in the operator's account or from a backup (#673)", () => {

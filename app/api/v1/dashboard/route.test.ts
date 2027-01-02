@@ -1,12 +1,15 @@
-import { eq } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { DASHBOARD_MAX } from "@/lib/constants/limits";
 import type { ApiKeyScope } from "@/lib/types/apiKeys";
 import { NOTES_PER_DAY_MAX, type DashboardEntry } from "@/lib/types/dashboard";
 import { dashboardEntries, tasks } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
 import { services, type Services } from "@/server/services";
+import { MAX_FULL_READS, MAX_WAITING_FULL_READS } from "@/server/api/readSlot";
 import { createTestDb, createTestUser } from "@/server/test/db";
 import { newSeries, newTask } from "@/server/test/fixtures";
+import { holdReads, isWaiting } from "@/server/test/readSlots";
 
 /**
  * The dashboard routes (#426) against PGlite, with a fake owner id, a fake session and a fake key
@@ -297,6 +300,284 @@ describe("limit for important items and notes (#640)", () => {
     expect((await wait([check("b")])).status).toBe(200);
     await signIn();
     expect((await post()).status).toBe(201);
+  });
+});
+
+const mine = () => eq(dashboardEntries.userId, state.userId!);
+const rowsOf = (...kinds: DashboardEntry["kind"][]) =>
+  db
+    .select()
+    .from(dashboardEntries)
+    .where(and(mine(), inArray(dashboardEntries.kind, kinds)))
+    .orderBy(dashboardEntries.id);
+
+describe("limits for stored entries (#674)", () => {
+  /** Old notes, written directly, so the daily limit doesn't count them. */
+  const fill = (rows: number, body = "x") =>
+    db.execute(sql`
+      insert into ${dashboardEntries} (id, user_id, date, kind, source, body, created_at)
+      select gen_random_uuid(), ${state.userId}::uuid, '2026-01-01',
+        (case when n % 2 = 0 then 'note' else 'important' end)::dashboard_kind, 'manager', ${body},
+        now() - interval '2 days'
+      from generate_series(1, ${rows}::int) n`);
+  /** Notes of 8,000 bytes up to less than one more, then one that leaves `free` bytes. */
+  async function fillText(free: number) {
+    const rows = Math.floor(DASHBOARD_MAX.textBytes / 8000);
+    await fill(rows, "ä".repeat(4000));
+    await fill(1, "x".repeat(DASHBOARD_MAX.textBytes - rows * 8000 - free));
+  }
+  const note = (body = "x", title: string | null = null) =>
+    call(entries.POST, "POST", {
+      body: { date: "2026-12-31", kind: "note", title, body },
+      via: "key",
+    });
+  const putReview = (body: string, title: string | null = null) =>
+    call(review.PUT, "PUT", { params: { date: "2026-12-30" }, body: { title, body }, via: "key" });
+  const putLearning = (body: string) =>
+    call(learning.PUT, "PUT", { params: { date: "2026-12-30" }, body: { body }, via: "key" });
+  const stored = () => rowsOf("review", "learning", "important", "note");
+
+  const FULL =
+    "The dashboard is full: at most 5,000 reviews, learning entries, important items and notes. Delete an important item or a note to make room.";
+  const FULL_TEXT =
+    "The dashboard is full: at most 5 MB of text in reviews, learning entries, important items and notes. Delete an important item or a note to make room.";
+
+  it("gives the last place to exactly one of two requests and names the limit", async () => {
+    await fill(DASHBOARD_MAX.entries - 1);
+    const answers = await Promise.all([note(), putReview("Good")]);
+    const [refused, ...others] = answers.filter((answer) => answer.status === 409);
+    expect(others).toEqual([]);
+    expect([refused.error.code, refused.error.message]).toEqual(["conflict", FULL]);
+    for (const more of [await note(), await putLearning("Learned")]) expect(more.status).toBe(409);
+    expect(await stored()).toHaveLength(DASHBOARD_MAX.entries);
+  });
+
+  it("counts the text of titles and bodies in bytes", async () => {
+    await fillText(10);
+    const before = await stored();
+    for (const refused of [
+      await note("ä".repeat(6)),
+      await note("ä".repeat(5), "x"),
+      await putReview("ä".repeat(5), "x"),
+      await putLearning("ä".repeat(6)),
+    ]) {
+      expect([refused.status, refused.error.message]).toEqual([409, FULL_TEXT]);
+    }
+    expect(await stored()).toEqual(before);
+    expect((await note("ä".repeat(4), "ä")).status).toBe(201);
+    expect((await note("x")).status).toBe(409);
+  });
+
+  it("refuses to replace a review by a longer one when the text is full, and keeps the old one", async () => {
+    await putReview("ä", "Day");
+    await fillText(5); // the review has 5 bytes
+    const before = await rowsOf("review");
+    const refused = await putReview("äb", "Day");
+    expect([refused.status, refused.error.message]).toEqual([409, FULL_TEXT]);
+    expect(await rowsOf("review")).toEqual(before);
+  });
+
+  it("replaces a review by one that isn't longer, also above both limits", async () => {
+    await putReview("äää", "Day");
+    await fillText(0);
+    await fill(DASHBOARD_MAX.entries);
+    for (const [body, title] of [
+      ["abcdef", "Day"],
+      ["abcdefghi", null],
+      ["short", null],
+    ] as const) {
+      const answer = await putReview(body, title);
+      expect([answer.status, answer.data.body]).toEqual([200, body]);
+    }
+    expect((await putReview("longer")).status).toBe(409);
+  });
+
+  it("replaces a review by a longer one while only the number of entries is at its limit", async () => {
+    await putReview("x");
+    await fill(DASHBOARD_MAX.entries);
+    expect((await putReview("longer")).status).toBe(200);
+  });
+
+  it("has room again after a delete", async () => {
+    await fill(DASHBOARD_MAX.entries);
+    expect((await note()).status).toBe(409);
+    const [{ id }] = await stored();
+    expect((await call(entry.DELETE, "DELETE", { params: { id }, via: "key" })).status).toBe(204);
+    expect((await note()).status).toBe(201);
+    expect((await note()).status).toBe(409);
+  });
+
+  it("still replaces and decides both lists when the entries are full", async () => {
+    await fillText(0);
+    await fill(DASHBOARD_MAX.entries);
+    const before = await stored();
+    for (const list of [
+      await suggest([create("a", { body: "Details" }), create("b")]),
+      await wait([check("c"), check("d")]),
+    ]) {
+      expect(list.status).toBe(200);
+      const [accept, dismiss] = list.data as DashboardEntry[];
+      expect((await decide(accept.id, "accept")).status).toBe(200);
+      expect((await decide(dismiss.id, "dismiss")).status).toBe(200);
+      expect((await decide(dismiss.id, "undo")).status).toBe(200);
+    }
+    expect((await suggest([create("e")])).status).toBe(200);
+    expect(await stored()).toEqual(before);
+  });
+
+  it("doesn't count lists, entries marked as deleted or other users", async () => {
+    await fill(DASHBOARD_MAX.entries);
+    await db.update(dashboardEntries).set({ deletedAt: new Date() }).where(mine());
+    await suggest([create("a")]);
+    await fill(DASHBOARD_MAX.entries - 1);
+    await signIn();
+    await fill(DASHBOARD_MAX.entries);
+    actAs(api.ctx.userId);
+    expect((await note()).status).toBe(201);
+    expect((await note()).status).toBe(409);
+  });
+});
+
+describe("decided items that are kept (#674)", () => {
+  const MAX = DASHBOARD_MAX.decidedItems;
+  /** `rows` decided items of both kinds and states, `old-1` the oldest; two in a row share a time. */
+  const fillDecided = (rows: number) =>
+    db.execute(sql`
+      insert into ${dashboardEntries} (id, user_id, date, kind, source, title, body, item_key, position, reason, action, state, decided_at)
+      select gen_random_uuid(), ${state.userId}::uuid, '2026-01-01',
+        (case when n % 3 = 0 then 'waiting' else 'suggestion' end)::dashboard_kind, 'manager', 'Old', '',
+        'old-' || n, 0, 'Why', (case when n % 3 = 0 then 'confirm_check' else 'create_task' end)::dashboard_action,
+        (case when n % 2 = 0 then 'accepted' else 'dismissed' end)::dashboard_state,
+        now() - interval '40 days' + (n / 2) * interval '1 minute'
+      from generate_series(1, ${rows}::int) n`);
+  const items = () => rowsOf("suggestion", "waiting");
+  const decidedKeys = async () =>
+    (await items()).filter((row) => row.decidedAt).map((row) => row.itemKey!);
+
+  it.each(["accept", "dismiss"])("removes only the oldest one with the next %s", async (choice) => {
+    await fillDecided(MAX);
+    const before = await decidedKeys();
+    const [item] = (await suggest([create("new")])).data as DashboardEntry[];
+    const decided = await decide(item.id, choice);
+    expect(decided.status).toBe(200);
+    const after = await decidedKeys();
+    expect(after).toHaveLength(MAX);
+    expect(after.sort()).toEqual([...before.filter((key) => key !== "old-1"), "new"].sort());
+  });
+
+  it("counts both lists together and removes everything above the limit at once", async () => {
+    await fillDecided(MAX + 21); // old-22 and old-23 share a time: the id decides
+    const [item] = (await wait([check("new")])).data as DashboardEntry[];
+    await decide(item.id, "accept");
+    const after = await decidedKeys();
+    expect(after).toHaveLength(MAX);
+    expect(after).toContain("new");
+    for (let n = 1; n <= 21; n++) expect(after).not.toContain(`old-${n}`);
+  });
+
+  it("leaves open items, entries, tasks and other accounts alone", async () => {
+    await fillDecided(MAX);
+    const other = state.userId!;
+    await signIn();
+    const task = await services({ db, userId: state.userId!, source: "ui" }).createTask(newTask());
+    await fillDecided(MAX + 5);
+    await call(review.PUT, "PUT", { params: { date: "2026-01-01" }, body: { body: "Good" } });
+    await call(entries.POST, "POST", { body: { date: "2026-01-01", kind: "note", body: "x" } });
+    const open = (await wait([confirmDone("open", task.id), check("new")])).data;
+    const snapshot = async () => ({
+      entries: await rowsOf("review", "note"),
+      open: (await items()).filter((row) => row.itemKey === "open"),
+      tasks: await db.select().from(tasks).where(eq(tasks.userId, state.userId!)),
+    });
+    const before = await snapshot();
+    expect(before.open).toHaveLength(1);
+    await decide(open[1].id, "dismiss");
+    expect(await snapshot()).toEqual(before);
+    expect(await decidedKeys()).toHaveLength(MAX);
+    state.userId = other;
+    expect(await decidedKeys()).toHaveLength(MAX);
+  });
+
+  it("undoes the newest decision, with the task it created", async () => {
+    await fillDecided(MAX);
+    const [item] = (await suggest([create("new")])).data as DashboardEntry[];
+    await decide(item.id, "accept");
+    const user = services({ db, userId: state.userId!, source: "ui" });
+    expect(await user.getTasks()).toHaveLength(1);
+    const undone = await decide(item.id, "undo");
+    expect(undone.data).toMatchObject({ state: "open", taskId: null, decidedAt: null });
+    expect(await user.getTasks()).toEqual([]);
+    expect(await decidedKeys()).toHaveLength(MAX - 1);
+  });
+
+  it("keeps the item just decided when all others have a later time", async () => {
+    await fillDecided(MAX);
+    await db
+      .update(dashboardEntries)
+      .set({ decidedAt: new Date(Date.now() + 86_400_000) })
+      .where(mine());
+    const [item] = (await suggest([create("new")])).data as DashboardEntry[];
+    await decide(item.id, "dismiss");
+    const after = await decidedKeys();
+    expect(after).toHaveLength(MAX);
+    expect(after).toContain("new");
+    expect((await decide(item.id, "undo")).data.state).toBe("open");
+  });
+
+  it("removes nothing when the decision is refused", async () => {
+    await fillDecided(MAX + 1);
+    const task = await api.createTask(newTask());
+    const [item] = (await wait([confirmDone("gone", task.id)])).data as DashboardEntry[];
+    await api.deleteTask(task.id);
+    expect((await decide(item.id, "accept")).status).toBe(409);
+    expect(await decidedKeys()).toHaveLength(MAX + 1);
+  });
+});
+
+describe("deleted for good (#674)", () => {
+  it.each(["note", "important"])("leaves no row of a deleted %s", async (kind) => {
+    const body = { date: "2026-12-31", kind, body: "x" };
+    const { data } = await call(entries.POST, "POST", { body });
+    const other = await call(entries.POST, "POST", { body });
+    const remove = () => call(entry.DELETE, "DELETE", { params: { id: data.id } });
+    expect((await remove()).status).toBe(204);
+    const left = await db.select({ id: dashboardEntries.id }).from(dashboardEntries).where(mine());
+    expect(left).toEqual([{ id: other.data.id }]);
+    expect((await remove()).status).toBe(404);
+  });
+});
+
+describe("reading in turn (#674)", () => {
+  const query = "?from=2026-12-31&to=2026-12-31";
+  const get = (options: CallOptions = {}) => call(range.GET, "GET", { query, ...options });
+
+  it("waits while another complete read is running, then gets the same content", async () => {
+    await call(entries.POST, "POST", { body: { date: "2026-12-31", kind: "note", body: "x" } });
+    await suggest([create("a")]);
+    const before = (await get()).data;
+    expect(before).toHaveLength(2);
+    const others = holdReads(MAX_FULL_READS);
+    const request = get();
+    expect(await isWaiting(request)).toBe(true);
+    await others.release();
+    const answer = await request;
+    expect([answer.status, answer.data]).toEqual([200, before]);
+  });
+
+  it("answers wrong parameters and everyone but the owner at once", async () => {
+    const others = holdReads(MAX_FULL_READS + MAX_WAITING_FULL_READS);
+    expect((await get()).status).toBe(429);
+    for (const wrong of [
+      "",
+      "?from=2026-12-31",
+      "?from=2026-12-31&to=2026-12-30",
+      `${query}&x=1`,
+    ]) {
+      expect((await get({ query: wrong })).status, wrong).toBe(422);
+    }
+    state.ownerId = null;
+    expect((await get()).status).toBe(404);
+    await others.release();
   });
 });
 

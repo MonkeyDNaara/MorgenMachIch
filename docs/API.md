@@ -328,6 +328,10 @@ written this morning about yesterday has yesterday's date), for the two lists th
 - **Read** returns the days `from` to `to` (at most 366), plus every **open** suggestion and waiting item whatever its
   day, in the order the agent sent them.
 - **Review and learning** exist once per day: a second `PUT` replaces the text.
+- **Limits (#674):** reviews, learning entries, important items and notes together at most 5,000 entries and 5 MB of text
+  (titles and bodies, UTF-8). A new or longer entry that would pass a limit is a `409 conflict` that names it, and nothing
+  changes. Replacing an entry with one that isn't longer and deleting always work, also above a limit. Both lists don't count.
+- **Delete** removes an important item or a note for good at once; there is no undo, and a second `DELETE` is a `404` (#674).
 - **Important items and notes**: at most 50 together in the last 24 hours, by the time they were created and not by
   `date`; one more is a `409 conflict` and isn't saved. Deleted ones don't count (#640).
 - **Suggestions** are `{ key, title, reason, action }` with `action` `create_task` (optional `body`: the new
@@ -341,7 +345,8 @@ written this morning about yesterday has yesterday's date), for the two lists th
 - **Decisions** need the session: the agent that writes an item can't accept it. `accept` does the action (creates a Backlog
   task, moves the task to today (a time of day stays, else all-day), completes it; `confirm_check` only notes it) and closes the item in one
   transaction. `undo` takes back an accept or dismiss. The same decision twice changes nothing and is a `200`, so a double click
-  gives one task. `409 conflict`: the task is gone, no longer open, an occurrence that should move or (undo) changed since, the item was decided the other way, or
+  gives one task. The newest 500 decided items are kept, both lists together: an `accept` or `dismiss` removes older ones, so
+  such an item is a `404` afterwards and may be sent again (#674). `409 conflict`: the task is gone, no longer open, an occurrence that should move or (undo) changed since, the item was decided the other way, or
   5 suggestions are open again. `404` for an unknown or another user's `{id}`, `422` for other kinds.
 
 ## Conventions
@@ -395,7 +400,7 @@ An answer **above 64 KB** counts until it is sent or its connection is closed, s
 (#665). Sending may take **120 seconds**; then the connection is ended and the client has an incomplete answer, which it must
 not use. So read a large answer at once, and close the connection of one you don't need.
 
-**Complete reads (#658):** the full `GET /tasks`, `GET /backup` and `GET /training/backup` run **one at a time on the
+**Complete reads (#658):** the full `GET /tasks`, `GET /dashboard` (#674), `GET /backup` and `GET /training/backup` run **one at a time on the
 whole server**, for all users together. Further ones wait in the order they arrived; with 50 already waiting, the next one
 is a `429 rate_limited` with `Retry-After`. The changes feed (`?updatedSince=`) and all other requests don't count,
 so a client that reads often should use the feed.
@@ -433,7 +438,7 @@ Every error has the same shape:
 | 403    | `forbidden`              | The record belongs to someone else, or the credential may not do it                                                                                                                          |
 | 403    | `forbidden_origin`       | A write with cookies from another site (see below)                                                                                                                                           |
 | 404    | `not_found`              | The record doesn't exist (for this user), or the path is unknown                                                                                                                             |
-| 409    | `conflict`               | A limit (the account, API keys, notes in 24h), a taken key name, a workout's state (reopen, delete with `status=draft`), or a dashboard decision that no longer fits                         |
+| 409    | `conflict`               | A limit (the account, the dashboard, API keys, notes in 24h), a taken key name, a workout's state (reopen, delete with `status=draft`), or a dashboard decision that no longer fits          |
 | 410    | `cursor_too_old`         | Changes feed: the cursor is older than 30 days, or from before an import, a delete of all data or an early removal of deleted rows; load the full list                                       |
 | 413    | `payload_too_large`      | The body is larger than 1 MB (backup import: 5 MB)                                                                                                                                           |
 | 415    | `unsupported_media_type` | `POST` / `PUT` / `PATCH` without `Content-Type: application/json`                                                                                                                            |
