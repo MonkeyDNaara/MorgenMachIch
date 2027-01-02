@@ -152,7 +152,7 @@ export function dashboardServices(ctx: ServiceContext) {
         const [updated] = await tx
           .update(dashboardEntries)
           .set({ title, body, source, updatedAt: new Date() })
-          .where(eq(dashboardEntries.id, old.id))
+          .where(and(live, eq(dashboardEntries.id, old.id)))
           .returning();
         return rowToDashboardEntry(updated);
       }
