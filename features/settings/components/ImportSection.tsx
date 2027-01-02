@@ -199,7 +199,10 @@ export default function ImportSection() {
 
       {stage.kind === "done" ? (
         <div className="flex flex-col gap-3">
-          <p className="rounded-lg border border-accent/30 bg-accent/5 p-3 text-xs text-base-content/70">
+          <p
+            role="status"
+            className="rounded-lg border border-accent/30 bg-accent/5 p-3 text-xs text-base-content/70"
+          >
             Import complete — {describe(stage.restored)} restored
             {stage.added > 0 &&
               `, ${stage.added} upcoming ${stage.added === 1 ? "task" : "tasks"} added`}

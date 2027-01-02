@@ -341,6 +341,23 @@ describe("ImportSection with a safety backup above 5 MB (#662)", () => {
     expect(api.writes()).toEqual([]);
   });
 
+  it("asks again after an import that failed on the second confirm", async () => {
+    const puts = () => api.calls.filter((call) => call.method === "PUT").length;
+    await preview();
+    await replace();
+    await screen.findByRole("alert");
+    api.failNext("PUT", { status: 500 }, "/backup");
+    await replaceAnyway();
+    expect(await screen.findByText(/your existing data was not changed/)).toBeTruthy();
+    expect(screen.queryByText(/Nothing was imported yet/)).toBeNull();
+    expect(puts()).toBe(1);
+
+    await replace();
+    expect(await screen.findByText(/Nothing was imported yet/)).toBeTruthy();
+    expect(downloadTextFile).toHaveBeenCalledTimes(3);
+    expect(puts()).toBe(1);
+  });
+
   it("imports nothing when the backup of the second confirm can't be downloaded", async () => {
     await preview();
     await replace();
