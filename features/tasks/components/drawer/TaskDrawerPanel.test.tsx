@@ -350,3 +350,61 @@ describe("TaskDrawerPanel with unsaved changes (#626)", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("TaskDrawerPanel length limit (#656)", () => {
+  const long = "x".repeat(501);
+  const save = () => screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+  const patchBody = () => api.calls.find((c) => c.method === "PATCH")?.body;
+
+  it.each([
+    ["a new task", null],
+    ["an existing task", "a"],
+  ])("shows the limit for the title of %s and doesn't save above it", async (_name, id) => {
+    setup(id);
+    const title = await screen.findByLabelText("Title");
+    fireEvent.change(title, { target: { value: "x".repeat(500) } });
+    expect(screen.getByText(/At most 500 characters for a title/)).toBeTruthy();
+    expect(save().disabled).toBe(false);
+    fireEvent.change(title, { target: { value: long } });
+    expect(screen.getByRole("alert").textContent).toContain("At most 500 characters for a title");
+    expect(title.getAttribute("aria-invalid")).toBe("true");
+    expect(save().disabled).toBe(true);
+  });
+
+  it("doesn't add or save a longer subtask", async () => {
+    api.tasks = [makeTask({ id: "a", subtasks: [{ id: "s", title: "Short", done: false }] })];
+    setup();
+    fireEvent.change(await screen.findByPlaceholderText("Add a subtask…"), {
+      target: { value: long },
+    });
+    const add = screen.getByRole("button", { name: "Add subtask" }) as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+    expect(save().disabled).toBe(false);
+    fireEvent.change(screen.getByDisplayValue("Short"), { target: { value: long } });
+    expect(screen.getAllByText(/At most 500 characters for a subtask/)).toHaveLength(2);
+    expect(save().disabled).toBe(true);
+  });
+
+  it("saves other changes of a task with stored longer texts, without sending them", async () => {
+    const subtasks = [{ id: "s", title: long, done: false }];
+    api.tasks = [makeTask({ id: "a", title: long, subtasks })];
+    setup();
+    fireEvent.change(await screen.findByPlaceholderText(/Add notes/), {
+      target: { value: "New" },
+    });
+    await userEvent.click(save());
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(patchBody()).toMatchObject({ notes: "New" });
+    expect(patchBody()).not.toHaveProperty("title");
+    expect(patchBody()).not.toHaveProperty("subtasks");
+  });
+
+  it("sends changed subtasks", async () => {
+    api.tasks = [makeTask({ id: "a", subtasks: [{ id: "s", title: "Short", done: false }] })];
+    setup();
+    fireEvent.change(await screen.findByDisplayValue("Short"), { target: { value: "Other" } });
+    await userEvent.click(save());
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(patchBody()).toMatchObject({ subtasks: [{ id: "s", title: "Other", done: false }] });
+  });
+});

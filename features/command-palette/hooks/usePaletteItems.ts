@@ -12,6 +12,7 @@ import { useCreateTask, usePatchTask } from "@/features/tasks/hooks/useTaskActio
 import type { Label, Task } from "@/lib/types";
 import { formatDueDate } from "@/features/tasks/lib/formatDueDate";
 import { formatQuickAddDue } from "@/features/quick-add/lib/formatQuickAddDue";
+import { isQuickAddTooLong } from "@/features/quick-add/lib/isQuickAddTooLong";
 import type { QuickAddResult } from "@/features/quick-add/lib/parseQuickAdd";
 import { tokenColor, tokenLabel } from "@/features/quick-add/lib/tokenDisplay";
 import { useTaskDrawer } from "@/features/tasks/components/drawer/TaskDrawerProvider";
@@ -84,14 +85,16 @@ export function usePaletteItems(
 
     if (!query.trim()) return items;
 
-    // Only tokens and no title ("fri #family") can't become a task.
+    // Only tokens and no title ("fri #family") can't become a task, a text above a limit neither
+    // (#656): the palette closes before the server answers, so the typed text would be lost.
     const { title, dueDate, allDay, priority, tokens, recurrence } = quickAdd;
     const chips = tokens.map((token) => ({
       key: `${token.id}@${token.start}`,
       text: tokenLabel(token, labels, new Date()),
       color: tokenColor(token, labels),
     }));
-    if (title && recurrence) {
+    const canAdd = title !== "" && !isQuickAddTooLong(quickAdd);
+    if (canAdd && recurrence) {
       // "Gym every mon 7am" (#275): a series, confirmed by useAddSeries' toast.
       items.push({
         id: "add-task",
@@ -108,7 +111,7 @@ export function usePaletteItems(
           );
         },
       });
-    } else if (title) {
+    } else if (canAdd) {
       const now = new Date();
       const where = dueDate ? `for ${formatQuickAddDue(dueDate, allDay, now)}` : "to the backlog";
       items.push({

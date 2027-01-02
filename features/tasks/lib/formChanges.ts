@@ -1,3 +1,4 @@
+import { TASK_TITLE_MAX } from "@/lib/constants/limits";
 import type { Priority, RecurrenceRule, Subtask } from "@/lib/types";
 
 /** What the task and series forms hold and save. */
@@ -55,4 +56,25 @@ export function formSnapshot(values: FormValues): string {
     values.allDay,
     values.recurrence && ruleSnapshot(values.recurrence),
   ]);
+}
+
+type Texts = { title: string; subtasks: Pick<Subtask, "title" | "done">[] };
+
+/**
+ * Which of the two length-limited fields differ from the stored task or series (#656). Only those
+ * are sent and checked: a longer text from before the limit would otherwise block every other
+ * change. `stored` is null for a new one.
+ */
+export function changedTexts(form: Texts, stored: Texts | null) {
+  const list = ({ subtasks }: Texts) =>
+    JSON.stringify(subtasks.map((subtask) => [subtask.title, subtask.done]));
+  const title = form.title !== stored?.title;
+  const subtasks = stored === null || list(form) !== list(stored);
+  return {
+    title,
+    subtasks,
+    tooLong:
+      (title && form.title.trim().length > TASK_TITLE_MAX) ||
+      (subtasks && form.subtasks.some((subtask) => subtask.title.length > TASK_TITLE_MAX)),
+  };
 }

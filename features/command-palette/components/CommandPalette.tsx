@@ -7,6 +7,7 @@ import { useLabels } from "@/hooks/useServerData";
 import { parseQuickAdd } from "@/features/quick-add/lib/parseQuickAdd";
 import { tintChipStyle } from "@/lib/styles/colorChip";
 import QuickAddHighlight from "@/features/quick-add/components/QuickAddHighlight";
+import QuickAddLimits from "@/features/quick-add/components/QuickAddLimits";
 import TagSuggestionList from "@/features/quick-add/components/TagSuggestionList";
 import { useTagAutocomplete } from "@/features/quick-add/hooks/useTagAutocomplete";
 import { useCommandPalette } from "@/features/command-palette/components/CommandPaletteProvider";
@@ -227,6 +228,10 @@ function PaletteBody({ onClose, showLearn }: { onClose: () => void; showLearn: b
         </div>
       </div>
 
+      <div className="px-4">
+        <QuickAddLimits title={quickAdd.title} newLabels={quickAdd.newLabels} />
+      </div>
+
       {tags.open ? (
         <TagSuggestionList autocomplete={tags} variant="inline" />
       ) : flat.length > 0 ? (
@@ -298,7 +303,9 @@ function PaletteBody({ onClose, showLearn }: { onClose: () => void; showLearn: b
           })}
         </ul>
       ) : (
-        <p className="px-4 py-8 text-center text-sm text-faint">No results for “{query.trim()}”</p>
+        <p className="px-4 py-8 text-center text-sm break-words text-faint">
+          No results for “{query.trim()}”
+        </p>
       )}
 
       <div

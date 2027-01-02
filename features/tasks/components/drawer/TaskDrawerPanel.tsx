@@ -9,8 +9,10 @@ import { createTask, patchTask } from "@/lib/api/tasks";
 import { createSeries } from "@/lib/api/series";
 import { useLabels } from "@/hooks/useServerData";
 import { buildDueDateIso, splitDueDateIso } from "@/features/tasks/lib/dueDate";
-import { EMPTY_FORM, formSnapshot } from "@/features/tasks/lib/formChanges";
+import { changedTexts, EMPTY_FORM, formSnapshot } from "@/features/tasks/lib/formChanges";
 import { computeMonthlyDefaults } from "@/lib/domain/recurrence";
+import { TASK_TITLE_MAX } from "@/lib/constants/limits";
+import LengthHint from "@/components/ui/LengthHint";
 import { FIELD_FOCUS } from "@/lib/styles/fieldFocus";
 import { FIELD_LABEL } from "@/lib/styles/fieldLabel";
 import type { Label, Priority, RecurrenceRule, Subtask, Task } from "@/lib/types";
@@ -240,9 +242,11 @@ export default function TaskDrawerPanel({ taskId, onClose, onDelete }: TaskDrawe
   // the generic error message below.
   const recurrenceValid =
     !repeatEnabled || recurrence.frequency !== "weekly" || (recurrence.daysOfWeek?.length ?? 0) > 0;
+  const changed = changedTexts({ title, subtasks }, loaded);
   const canSave =
     loadState === "ready" &&
     title.trim().length > 0 &&
+    !changed.tooLong &&
     !busy &&
     (!repeatEnabled || dueDate.trim().length > 0) &&
     recurrenceValid;
@@ -283,11 +287,13 @@ export default function TaskDrawerPanel({ taskId, onClose, onDelete }: TaskDrawe
         // clobbers it with a drawer default. Empty notes clear them.
         showSaved(
           await patchTask(taskId, {
-            title: title.trim(),
+            ...(changed.title && { title: title.trim() }),
             priority,
             notes: notes.trim(),
             labelIds,
-            subtasks: subtasks.map(({ id, title, done }) => ({ id, title, done })),
+            ...(changed.subtasks && {
+              subtasks: subtasks.map(({ id, title, done }) => ({ id, title, done })),
+            }),
             dueDate: dueDateIso,
             allDay,
           }),
@@ -384,14 +390,18 @@ export default function TaskDrawerPanel({ taskId, onClose, onDelete }: TaskDrawe
               Title
             </label>
             {isEditing ? (
-              <input
-                id={titleId}
-                type="text"
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                placeholder="What needs to be done?"
-                className={`input w-full ${FIELD_FOCUS}`}
-              />
+              <>
+                <input
+                  id={titleId}
+                  type="text"
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
+                  placeholder="What needs to be done?"
+                  aria-invalid={title.trim().length > TASK_TITLE_MAX || undefined}
+                  className={`input w-full ${FIELD_FOCUS}`}
+                />
+                <LengthHint what="a title" text={title.trim()} max={TASK_TITLE_MAX} />
+              </>
             ) : (
               // Create mode parses the title like the quick-add bars (#206),
               // recurrences included (#276).

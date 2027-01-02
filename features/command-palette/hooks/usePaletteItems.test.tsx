@@ -128,3 +128,14 @@ describe("usePaletteItems over an open drawer (#626)", () => {
     expect(api.writes()).toEqual(["POST /api/v1/tasks"]);
   });
 });
+
+describe("usePaletteItems length limit (#656)", () => {
+  it.each([
+    ["title", 500, (n: number) => "x".repeat(n)],
+    ["series title", 500, (n: number) => `${"x".repeat(n)} every mon`],
+    ["new label", 100, (n: number) => `Trip #${"x".repeat(n)}`],
+  ])("offers the Add action up to the limit of a %s only", (_name, max, text) => {
+    expect(setup(text(max)).item("add-task")).toBeTruthy();
+    expect(setup(text(max + 1)).item("add-task")).toBeUndefined();
+  });
+});
