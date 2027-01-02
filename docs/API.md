@@ -124,8 +124,9 @@ are stored as none, and `notes` is then missing in the answer (#564).
   a write that adds to the account (something new, more subtasks, labels or text, new or returning tasks of a series)
   removes the oldest deleted rows for good, and `restore` answers
   `404` for them. A deleted occurrence of an existing series stays until its day is over, but can lose its subtasks, labels
-  and notes, and its title is cut to 50 characters then; an edit of the series resets them anyway. When its series is deleted
-  later, `restore` brings such an occurrence back as a standalone task without them and with the short title.
+  and notes, and its title is cut to 50 characters then. An edit of the series resets only the open, upcoming occurrences.
+  `restore` brings such an occurrence back only when its series was deleted later with `keep` or `upcoming`, then as a
+  standalone task without them and with the short title; after `all` it is a `404`.
 - The title of a task, series or subtask has at most 500 characters (`422` with its path above, e.g.
   `subtasks.0.title`, #656). A longer one that is already stored is still shown and exported, and the
   task can be changed as long as the body doesn't contain it.

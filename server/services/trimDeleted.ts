@@ -80,10 +80,10 @@ async function isOverLimit(tx: Database, rows: SQL): Promise<boolean> {
 }
 
 /**
- * What doesn't fit when the newest deletions take their place first. Rows that keep a day come last:
- * an edit of their series resets what they lose, so no other row has to go for it. The running totals
- * include the rows that go in the same pass: of a limit, everything older than the first row that
- * doesn't fit goes too.
+ * What doesn't fit when the newest deletions take their place first. Rows that keep a day come last,
+ * so no other row has to go for them; what they lose, an edit of their series resets only for the
+ * open, upcoming ones. The running totals include the rows that go in the same pass: of a limit,
+ * everything older than the first row that doesn't fit goes too.
  */
 async function rowsOverLimit(tx: Database, rows: SQL) {
   const total = (kind: string) => column(`${kind}_total`);

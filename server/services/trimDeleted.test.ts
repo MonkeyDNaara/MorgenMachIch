@@ -463,6 +463,21 @@ describe("deleted occurrences of an existing series (#664)", () => {
     );
   });
 
+  it.each([
+    [50, 50],
+    [51, 50],
+  ])("keep at most 50 characters of a title of %i", async (length, kept) => {
+    const title = "t".repeat(length);
+    const series = await me.createTaskSeries(newSeries({ title, startDate: ago(DAY) }));
+    const [, tomorrow] = await occurrencesOf(series.id);
+    await deletedAgo(tasks, tomorrow.id, 2 * DAY);
+    // A newer deletion that takes all the room for text: "old 1" is 5 of the bytes.
+    await fillDeletedTasks(1, { notes: "n".repeat(2 * 1024 * 1024 - 5) });
+    await me.createTask(newTask());
+    const [, after] = await occurrencesOf(series.id);
+    expect(after.title).toBe("t".repeat(kept));
+  });
+
   it("lose subtasks, labels and notes, keep their day and come back from the template", async () => {
     const { series, labelIds, occurrence } = await seriesWithDeleted();
     await fillRoom();
