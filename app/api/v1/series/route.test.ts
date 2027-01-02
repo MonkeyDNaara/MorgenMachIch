@@ -425,3 +425,26 @@ describe("GET /api/v1/series/{id}/occurrences", () => {
     expect((await issuesOf(response))[0].path).toBe("mode");
   });
 });
+
+describe("text length (#656)", () => {
+  const title = (length: number) => "x".repeat(length);
+
+  it("saves titles and subtasks of 500 characters on create and patch", async () => {
+    const body = { title: title(500), subtaskTemplate: [{ title: title(500) }] };
+    const series = await createSeries(body);
+    expect(series).toMatchObject(body);
+    expect((await patch(series.id, body)).status).toBe(200);
+  });
+
+  it.each([
+    ["title", { title: title(501) }],
+    ["subtaskTemplate.0.title", { subtaskTemplate: [{ title: title(501) }] }],
+  ])("refuses a longer %s on create and patch and saves nothing", async (path, extra) => {
+    const series = await createSeries();
+    const expected = [{ path, message: "At most 500 characters" }];
+    const body = { title: "Too much", recurrence: daily, startDate: START, ...extra };
+    expect(await issuesOf(await post(body))).toEqual(expected);
+    expect(await issuesOf(await patch(series.id, extra))).toEqual(expected);
+    expect(await api().listTaskSeries()).toMatchObject([{ title: "Stretch", subtaskTemplate: [] }]);
+  });
+});

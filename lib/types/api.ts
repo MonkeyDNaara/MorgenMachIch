@@ -1,4 +1,10 @@
-import { TASK_LABELS_MAX, TASK_SUBTASKS_MAX } from "@/lib/constants/limits";
+import {
+  atMostCharacters,
+  LABEL_NAME_MAX,
+  TASK_LABELS_MAX,
+  TASK_SUBTASKS_MAX,
+  TASK_TITLE_MAX,
+} from "@/lib/constants/limits";
 import { z } from "zod";
 import {
   ExerciseKindSchema,
@@ -19,7 +25,6 @@ import {
   NewLabelSchema,
   PrioritySchema,
   TaskSchema,
-  TaskSeriesSchema,
   TaskStatusSchema,
   type NewTask,
   type Subtask,
@@ -40,24 +45,34 @@ export const SettingsPatchBodySchema = AppSettingsSchema.pick({ statsSince: true
   .strict();
 export type SettingsPatchBody = z.infer<typeof SettingsPatchBodySchema>;
 
+/** Titles of tasks, series and subtasks, and label names, with the limits of #656. */
+const TitleBodySchema = TaskSchema.shape.title.max(
+  TASK_TITLE_MAX,
+  atMostCharacters(TASK_TITLE_MAX),
+);
+const LabelNameBodySchema = LabelSchema.shape.name.max(
+  LABEL_NAME_MAX,
+  atMostCharacters(LABEL_NAME_MAX),
+);
+
 /** `POST /api/v1/labels` (#457) — name and one of the 12 palette colors. */
-export const LabelCreateBodySchema = NewLabelSchema.strict();
+export const LabelCreateBodySchema = NewLabelSchema.extend({ name: LabelNameBodySchema }).strict();
 export type LabelCreateBody = z.infer<typeof LabelCreateBodySchema>;
 
 /** `PATCH /api/v1/labels/{id}` — rename and/or recolor. */
-export const LabelPatchBodySchema = NewLabelSchema.partial().strict();
+export const LabelPatchBodySchema = LabelCreateBodySchema.partial();
 export type LabelPatchBody = z.infer<typeof LabelPatchBodySchema>;
 
 /** Longest task / series note the API takes (#544) — about 1,500 words of Markdown. */
 export const NOTES_MAX = 10_000;
-const NotesBodySchema = z.string().max(NOTES_MAX, `At most ${NOTES_MAX} characters`);
+const NotesBodySchema = z.string().max(NOTES_MAX, atMostCharacters(NOTES_MAX));
 
 /** Most names one `ensure` call may send (a quick-add line or an agent's label set). */
 export const MAX_ENSURE_NAMES = 50;
 
 /** `POST /api/v1/labels/ensure` — labels for these names, creating the missing ones (#283). */
 export const LabelEnsureBodySchema = z
-  .object({ names: z.array(LabelSchema.shape.name).min(1).max(MAX_ENSURE_NAMES) })
+  .object({ names: z.array(LabelNameBodySchema).min(1).max(MAX_ENSURE_NAMES) })
   .strict();
 export type LabelEnsureBody = z.infer<typeof LabelEnsureBodySchema>;
 
@@ -69,7 +84,7 @@ const DueDateSchema = z.iso.datetime({ offset: true }).nullable();
 
 /** A subtask in a create body: the server assigns the id. */
 const SubtaskCreateSchema = z
-  .object({ title: TaskSchema.shape.title, done: z.boolean().default(false) })
+  .object({ title: TitleBodySchema, done: z.boolean().default(false) })
   .strict();
 
 /** A subtask in a patch body: the list replaces the old one; a sent `id` is kept. */
@@ -82,7 +97,7 @@ const SubtaskPatchSchema = SubtaskCreateSchema.extend({ id: z.string().min(1).op
  */
 export const TaskCreateBodySchema = z
   .object({
-    title: TaskSchema.shape.title,
+    title: TitleBodySchema,
     notes: NotesBodySchema.optional(),
     priority: PrioritySchema.default("none"),
     dueDate: DueDateSchema.default(null),
@@ -96,7 +111,7 @@ export type TaskCreateBody = z.infer<typeof TaskCreateBodySchema>;
 /** `PATCH /api/v1/tasks/{id}` — any subset; `completedAt` follows `status` on the server. */
 export const TaskPatchBodySchema = z
   .object({
-    title: TaskSchema.shape.title,
+    title: TitleBodySchema,
     notes: NotesBodySchema,
     status: TaskStatusSchema,
     priority: PrioritySchema,
@@ -164,9 +179,8 @@ const SeriesRecurrenceBodySchema = z
   })
   .strict();
 
-const seriesField = TaskSeriesSchema.shape;
 const SubtaskTemplateBodySchema = z
-  .array(z.object({ title: seriesField.title }).strict())
+  .array(z.object({ title: TitleBodySchema }).strict())
   .max(SERIES_SUBTASKS_MAX);
 const SeriesLabelIdsBodySchema = z.array(z.string()).max(SERIES_LABELS_MAX);
 
@@ -177,7 +191,7 @@ const SeriesLabelIdsBodySchema = z.array(z.string()).max(SERIES_LABELS_MAX);
  */
 export const SeriesCreateBodySchema = z
   .object({
-    title: seriesField.title,
+    title: TitleBodySchema,
     notes: NotesBodySchema.optional(),
     priority: PrioritySchema.default("none"),
     labelIds: SeriesLabelIdsBodySchema.default([]),
@@ -197,7 +211,7 @@ export type SeriesCreateBody = z.infer<typeof SeriesCreateBodySchema>;
  */
 export const SeriesPatchBodySchema = z
   .object({
-    title: seriesField.title,
+    title: TitleBodySchema,
     notes: NotesBodySchema,
     priority: PrioritySchema,
     labelIds: SeriesLabelIdsBodySchema,

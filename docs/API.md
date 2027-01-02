@@ -84,6 +84,7 @@ row the defaults come back (`statsSince: null`, no `timeZone`); the first `PATCH
 `lib/constants/labelColors.ts`. Names are unique per user the way a `#tag` matches them
 ("Deep work" = "deep-work"): a clash is a `422` with the path `name`. Lists are oldest first.
 
+- A name has at most 100 characters (`422` above, also in `ensure`, #656).
 - **Delete** is a soft delete: the label disappears from every task and series, and those
   tasks and series appear in their changes feeds.
 - **Usage** counts the not-deleted tasks that carry the label (the number in the delete dialog).
@@ -106,6 +107,9 @@ are stored as none, and `notes` is then missing in the answer (#564).
   `status`, `seriesId`, `sortOrder`, `completedAt` and timestamps are refused (422): a new task is
   open, lands at the bottom of the Backlog, and occurrences belong to their series.
 - At most 500 subtasks and 200 labels per task (`422` above, #651).
+- The title of a task, series or subtask has at most 500 characters (`422` with its path above, e.g.
+  `subtasks.0.title`, #656). A longer one that is already stored is still shown and exported, and the
+  task can be changed as long as the body doesn't contain it.
 - **Patch** takes any subset. `labelIds` and `subtasks` replace the old lists; a subtask with an
   `id` keeps it, one without gets a new id. `completedAt` is the server's: set when the task
   becomes `done`, kept while it stays done, cleared otherwise.
@@ -164,7 +168,7 @@ so `curl … > file` and `PUT` round-trip.
   that there are more) — the messages of the app's import preview. Without a saved time zone it is a `422`
   with the path `timeZone`. Up to 5 MB (`413` above) and at most 5,000 tasks, 500 series,
   200 labels and 5,000 dashboard entries per file, notes up to 10,000 characters (`422` above, #544), 500 subtasks
-  and 200 labels per task or series (#651).
+  and 200 labels per task or series (#651), titles up to 500 and label names up to 100 characters (#656).
 - **Data** (`GET /data`) answers `DataCounts`, `{ tasks, taskSeries, labels, dashboardEntries, dashboardItems }`: it counts what the user sees (deleted rows don't count) — the numbers of
   the delete dialog. `dashboardEntries` is what a backup holds, `dashboardItems` the suggestions and waiting items (#426). **Delete all** needs `?confirm=delete-all-data` (anything else is a `422`
   with the path `confirm`); the saved time zone stays, the stats start date is reset.

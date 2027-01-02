@@ -311,3 +311,37 @@ describe("parseBackup — dashboard entries (#426)", () => {
     expect(errorsOf(withEntries("none"))).toEqual(["The backup's dashboard entries are invalid."]);
   });
 });
+
+describe("parseBackup — text length (#656)", () => {
+  const text = (length: number) => "x".repeat(length);
+  const subtask = (length: number) => ({ id: "a", title: text(length), done: false });
+  const withData = (data: object) => file({ ...good, settings, ...data });
+
+  it.each([
+    ["Task", "title", 500, (n: number) => ({ tasks: [task({ title: text(n) })] })],
+    [
+      "Task",
+      "subtasks.0.title",
+      500,
+      (n: number) => ({ tasks: [task({ subtasks: [subtask(n)] })] }),
+    ],
+    ["Series", "title", 500, (n: number) => ({ taskSeries: [{ ...series, title: text(n) }] })],
+    [
+      "Series",
+      "subtaskTemplate.0.title",
+      500,
+      (n: number) => ({ taskSeries: [{ ...series, subtaskTemplate: [{ title: text(n) }] }] }),
+    ],
+    ["Label", "name", 100, (n: number) => ({ labels: [{ ...label, name: text(n) }] })],
+  ])("%s %s: accepts the limit and names the row above it", (kind, field, max, rows) => {
+    expect(parseBackup(withData({ tasks: [], ...rows(max) })).ok).toBe(true);
+    const [error] = errorsOf(withData({ tasks: [], ...rows(max + 1) }));
+    expect(error).toMatch(new RegExp(`^${kind} #1 `));
+    expect(error).toContain(`${field}: At most ${max} characters`);
+  });
+
+  it("shortens a long title in the message", () => {
+    const [error] = errorsOf(withData({ tasks: [task({ title: text(100_000) })] }));
+    expect(error).toBe(`Task #1 ("${text(80)}…") is invalid — title: At most 500 characters`);
+  });
+});

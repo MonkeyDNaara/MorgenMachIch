@@ -280,3 +280,33 @@ describe("POST /api/v1/labels/ensure", () => {
     expect((await response.json()).error.details.issues[0].path).toBe("names");
   });
 });
+
+describe("name length (#656)", () => {
+  const name = (length: number) => "x".repeat(length);
+
+  it("takes 100 characters and refuses 101 on create, rename and ensure", async () => {
+    const label = await createLabel(name(100));
+    const refused = [
+      ["name", await list.POST(send("POST", BASE, { name: name(101), color: RED }), noParams)],
+      [
+        "name",
+        await one.PATCH(
+          send("PATCH", `${BASE}/${label.id}`, { name: name(101) }),
+          withId(label.id),
+        ),
+      ],
+      [
+        "names.1",
+        await ensure.POST(send("POST", `${BASE}/ensure`, { names: ["ok", name(101)] }), noParams),
+      ],
+    ] as const;
+    for (const [path, response] of refused) {
+      expect(response.status).toBe(422);
+      expect((await response.json()).error.details.issues).toEqual([
+        { path, message: "At most 100 characters" },
+      ]);
+    }
+    const { data } = await (await list.GET(new Request(BASE), noParams)).json();
+    expect(data.map((l: { name: string }) => l.name)).toEqual([name(100)]);
+  });
+});
