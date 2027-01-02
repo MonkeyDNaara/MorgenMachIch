@@ -9,6 +9,7 @@ import { services } from "@/server/services";
 import { importSlot, runImport } from "@/server/api/importSlot";
 import { FULL_READ_LIMIT_MS, MAX_FULL_READS } from "@/server/api/readSlot";
 import { createTestDb, createTestUser } from "@/server/test/db";
+import { newTask } from "@/server/test/fixtures";
 import { holdReads, isWaiting } from "@/server/test/readSlots";
 
 /**
@@ -441,6 +442,17 @@ describe("GET / DELETE /api/v1/data", () => {
     file.data.tasks[0].title = `a${String.fromCharCode(0)}`;
     expect(await issuesOf(await importFile(JSON.stringify(file)))).toHaveLength(1);
     expect(await counts()).toEqual(before);
+  });
+
+  it("imports the account's own export with control characters without them (#665)", async () => {
+    const task = await api().createTask(newTask({ title: "a\u0001b", notes: "c\u0002\n" }));
+    await api().ensureLabels(["Wo\u0003rk"]);
+    const text = await (await exportFile()).text();
+    expect(JSON.parse(text).data.tasks[0].title).toBe("a\u0001b");
+    expect((await importFile(text)).status).toBe(200);
+    expect(await api().getTasks()).toMatchObject([{ title: "ab", notes: "c\n" }]);
+    expect((await api().getLabels()).map((label) => label.name)).toEqual(["Work"]);
+    expect(task.title).toBe("a\u0001b");
   });
 
   it("needs confirm=delete-all-data (422), else deletes nothing", async () => {

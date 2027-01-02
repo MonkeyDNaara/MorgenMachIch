@@ -50,6 +50,7 @@ public/                    # static files; icons/ and site/screens/ are generate
 scripts/                   # Node scripts: icons, service worker build, screenshots, tests in four time zones
 docs/                      # PLANNING.md, CONVENTIONS.md, images/
 proxy.ts                   # Next proxy: canonical-host redirect (#396)
+instrumentation.ts         # runs once when the server starts (#665)
 ```
 
 ### Layers and import rules
@@ -238,12 +239,14 @@ backup #460); the contract for callers is in `docs/API.md`.
 - **Parallel requests** (#609): `handle()` runs at most 3 requests of a user at a time, session and
   API keys together, so one user can't fill the 5 pool connections. Up to 50 more wait in memory
   (`server/api/parallelLimit.ts`), the next one gets a 429. A route that waits long for another
-  service and not for the database opts out with `parallelLimit: false` (the learning routes).
+  service and not for the database opts out with `parallelLimit: false` (the learning routes). An answer
+  above 64 KB keeps its place until it is sent, at most 120 seconds (`server/api/sending.ts`, #665);
+  `server/api/connection.ts` ends the connection then, which a Route Handler can't do itself.
 - **Query:** every route calls `readQuery(request, [...allowed])`, also routes without parameters
   (`[]`), so a typo is a 422 instead of being ignored. Feeds use `readFeedQuery()` / `feedOk()`.
 - **Body:** `readJson()` (JSON only, 1 MB) and a strict request schema from `lib/types/api.ts`
   (`.strict()`, unknown fields 422; stricter than the domain schema where the API takes outside
-  input, e.g. ISO dates with an offset). `readText()` only for a route that parses the text itself
+  input, e.g. ISO dates with an offset, no control characters #665). `readText()` only for a route that parses the text itself
   (the backup import, 5 MB since #544, and the training import, #637).
 - **Responses:** `ok()`, `created()` (with `Location`), `noContent()` from `server/api/json.ts`;
   `Cache-Control: no-store` is set by `handle()`, the security headers globally in `next.config.ts`

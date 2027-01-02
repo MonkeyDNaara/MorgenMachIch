@@ -92,6 +92,10 @@ row the defaults come back (`statsSince: null`, no `timeZone`); the first `PATCH
   `#tag` and creating the missing ones with the next unused palette colors (`created` lists the
   new ones). It is idempotent — the way agents set up their labels (see below).
 - A NUL character (`\u0000`) anywhere in a JSON body is a `422` with the path `""` (#597).
+- Control characters (U+0000 to U+001F) other than tab, line feed and carriage return are refused in names, and in the
+  titles, subtasks and notes of tasks and series: `422` with the path of the field, e.g. `names.1` or `subtasks.0.title` (#665). The
+  app removes them before it sends a text. One that is already stored is still shown, exported and restored, and the
+  task can be changed as long as the body doesn't contain that text.
 - Unknown or repeated query parameters are a `422` with the parameter name as the path, so a
   typo like `?since=` never returns the full list silently.
 - An unknown or another user's `{id}` (also a malformed one) is `404 not_found`.
@@ -185,6 +189,8 @@ the app warns about a larger file and asks a second time before an import whose 
   with the path `timeZone`. Up to 5 MB (`413` above) and at most 5,000 tasks, 500 series,
   200 labels and 5,000 dashboard entries per file, 20,000 subtasks, 20,000 labels on tasks and series and 5 MB of text like an account (#657), notes up to 10,000 characters (`422` above, #544), 500 subtasks
   and 200 labels per task or series (#651), titles up to 500 and label names up to 100 characters (#656).
+  Control characters in titles, subtasks, notes and label names are removed first (#665), except a NUL, which is a `422`
+  like in every body (#597); an export never contains one.
 - **Data** (`GET /data`) answers `DataCounts`, `{ tasks, taskSeries, labels, dashboardEntries, dashboardItems }`: it counts what the user sees (deleted rows don't count) — the numbers of
   the delete dialog. `dashboardEntries` is what a backup holds, `dashboardItems` the suggestions and waiting items (#426). **Delete all** needs `?confirm=delete-all-data` (anything else is a `422`
   with the path `confirm`); the saved time zone stays, the stats start date is reset.
@@ -370,6 +376,10 @@ At most **3 requests of a user run at a time**, the app's session and all API ke
 Further ones wait and are answered in the order they arrived, so a client can send more at once and
 only has to expect a longer answer time. With 50 requests already waiting, the next one is refused
 with `429 rate_limited` and `Retry-After`, and nothing is changed. The learning routes don't count.
+
+An answer **above 64 KB** counts until it is sent or its connection is closed, smaller ones only until they are ready
+(#665). Sending may take **120 seconds**; then the connection is ended and the client has an incomplete answer, which it must
+not use. So read a large answer at once, and close the connection of one you don't need.
 
 **Complete reads (#658):** the full `GET /tasks`, `GET /backup` and `GET /training/backup` run **one at a time on the
 whole server**, for all users together. Further ones wait in the order they arrived; with 50 already waiting, the next one

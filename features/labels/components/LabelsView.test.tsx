@@ -247,3 +247,23 @@ describe("LabelsView length limit (#656)", () => {
     expect(api.calls.find((c) => c.method === "PATCH")?.body).not.toHaveProperty("name");
   });
 });
+
+describe("LabelsView with pasted control characters (#665)", () => {
+  const save = () => screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+  const type = (value: string) =>
+    fireEvent.change(screen.getByPlaceholderText("Label name"), { target: { value } });
+
+  it("saves the name without them and finds a clash", async () => {
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: /New label/ }));
+    type("\u0001 ");
+    expect(save().disabled).toBe(true);
+    type("Wo\u0001rk");
+    await userEvent.click(save());
+    expect(screen.getByText("A label named “Work” already exists.")).toBeTruthy();
+    type("\u0001 Gar\u0002den");
+    await userEvent.click(save());
+    await waitFor(() => expect(api.writes()).toEqual(["POST /api/v1/labels"]));
+    expect(api.calls.find((c) => c.method === "POST")?.body).toMatchObject({ name: "Garden" });
+  });
+});

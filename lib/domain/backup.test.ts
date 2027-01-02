@@ -356,3 +356,57 @@ describe("parseBackup — text length (#656)", () => {
     expect(error).toBe(`Task #1 ("${text(80)}…") is invalid — title: At most 500 characters`);
   });
 });
+
+describe("parseBackup — control characters (#665)", () => {
+  const importOf = (data: object) => {
+    const result = parseBackup(file({ ...good, settings, ...data }));
+    if (!result.ok) throw new Error(result.errors.join());
+    return result.backup.data;
+  };
+
+  it("removes them in titles, subtasks, templates, notes and label names", () => {
+    const subtasks = [{ id: "a", title: "S\u0001ub", done: true }];
+    const data = importOf({
+      tasks: [task({ title: "\u0001Do it\u001f", notes: "a\u0002\tb\r\nc", subtasks })],
+      taskSeries: [
+        {
+          ...series,
+          title: "Wa\u0003ter",
+          notes: "\u0004",
+          subtaskTemplate: [{ title: "x\u0005" }],
+        },
+      ],
+      labels: [{ ...label, name: "Wo\u0006rk" }],
+    });
+    expect(data.tasks[0]).toEqual(
+      task({
+        title: "Do it",
+        notes: "a\tb\r\nc",
+        subtasks: [{ id: "a", title: "Sub", done: true }],
+      }),
+    );
+    expect(data.taskSeries[0]).toEqual({
+      ...series,
+      title: "Water",
+      notes: "",
+      subtaskTemplate: [{ title: "x" }],
+    });
+    expect(data.labels[0].name).toBe("Work");
+  });
+
+  it("counts the limits without them", () => {
+    const title = `${"x".repeat(500)}\u0001`;
+    expect(importOf({ tasks: [task({ title })] }).tasks[0].title).toHaveLength(500);
+  });
+
+  it("treats a text of nothing else like an empty one", () => {
+    const empty = (title: string) =>
+      errorsOf(file({ ...good, settings, tasks: [task({ title })] }))[0].split(" — ")[1];
+    expect(empty("\u0001")).toBe(empty(""));
+  });
+
+  it("takes names that become equal like names that are equal", () => {
+    const labels = [label, { ...label, id: "l2", name: "Work\u0001" }];
+    expect(importOf({ labels }).labels.map(({ name }) => name)).toEqual(["Work", "Work"]);
+  });
+});

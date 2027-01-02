@@ -6,6 +6,7 @@ import type { Label } from "@/lib/types";
 import { useLabels } from "@/hooks/useServerData";
 import { isQuickAddTooLong } from "@/features/quick-add/lib/isQuickAddTooLong";
 import { parseQuickAdd } from "@/features/quick-add/lib/parseQuickAdd";
+import { removeControlCharacters } from "@/lib/domain/controlCharacters";
 import { tintChipStyle } from "@/lib/styles/colorChip";
 import QuickAddHighlight from "@/features/quick-add/components/QuickAddHighlight";
 import QuickAddLimits from "@/features/quick-add/components/QuickAddLimits";
@@ -188,7 +189,7 @@ function PaletteBody({ onClose, showLearn }: { onClose: () => void; showLearn: b
             autoFocus
             value={query}
             onChange={(event) => {
-              setQuery(event.target.value);
+              setQuery(removeControlCharacters(event.target.value)); // see useQuickAdd
               tags.onInputChange(event.target);
               setActiveId(null);
               setAnnouncement(null);

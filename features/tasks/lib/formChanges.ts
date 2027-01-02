@@ -1,4 +1,5 @@
 import { TASK_TITLE_MAX } from "@/lib/constants/limits";
+import { removeControlCharacters, textToSave } from "@/lib/domain/controlCharacters";
 import type { Priority, RecurrenceRule, Subtask } from "@/lib/types";
 
 /** What the task and series forms hold and save. */
@@ -41,16 +42,16 @@ function ruleSnapshot(rule: RecurrenceRule) {
 
 /**
  * The form as text, to compare it with the state it was opened in (#626). Two forms that would
- * save the same give the same text: label order, spaces around a text and the time of an
- * all-day task don't count, so a change taken back by hand is no change.
+ * save the same give the same text: label order, spaces around a text, control characters and the
+ * time of an all-day task don't count, so a change taken back by hand is no change.
  */
 export function formSnapshot(values: FormValues): string {
   return JSON.stringify([
-    values.title.trim(),
+    textToSave(values.title),
     values.priority,
-    values.notes.trim(),
+    textToSave(values.notes),
     [...values.labelIds].sort(),
-    values.subtasks.map(({ title, done }) => [title, done]),
+    values.subtasks.map(({ title, done }) => [removeControlCharacters(title), done]),
     values.dueDate,
     values.allDay ? "" : values.dueTime,
     values.allDay,
@@ -68,8 +69,10 @@ type Texts = { title: string; subtasks: Pick<Subtask, "title" | "done">[] };
 export function textsToSave(form: Texts, stored: Texts | null) {
   const list = ({ subtasks }: Texts) =>
     JSON.stringify(subtasks.map((subtask) => [subtask.title, subtask.done]));
-  const longTitle = form.title.trim().length > TASK_TITLE_MAX;
-  const longSubtask = form.subtasks.some((subtask) => subtask.title.length > TASK_TITLE_MAX);
+  const longTitle = textToSave(form.title).length > TASK_TITLE_MAX;
+  const longSubtask = form.subtasks.some(
+    (subtask) => removeControlCharacters(subtask.title).length > TASK_TITLE_MAX,
+  );
   const title = !longTitle || form.title !== stored?.title;
   const subtasks = !longSubtask || stored === null || list(form) !== list(stored);
   return { title, subtasks, tooLong: (title && longTitle) || (subtasks && longSubtask) };

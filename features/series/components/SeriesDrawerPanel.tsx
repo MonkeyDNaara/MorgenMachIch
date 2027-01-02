@@ -16,6 +16,7 @@ import { useLabels } from "@/hooks/useServerData";
 import { buildDueDateIso, splitDueDateIso } from "@/features/tasks/lib/dueDate";
 import { textsToSave, formSnapshot } from "@/features/tasks/lib/formChanges";
 import { computeMonthlyDefaults } from "@/lib/domain/recurrence";
+import { textToSave } from "@/lib/domain/controlCharacters";
 import { TASK_TITLE_MAX } from "@/lib/constants/limits";
 import LengthHint from "@/components/ui/LengthHint";
 import { FIELD_FOCUS } from "@/lib/styles/fieldFocus";
@@ -197,7 +198,11 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
   const requestClose = useDrawerForm({ dirty: opened !== null && current !== opened, busy });
   const texts = textsToSave({ title, subtasks: templates }, stored);
   const canSave =
-    loadState === "ready" && title.trim().length > 0 && !texts.tooLong && !busy && recurrenceValid;
+    loadState === "ready" &&
+    textToSave(title).length > 0 &&
+    !texts.tooLong &&
+    !busy &&
+    recurrenceValid;
 
   async function handleSave() {
     if (!canSave) return;
@@ -209,9 +214,9 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
     setError(null);
     try {
       const saved = await patchSeries(seriesId, {
-        ...(texts.title && { title: title.trim() }),
+        ...(texts.title && { title: textToSave(title) }),
         // Empty notes clear them (same as the task drawer).
-        notes: notes.trim(),
+        notes: textToSave(notes),
         priority,
         labelIds,
         ...(texts.subtasks && {
@@ -315,14 +320,14 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
               value={title}
               onChange={(event) => setTitle(event.target.value)}
               placeholder="What needs to be done?"
-              aria-invalid={title.trim().length > TASK_TITLE_MAX || undefined}
+              aria-invalid={textToSave(title).length > TASK_TITLE_MAX || undefined}
               aria-describedby={`${titleId}-limit`}
               className={`input w-full ${FIELD_FOCUS}`}
             />
             <LengthHint
               id={`${titleId}-limit`}
               what="a title"
-              text={title.trim()}
+              text={textToSave(title)}
               max={TASK_TITLE_MAX}
             />
           </div>

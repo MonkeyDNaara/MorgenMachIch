@@ -5,6 +5,7 @@ import {
   TASK_SUBTASKS_MAX,
   TASK_TITLE_MAX,
 } from "@/lib/constants/limits";
+import { hasControlCharacter, NO_CONTROL_CHARACTERS } from "@/lib/domain/controlCharacters";
 import { z } from "zod";
 import {
   ExerciseKindSchema,
@@ -45,15 +46,18 @@ export const SettingsPatchBodySchema = AppSettingsSchema.pick({ statsSince: true
   .strict();
 export type SettingsPatchBody = z.infer<typeof SettingsPatchBodySchema>;
 
-/** Titles of tasks, series and subtasks, and label names, with the limits of #656. */
-const TitleBodySchema = TaskSchema.shape.title.max(
-  TASK_TITLE_MAX,
-  atMostCharacters(TASK_TITLE_MAX),
-);
-const LabelNameBodySchema = LabelSchema.shape.name.max(
-  LABEL_NAME_MAX,
-  atMostCharacters(LABEL_NAME_MAX),
-);
+/**
+ * A text with the limit of #656 and without control characters (#665). Not in `TaskSchema` and
+ * `LabelSchema`: a stored text that breaks a rule is still shown and exported.
+ */
+const textBody = (schema: z.ZodString, max: number) =>
+  schema
+    .max(max, atMostCharacters(max))
+    .refine((text) => !hasControlCharacter(text), NO_CONTROL_CHARACTERS);
+
+/** Titles of tasks, series and subtasks, and label names. */
+const TitleBodySchema = textBody(TaskSchema.shape.title, TASK_TITLE_MAX);
+const LabelNameBodySchema = textBody(LabelSchema.shape.name, LABEL_NAME_MAX);
 
 /** `POST /api/v1/labels` (#457) — name and one of the 12 palette colors. */
 export const LabelCreateBodySchema = NewLabelSchema.extend({ name: LabelNameBodySchema }).strict();
@@ -65,7 +69,7 @@ export type LabelPatchBody = z.infer<typeof LabelPatchBodySchema>;
 
 /** Longest task / series note the API takes (#544) — about 1,500 words of Markdown. */
 export const NOTES_MAX = 10_000;
-const NotesBodySchema = z.string().max(NOTES_MAX, atMostCharacters(NOTES_MAX));
+const NotesBodySchema = textBody(z.string(), NOTES_MAX);
 
 /** Most names one `ensure` call may send (a quick-add line or an agent's label set). */
 export const MAX_ENSURE_NAMES = 50;

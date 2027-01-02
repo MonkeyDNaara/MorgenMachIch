@@ -310,3 +310,26 @@ describe("name length (#656)", () => {
     expect(data.map((l: { name: string }) => l.name)).toEqual([name(100)]);
   });
 });
+
+describe("control characters (#665)", () => {
+  it("refuses one in a name on create, rename and ensure, and saves nothing", async () => {
+    const label = await createLabel("Work");
+    const url = `${BASE}/${label.id}`;
+    const refused = [
+      ["name", await list.POST(send("POST", BASE, { name: "a\u0001", color: RED }), noParams)],
+      ["name", await one.PATCH(send("PATCH", url, { name: "a\u0001" }), withId(label.id))],
+      [
+        "names.1",
+        await ensure.POST(send("POST", `${BASE}/ensure`, { names: ["ok", "a\u0001"] }), noParams),
+      ],
+    ] as const;
+    for (const [path, response] of refused) {
+      expect(response.status).toBe(422);
+      expect((await response.json()).error.details.issues).toEqual([
+        { path, message: "Control characters aren't allowed, except tab and line breaks" },
+      ]);
+    }
+    const { data } = await (await list.GET(new Request(BASE), noParams)).json();
+    expect(data.map((l: { name: string }) => l.name)).toEqual(["Work"]);
+  });
+});

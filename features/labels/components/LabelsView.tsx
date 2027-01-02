@@ -8,6 +8,7 @@ import { queryKeys, refetchAfterTimeout } from "@/lib/api/queries";
 import { createLabel, deleteLabel, getLabelUsage, patchLabel } from "@/lib/api/labels";
 import { useLabels, useTasks } from "@/hooks/useServerData";
 import { findNameClash } from "@/features/labels/lib/findNameClash";
+import { textToSave } from "@/lib/domain/controlCharacters";
 import { LABEL_NAME_MAX } from "@/lib/constants/limits";
 import { DEFAULT_LABEL_COLOR, type LabelColorHex } from "@/lib/constants/labelColors";
 import { FIELD_FOCUS } from "@/lib/styles/fieldFocus";
@@ -86,9 +87,10 @@ export default function LabelsView() {
   }
 
   // A stored name above the limit (#656) stays as it is, so its color can still be changed.
-  const tooLong = name.trim().length > LABEL_NAME_MAX;
+  const trimmed = textToSave(name);
+  const tooLong = trimmed.length > LABEL_NAME_MAX;
   const nameKept = tooLong && form.kind === "edit" && name === form.label.name;
-  const canSave = name.trim().length > 0 && (nameKept || !tooLong) && !saving;
+  const canSave = trimmed.length > 0 && (nameKept || !tooLong) && !saving;
 
   /** Puts the server's label into the cached list and refetches it. */
   function showSaved(saved: Label) {
@@ -104,7 +106,6 @@ export default function LabelsView() {
 
   async function handleSave() {
     if (!canSave || form.kind === "none") return;
-    const trimmed = name.trim();
     const clash = findNameClash(
       labels ?? [],
       trimmed,
@@ -343,11 +344,11 @@ function LabelForm({
         value={name}
         onChange={(event) => onNameChange(event.target.value)}
         placeholder="Label name"
-        aria-invalid={name.trim().length > LABEL_NAME_MAX || undefined}
+        aria-invalid={textToSave(name).length > LABEL_NAME_MAX || undefined}
         aria-describedby={limitId}
         className={`input w-full ${FIELD_FOCUS}`}
       />
-      <LengthHint id={limitId} what="a label name" text={name.trim()} max={LABEL_NAME_MAX} />
+      <LengthHint id={limitId} what="a label name" text={textToSave(name)} max={LABEL_NAME_MAX} />
       <ColorSwatchPicker value={color} onChange={onColorChange} />
       <div className="flex items-center justify-end gap-2">
         {error && <p className="mr-auto text-xs text-error">{error}</p>}

@@ -89,4 +89,21 @@ describe("createParallelLimiter (#609)", () => {
     await Promise.all([first, second]);
     expect(limiter.size()).toBe(0);
   });
+
+  it("gives an acquired slot back once, however often it is released (#665)", async () => {
+    const limiter = createParallelLimiter({ limit: 1, maxWaiting: 10 });
+    const release = await limiter.acquire("a");
+    const started: string[] = [];
+    const next = limiter.acquire("a").then((done) => (started.push("b"), done));
+    const last = limiter.acquire("a").then((done) => (started.push("c"), done));
+    await settle();
+    expect(started).toEqual([]);
+    release();
+    release();
+    await settle();
+    expect(started).toEqual(["b"]);
+    (await next)();
+    (await last)();
+    expect(limiter.size()).toBe(0);
+  });
 });

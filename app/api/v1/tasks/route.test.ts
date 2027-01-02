@@ -569,3 +569,43 @@ describe("complete reads in turn (#658)", () => {
     await others.release();
   });
 });
+
+describe("control characters (#665)", () => {
+  const message = "Control characters aren't allowed, except tab and line breaks";
+
+  it.each([
+    ["title", { title: "a\u0001" }],
+    ["subtasks.0.title", { subtasks: [{ title: "\u001fa" }] }],
+    ["notes", { notes: "a\u0007b" }],
+  ])("refuses one in %s on create and patch and saves nothing", async (path, extra) => {
+    const { id } = await createTask({ title: "Before" });
+    expect(await issuesOf(await post({ title: "Refused", ...extra }))).toEqual([{ path, message }]);
+    expect(await issuesOf(await patch(id, extra))).toEqual([{ path, message }]);
+    expect(await api().getTasks()).toMatchObject([{ title: "Before", subtasks: [] }]);
+  });
+
+  it("keeps tabs and line breaks", async () => {
+    const body = { title: "a\tb", notes: "one\r\n\ttwo\nthree" };
+    const created = await createTask(body);
+    expect(created).toMatchObject(body);
+    const edited = { ...body, subtasks: [{ title: "a\n" }] };
+    expect((await patch(created.id, edited)).status).toBe(200);
+  });
+
+  it("shows, exports, completes and restores a stored text with one", async () => {
+    const stored = { title: "a\u0001b", notes: "c\u0002d" };
+    const { id } = await createTask();
+    await api().updateTask(id, {
+      ...stored,
+      subtasks: [{ id: crypto.randomUUID(), title: "e\u0003f", done: false }],
+    });
+    const shown = { ...stored, subtasks: [{ title: "e\u0003f" }] };
+    const { data } = await (await list.GET(send("GET", BASE), noParams)).json();
+    expect(data).toMatchObject([shown]);
+    expect((await api().exportAll()).tasks).toMatchObject([shown]);
+    expect((await patch(id, { status: "done" })).status).toBe(200);
+    expect((await remove(id)).status).toBe(204);
+    expect((await undelete(id)).status).toBe(200);
+    expect(await api().getTask(id)).toMatchObject(shown);
+  });
+});
