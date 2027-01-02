@@ -65,6 +65,24 @@ describe("useOptimisticMutation (#549)", () => {
     expect(screen.getByRole("status").textContent).toContain("Something went wrong on our side.");
   });
 
+  it("shows the server's reason for a conflict instead of the caller's text (#657)", async () => {
+    const message = "Your account is full: at most 5,000 tasks.";
+    const { result } = renderHook(
+      () =>
+        useOptimisticMutation<string>({
+          mutationFn: async () => {
+            throw new ApiRequestError(409, "conflict", message);
+          },
+          queryKey: KEY,
+          errorMessage: "Couldn't add “Call mom”.",
+        }),
+      { wrapper },
+    );
+    act(() => result.current.mutate("a"));
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(screen.getByRole("status").textContent).toContain(message);
+  });
+
   it("changes nothing offline and says so", async () => {
     onlineManager.setOnline(false);
     const mutationFn = vi.fn(async () => undefined);

@@ -7,8 +7,8 @@ import { useToast } from "@/components/ui/ToastProvider";
 /** Error code of a change refused before it was sent (`refuse`). */
 const REFUSED = "refused";
 
-/** Errors whose own message says more than the caller's "Couldn't …". */
-const OWN_MESSAGE: ReadonlySet<string> = new Set(["network", REFUSED]);
+/** Errors whose own message says more than the caller's "Couldn't …", e.g. a full account (#657). */
+const OWN_MESSAGE: ReadonlySet<string> = new Set(["network", "conflict", REFUSED]);
 
 type Options<TVariables, TData, TCache> = {
   /** The server call. */
