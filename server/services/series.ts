@@ -19,6 +19,12 @@ import {
 } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
 import { pagedChanges, type Changes, type FeedPageInput } from "@/server/services/changes";
+import {
+  accountRoom,
+  occurrenceSize,
+  seriesSize,
+  type AccountRoom,
+} from "@/server/services/accountRoom";
 import type { ServiceContext } from "@/server/services/context";
 import { NotFoundError, ValidationError } from "@/server/services/errors";
 import { notesOrNull, parseRows, rowToSeries, seriesToRow } from "@/server/services/mappers";
@@ -129,7 +135,8 @@ export function seriesServices(ctx: ServiceContext) {
   /**
    * Creates the series and its occurrences in one transaction. On the server both entry
    * points generate right away — the lazy trigger only runs once a day, so a series
-   * without occurrences would stay empty until tomorrow.
+   * without occurrences would stay empty until tomorrow. In a full account the series is
+   * created with the tasks that fit (#657).
    */
   async function createTaskSeries(input: NewTaskSeries, now: Date = new Date()) {
     const parsed = NewTaskSeriesSchema.safeParse(input);
@@ -143,11 +150,13 @@ export function seriesServices(ctx: ServiceContext) {
     };
     return db.transaction(async (tx) => {
       const timeZone = await requireTimeZone(tx);
+      const room = await accountRoom(tx, userId);
+      room.take(seriesSize(series));
       const labelIds = await checkLabelIds(tx, userId, series.labelIds);
       await tx.insert(taskSeries).values(seriesToRow(series, { userId, source }));
       await writeSeriesLabels(tx, series.id, labelIds);
       const created = (await loadOne(tx, series.id)) as TaskSeries;
-      await topUpSeries(tx, created, timeZone, now);
+      await topUpSeries(tx, created, timeZone, now, room);
       return created;
     });
   }
@@ -155,7 +164,7 @@ export function seriesServices(ctx: ServiceContext) {
   const createTaskSeriesWithOccurrences = createTaskSeries;
 
   /** Validates and writes a patch; returns the series before and after. */
-  async function writePatch(tx: Database, id: string, patch: TaskSeriesPatch) {
+  async function writePatch(tx: Database, id: string, patch: TaskSeriesPatch, room: AccountRoom) {
     const current = await loadOne(tx, id);
     if (!current) throw new NotFoundError("series", id);
     const changes = Object.fromEntries(
@@ -170,6 +179,7 @@ export function seriesServices(ctx: ServiceContext) {
     });
     if (!result.success) throw new ValidationError("series", result.error);
     const next = result.data;
+    room.take({ textBytes: seriesSize(next).textBytes - seriesSize(current).textBytes });
     if (patch.labelIds !== undefined) {
       await writeSeriesLabels(tx, id, await checkLabelIds(tx, userId, next.labelIds));
     }
@@ -202,11 +212,42 @@ export function seriesServices(ctx: ServiceContext) {
   ): Promise<TaskSeries> {
     return db.transaction(async (tx) => {
       const timeZone = await requireTimeZone(tx);
+      const room = await accountRoom(tx, userId);
       await lockUserScope(tx, "series", userId);
-      const { current, next } = await writePatch(tx, id, patch);
-      if (!current.active && next.active) await topUpSeries(tx, next, timeZone, now);
+      const { current, next } = await writePatch(tx, id, patch, room);
+      if (!current.active && next.active) await topUpSeries(tx, next, timeZone, now, room);
       return next;
     });
+  }
+
+  /** Gives the tasks the subtasks of the series' template. */
+  async function resetSubtasks(tx: Database, taskIds: string[], series: TaskSeries) {
+    if (taskIds.length === 0) return;
+    await tx.delete(subtasks).where(inArray(subtasks.taskId, taskIds));
+    if (series.subtaskTemplate.length === 0) return;
+    const keys = keysBetween(null, null, series.subtaskTemplate.length);
+    await tx.insert(subtasks).values(
+      taskIds.flatMap((taskId) =>
+        series.subtaskTemplate.map((template, index) => ({
+          id: crypto.randomUUID(),
+          taskId,
+          userId,
+          title: template.title,
+          done: false,
+          sortOrder: keys[index],
+        })),
+      ),
+    );
+  }
+
+  /** Gives the tasks the labels of the series. */
+  async function resetLabels(tx: Database, taskIds: string[], series: TaskSeries) {
+    if (taskIds.length === 0) return;
+    await tx.delete(taskLabels).where(inArray(taskLabels.taskId, taskIds));
+    if (series.labelIds.length === 0) return;
+    await tx
+      .insert(taskLabels)
+      .values(taskIds.flatMap((taskId) => series.labelIds.map((labelId) => ({ taskId, labelId }))));
   }
 
   /**
@@ -221,6 +262,9 @@ export function seriesServices(ctx: ServiceContext) {
    * - date no longer in the rule → soft-deleted
    * - new dates → inserted by `topUpSeries` (only while the series is active)
    *
+   * In a full account (#657) only as many tasks come back or are added as fit. The edit is refused
+   * if its text or subtasks don't fit into the tasks that are already there.
+   *
    * Done, skipped and past occurrences are history and never touched.
    */
   async function updateTaskSeriesAndRegenerate(
@@ -230,8 +274,9 @@ export function seriesServices(ctx: ServiceContext) {
   ): Promise<TaskSeries> {
     return db.transaction(async (tx) => {
       const timeZone = await requireTimeZone(tx);
+      const room = await accountRoom(tx, userId);
       await lockUserScope(tx, "series", userId);
-      const { current, next } = await writePatch(tx, id, patch);
+      const { current, next } = await writePatch(tx, id, patch, room);
       const templateChanged = !sameList(current.subtaskTemplate, next.subtaskTemplate);
       const labelsChanged = !sameList(current.labelIds, next.labelIds);
 
@@ -242,23 +287,11 @@ export function seriesServices(ctx: ServiceContext) {
       const upcoming = await tx
         .select({ id: tasks.id, occurrenceDate: tasks.occurrenceDate, deletedAt: tasks.deletedAt })
         .from(tasks)
-        .where(upcomingOpen(id, startOfLocalDay(timeZone, now)));
+        .where(upcomingOpen(id, startOfLocalDay(timeZone, now)))
+        .orderBy(asc(tasks.occurrenceDate));
 
       const stamp = new Date();
-      const resetSubtasks: string[] = [];
-      const resetLabels: string[] = [];
-      for (const occurrence of upcoming) {
-        const dueDate = occurrence.occurrenceDate && planned.get(occurrence.occurrenceDate);
-        if (!dueDate) {
-          if (occurrence.deletedAt === null) {
-            await tx
-              .update(tasks)
-              .set({ deletedAt: stamp, updatedAt: stamp })
-              .where(eq(tasks.id, occurrence.id));
-          }
-          continue;
-        }
-        const restored = occurrence.deletedAt !== null;
+      const bringInLine = async (taskId: string, dueDate: string) => {
         await tx
           .update(tasks)
           .set({
@@ -270,43 +303,36 @@ export function seriesServices(ctx: ServiceContext) {
             deletedAt: null,
             updatedAt: stamp,
           })
-          .where(eq(tasks.id, occurrence.id));
-        if (templateChanged || restored) resetSubtasks.push(occurrence.id);
-        if (labelsChanged || restored) resetLabels.push(occurrence.id);
-      }
-
-      if (resetSubtasks.length > 0) {
-        await tx.delete(subtasks).where(inArray(subtasks.taskId, resetSubtasks));
-        if (next.subtaskTemplate.length > 0) {
-          const keys = keysBetween(null, null, next.subtaskTemplate.length);
-          await tx.insert(subtasks).values(
-            resetSubtasks.flatMap((taskId) =>
-              next.subtaskTemplate.map((template, index) => ({
-                id: crypto.randomUUID(),
-                taskId,
-                userId,
-                title: template.title,
-                done: false,
-                sortOrder: keys[index],
-              })),
-            ),
-          );
-        }
-      }
-      if (resetLabels.length > 0) {
-        await tx.delete(taskLabels).where(inArray(taskLabels.taskId, resetLabels));
-        if (next.labelIds.length > 0) {
+          .where(eq(tasks.id, taskId));
+      };
+      const live: string[] = [];
+      const deleted: { id: string; dueDate: string }[] = [];
+      for (const { id: taskId, occurrenceDate, deletedAt } of upcoming) {
+        const dueDate = occurrenceDate && planned.get(occurrenceDate);
+        if (dueDate && deletedAt !== null) deleted.push({ id: taskId, dueDate });
+        else if (dueDate) {
+          await bringInLine(taskId, dueDate);
+          live.push(taskId);
+        } else if (deletedAt === null) {
           await tx
-            .insert(taskLabels)
-            .values(
-              resetLabels.flatMap((taskId) =>
-                next.labelIds.map((labelId) => ({ taskId, labelId })),
-              ),
-            );
+            .update(tasks)
+            .set({ deletedAt: stamp, updatedAt: stamp })
+            .where(eq(tasks.id, taskId));
         }
       }
+      if (templateChanged) await resetSubtasks(tx, live, next);
+      if (labelsChanged) await resetLabels(tx, live, next);
+      await room.recount();
 
-      await topUpSeries(tx, next, timeZone, now);
+      const size = occurrenceSize(next);
+      const restored = deleted.slice(0, room.howMany(size));
+      for (const { id: taskId, dueDate } of restored) await bringInLine(taskId, dueDate);
+      const restoredIds = restored.map((task) => task.id);
+      await resetSubtasks(tx, restoredIds, next);
+      await resetLabels(tx, restoredIds, next);
+      room.add(size, restored.length);
+
+      await topUpSeries(tx, next, timeZone, now, room);
       return next;
     });
   }

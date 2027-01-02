@@ -1,6 +1,7 @@
 import "server-only";
 import { and, asc, count, eq, inArray, isNull, notInArray, type SQL } from "drizzle-orm";
 import type { BackupData } from "@/lib/domain/backup";
+import { ACCOUNT_MAX } from "@/lib/constants/limits";
 import { NOTES_MAX } from "@/lib/types/api";
 import { localDayIn } from "@/lib/domain/occurrencePlan";
 import { IsoDateTimeSchema, type Task } from "@/lib/types";
@@ -19,6 +20,7 @@ import {
   workouts,
 } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
+import { lockAccount, seriesSize, taskSize } from "@/server/services/accountRoom";
 import type { ServiceContext } from "@/server/services/context";
 import { ValidationError } from "@/server/services/errors";
 import { labelServices } from "@/server/services/labels";
@@ -56,11 +58,12 @@ const STATUS_RANK: Record<Task["status"], number> = { done: 0, skipped: 1, open:
 /** Same cap as `parseBackup`'s message list. */
 const MAX_PROBLEMS = 20;
 
-/** Rows one import may carry (#544): enough for years of tasks, small enough for 512 MB. */
+/** Rows one import may carry (#544): what an account may hold (#657), plus dashboard entries. */
 export const IMPORT_MAX = {
-  tasks: 5_000,
-  taskSeries: 500,
-  labels: 200,
+  tasks: ACCOUNT_MAX.tasks,
+  subtasks: ACCOUNT_MAX.subtasks,
+  taskSeries: ACCOUNT_MAX.taskSeries,
+  labels: ACCOUNT_MAX.labels,
   dashboardEntries: 5_000,
 } as const;
 
@@ -74,14 +77,16 @@ const isDate = (value: string) => IsoDateTimeSchema.safeParse(value).success;
  *   unparsable one would end in a 500. `parseBackup` already rejects them (#548); this is the
  *   same rule again for callers that pass `BackupData` directly.
  * - **Caps:** at most `IMPORT_MAX` rows per kind and notes up to `NOTES_MAX` characters, the
- *   limit of the API bodies.
+ *   limit of the API bodies; no more text than an account may hold (#657).
  *
  * Every problem becomes a message (capped like `parseBackup`), so the answer is a 422.
  */
 export function backupProblems(data: BackupData): string[] {
   const errors: string[] = [];
+  const sizes = [...data.tasks.map(taskSize), ...data.taskSeries.map(seriesSize)];
   const kinds = [
     ["tasks", "tasks", data.tasks.length],
+    ["subtasks", "subtasks", data.tasks.reduce((sum, task) => sum + task.subtasks.length, 0)],
     ["series", "taskSeries", data.taskSeries.length],
     ["labels", "labels", data.labels.length],
     ["dashboard entries", "dashboardEntries", data.dashboardEntries?.length ?? 0],
@@ -90,6 +95,9 @@ export function backupProblems(data: BackupData): string[] {
     if (length > IMPORT_MAX[kind]) {
       errors.push(`The backup has ${length} ${word}; at most ${IMPORT_MAX[kind]} can be imported.`);
     }
+  }
+  if (sizes.reduce((sum, size) => sum + size.textBytes, 0) > ACCOUNT_MAX.textBytes) {
+    errors.push("The backup has more than 5 MB of text in titles, subtasks and notes.");
   }
   const check = (name: string, field: string, value: string | null) => {
     if (value !== null && !isDate(value)) errors.push(`${name} has an invalid ${field}.`);
@@ -369,6 +377,8 @@ export function backupServices(ctx: ServiceContext) {
     await db.transaction(async (tx) => {
       // Before the tasks: a decision takes this lock first and a task second.
       await lockUserScope(tx, DASHBOARD_LOCK, userId);
+      // A task created at the same moment must not come on top of a full backup (#657).
+      await lockAccount(tx, userId);
       await wipe(tx, backup.settings.statsSince ? new Date(backup.settings.statsSince) : null);
       for (const rows of chunks(labelRows)) await tx.insert(labels).values(rows);
       for (const rows of chunks(seriesRows)) await tx.insert(taskSeries).values(rows);

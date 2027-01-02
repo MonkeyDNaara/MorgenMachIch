@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { localDayIn, planOccurrences } from "@/lib/domain/occurrencePlan";
 import { TaskSeriesSchema, type TaskSeries } from "@/lib/types";
 import {
@@ -12,6 +12,7 @@ import {
   tasks,
 } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
+import { accountRoom, occurrenceSize, type AccountRoom } from "@/server/services/accountRoom";
 import type { ServiceContext } from "@/server/services/context";
 import { keysBetween } from "@/lib/domain/orderKey";
 import { notesOrNull, parseRows, rowToSeries } from "@/server/services/mappers";
@@ -38,16 +39,37 @@ export function occurrenceServices(ctx: ServiceContext) {
    * `(series_id, occurrence_date)` + `on conflict do nothing` makes parallel runs safe, and
    * keeps a deleted occurrence (its row is a tombstone) from coming back. Subtasks from the
    * template and the series' labels are written only for rows that were really inserted.
+   * In a full account only the next ones that fit are created (#657); the next day tries again.
    * Returns how many occurrences were created.
    */
   async function topUpSeries(
     tx: Database,
     series: TaskSeries,
     timeZone: string,
-    now: Date = new Date(),
+    now: Date,
+    room: AccountRoom,
   ): Promise<number> {
     if (!series.active) return 0;
-    const planned = planOccurrences(series, timeZone, now);
+    let planned = planOccurrences(series, timeZone, now);
+    const size = occurrenceSize(series);
+    const places = room.howMany(size);
+    if (planned.length > places) {
+      // Most of them usually exist already, so only the missing ones need a place.
+      const existing = await tx
+        .select({ day: tasks.occurrenceDate })
+        .from(tasks)
+        .where(
+          and(
+            eq(tasks.seriesId, series.id),
+            inArray(
+              tasks.occurrenceDate,
+              planned.map((o) => o.occurrenceDate),
+            ),
+          ),
+        );
+      const days = new Set(existing.map(({ day }) => day));
+      planned = planned.filter((o) => !days.has(o.occurrenceDate)).slice(0, places);
+    }
     if (planned.length === 0) return 0;
 
     // App clock, like every other `updated_at` the changes feed (#456) compares against.
@@ -73,6 +95,7 @@ export function occurrenceServices(ctx: ServiceContext) {
       .onConflictDoNothing({ target: [tasks.seriesId, tasks.occurrenceDate] })
       .returning({ id: tasks.id });
     if (inserted.length === 0) return 0;
+    room.add(size, inserted.length);
 
     if (series.subtaskTemplate.length > 0) {
       const keys = keysBetween(null, null, series.subtaskTemplate.length);
@@ -110,6 +133,7 @@ export function occurrenceServices(ctx: ServiceContext) {
     return db.transaction(async (tx) => {
       const settings = await readSettings(tx);
       if (!settings) return 0;
+      const room = await accountRoom(tx, userId);
       const rows = await tx
         .select()
         .from(taskSeries)
@@ -140,7 +164,7 @@ export function occurrenceServices(ctx: ServiceContext) {
 
       let created = 0;
       for (const series of allSeries) {
-        created += await topUpSeries(tx, series, settings.timeZone, now);
+        created += await topUpSeries(tx, series, settings.timeZone, now, room);
       }
       await tx
         .update(appSettings)

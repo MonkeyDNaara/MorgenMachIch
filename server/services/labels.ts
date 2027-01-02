@@ -5,6 +5,7 @@ import { LabelSchema, NewLabelSchema, type Label, type NewLabel } from "@/lib/ty
 import { labels, seriesLabels, taskLabels, taskSeries, tasks } from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
 import { pagedChanges, type Changes, type FeedPageInput } from "@/server/services/changes";
+import { accountRoom } from "@/server/services/accountRoom";
 import type { ServiceContext } from "@/server/services/context";
 import { NotFoundError, ValidationError } from "@/server/services/errors";
 import { labelToRow, parseRows, rowToLabel } from "@/server/services/mappers";
@@ -91,8 +92,10 @@ export function labelServices(ctx: ServiceContext) {
     const parsed = NewLabelSchema.safeParse(input);
     if (!parsed.success) throw new ValidationError("label", parsed.error);
     return db.transaction(async (tx) => {
+      const room = await accountRoom(tx, userId);
       await lockLabels(tx);
       assertNameFree(await selectLabels(tx), parsed.data.name);
+      room.take({ labels: 1 });
       return insertLabel(tx, parsed.data);
     });
   }
@@ -104,6 +107,7 @@ export function labelServices(ctx: ServiceContext) {
    */
   async function ensureLabels(names: string[]): Promise<{ labels: Label[]; created: Label[] }> {
     return db.transaction(async (tx) => {
+      const room = await accountRoom(tx, userId);
       await lockLabels(tx);
       const existing = await selectLabels(tx);
       const found: Label[] = [];
@@ -117,6 +121,7 @@ export function labelServices(ctx: ServiceContext) {
           if (!found.includes(match)) found.push(match);
           continue;
         }
+        room.take({ labels: 1 });
         const [color] = pickLabelColors(
           [...existing, ...created].map((label) => label.color),
           1,
