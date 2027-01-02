@@ -106,20 +106,25 @@ type FeedTable =
 /** Training data: kept by a backup import and not purged (#429), unlike the other tables. */
 const isTrainingTable = (table: FeedTable) => table === exercises || table === workouts;
 
+/** Refuses a cursor from before the purge of deleted rows after 30 days (#412). */
+function checkCursorAge(table: FeedTable, since: Date, now: Date): void {
+  if (!isTrainingTable(table) && since < retentionCutoff(now)) throw new CursorTooOldError();
+}
+
 /**
- * Refuses a cursor from before a deletion the feed can't report (#412): rows purged after 30
- * days, and the hard deletes of a backup import or "delete all data". Without a settings row
- * there is no place for the reset marker, so every cursor is refused rather than a deletion lost.
+ * Refuses a cursor from before a deletion the feed can't report: the hard deletes of a backup import
+ * or "delete all data" (#412), and deleted rows removed early (#664). Without a settings row there
+ * is no place for the reset marker, so every cursor is refused rather than a deletion lost.
+ * **After the rows were read**: each of these writes sets the marker together with its deletes, so a
+ * removal during the read is either in the rows or seen here.
  */
-async function checkCursorAge(
+async function checkResetMarker(
   db: Database,
   table: FeedTable,
   userId: string,
   since: Date,
-  now: Date,
 ): Promise<void> {
   const training = isTrainingTable(table);
-  if (!training && since < retentionCutoff(now)) throw new CursorTooOldError();
   const [row] = await db
     .select({ resetAt: training ? appSettings.trainingResetAt : appSettings.dataResetAt })
     .from(appSettings)
@@ -156,7 +161,7 @@ export async function pagedChanges<T extends { id: string }>({
 }): Promise<Changes<T>> {
   const since = readUpdatedSince(updatedSince);
   const { limit, after } = readFeedPage(page);
-  await checkCursorAge(db, table, userId, since, now);
+  checkCursorAge(table, since, now);
   const cursor = cursorAt(now);
   const at = sql<string>`to_char(${table.updatedAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
   const rows = await db
@@ -180,6 +185,7 @@ export async function pagedChanges<T extends { id: string }>({
   const last = window.at(-1);
   const liveIds = window.filter((row) => row.deletedAt === null).map((row) => row.id);
   const loaded = liveIds.length > 0 ? await load(inArray(table.id, liveIds)) : [];
+  await checkResetMarker(db, table, userId, since);
   const byId = new Map(loaded.map((item) => [item.id, item]));
   return {
     // In feed order; a row deleted between the two reads is simply left out.

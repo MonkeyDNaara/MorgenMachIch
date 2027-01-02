@@ -17,6 +17,7 @@ import {
 } from "@/server/services/mappers";
 import { occurrenceServices } from "@/server/services/occurrences";
 import { checkLabelIds, isUuid, lockUserScope } from "@/server/services/shared";
+import { trimDeleted } from "@/server/services/trimDeleted";
 
 /** Fields callers may change after creation. */
 export type TaskPatch = Partial<Omit<Task, "id" | "createdAt" | "updatedAt">>;
@@ -161,6 +162,7 @@ export function taskServices(ctx: ServiceContext) {
       await tx.insert(tasks).values(taskToRow(task, { userId, source }));
       await writeSubtasks(tx, task.id, task.subtasks);
       await writeLabelLinks(tx, task.id, labelIds);
+      await trimDeleted(tx, userId);
       return (await loadTask(tx, task.id)) as Task;
     });
   }
@@ -210,6 +212,7 @@ export function taskServices(ctx: ServiceContext) {
         changes.labelIds === undefined
           ? current.labelIds
           : await checkLabelIds(tx, userId, next.labelIds);
+      let grows = false;
       if (sizeMayChange) {
         const [was, will] = [taskSize(current), taskSize({ ...next, labelIds })];
         const growth = {
@@ -217,9 +220,8 @@ export function taskServices(ctx: ServiceContext) {
           labelLinks: will.labelLinks - was.labelLinks,
           textBytes: will.textBytes - was.textBytes,
         };
-        if (Object.values(growth).some((more) => more > 0)) {
-          (await accountRoom(tx, userId)).take(growth);
-        }
+        grows = Object.values(growth).some((more) => more > 0);
+        if (grows) (await accountRoom(tx, userId)).take(growth);
       }
 
       if (changes.labelIds !== undefined) await writeLabelLinks(tx, id, labelIds);
@@ -240,6 +242,7 @@ export function taskServices(ctx: ServiceContext) {
           updatedAt: row.updatedAt,
         })
         .where(and(live, eq(tasks.id, id)));
+      if (grows) await trimDeleted(tx, userId);
       return (await loadTask(tx, id)) as Task;
     });
   }
@@ -260,7 +263,7 @@ export function taskServices(ctx: ServiceContext) {
    * Undoes a soft delete (#550, the Undo of the delete toast): the same row comes back with its
    * status, subtasks, labels and order. 404 for a task that isn't deleted or isn't the user's,
    * and for a series occurrence — those come back through their series, never one by one.
-   * It counts like a new task (#657).
+   * It counts like a new task (#657), but doesn't remove other deleted rows (#664).
    */
   async function restoreTask(id: string): Promise<Task> {
     if (!isUuid(id)) throw new NotFoundError("task", id);

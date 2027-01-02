@@ -57,6 +57,9 @@ export const occurrenceSize = (series: SeriesContent) =>
     labelIds: series.labelIds,
   });
 
+/** The text in a series' subtask template, for a query on `task_series`. */
+export const templateBytes = sql`(select coalesce(sum(octet_length(item->>'title')), 0) from jsonb_array_elements(${taskSeries.subtaskTemplate}) item)`;
+
 /**
  * What the user's rows that aren't deleted take, in one query. A link to a deleted label can be left
  * over (#612) and counts as long as it is stored.
@@ -84,7 +87,6 @@ async function readUsage(tx: Database, userId: string): Promise<Usage> {
     .innerJoin(tasks, eq(tasks.id, subtasks.taskId))
     .where(liveTasks)
     .as("of_subtasks");
-  const template = sql`(select coalesce(sum(octet_length(item->>'title')), 0) from jsonb_array_elements(${taskSeries.subtaskTemplate}) item)`;
   const ofTaskLabels = tx
     .select({ rows: count().as("task_label_rows") })
     .from(taskLabels)
@@ -96,7 +98,7 @@ async function readUsage(tx: Database, userId: string): Promise<Usage> {
     .select({
       rows: count().as("series_rows"),
       text: sum(
-        sql`octet_length(${taskSeries.title}) + coalesce(octet_length(${taskSeries.notes}), 0) + ${template}`,
+        sql`octet_length(${taskSeries.title}) + coalesce(octet_length(${taskSeries.notes}), 0) + ${templateBytes}`,
       ).as("series_text"),
     })
     .from(taskSeries)
@@ -150,7 +152,8 @@ export const lockAccount = (tx: Database, userId: string) => lockUserScope(tx, "
 
 /**
  * The room left in the account (#657), for a write that adds something. Takes the account lock
- * (see `lockAccount`, also for the order) and keeps count of what this write adds. An account
+ * (see `lockAccount`, also for the order) and keeps count of what this write adds. Such a write ends
+ * with `trimDeleted` (#664), except a restore. An account
  * above a limit can still do everything that doesn't add to that limit.
  */
 export async function accountRoom(tx: Database, userId: string) {

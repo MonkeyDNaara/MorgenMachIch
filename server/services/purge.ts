@@ -10,7 +10,7 @@ export const RETENTION_MS = 30 * 86_400_000;
 export const retentionCutoff = (now: Date): Date => new Date(now.getTime() - RETENTION_MS);
 
 /** The earliest day that is still "today" somewhere: UTC-12 is the last zone to finish a day. */
-const earliestLocalDay = (now: Date): string =>
+export const earliestLocalDay = (now: Date): string =>
   new Date(now.getTime() - 12 * 3_600_000).toISOString().slice(0, 10);
 
 export type PurgeCounts = {
@@ -29,6 +29,7 @@ export type PurgeCounts = {
  *   generator from creating it again, so it stays until its day is over in every time zone.
  * - Tasks kept from a deleted series stay: their `series_id` is already null, and the foreign
  *   key sets it to null for any other.
+ * - An account with very many deleted rows loses the oldest ones earlier (`trimDeleted`, #664).
  * - Training data isn't purged yet (#429).
  * - It gives up when a row stays locked for 500 ms: deleting a label at the same moment locks the
  *   same rows in another order, and Postgres resolves such a deadlock only after 1 s, by failing

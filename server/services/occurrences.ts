@@ -21,6 +21,7 @@ import {
 import type { ServiceContext } from "@/server/services/context";
 import { keysBetween } from "@/lib/domain/orderKey";
 import { notesOrNull, parseRows, rowToSeries } from "@/server/services/mappers";
+import { trimDeleted } from "@/server/services/trimDeleted";
 
 /**
  * Server-side occurrence generation (#312) — replaces the browser's `OccurrenceSync`, so a
@@ -181,6 +182,7 @@ export function occurrenceServices(ctx: ServiceContext) {
         .update(appSettings)
         .set({ occurrencesGeneratedOn: localDayIn(settings.timeZone, now) })
         .where(eq(appSettings.userId, userId));
+      await trimDeleted(tx, userId, now);
       return created;
     });
   }

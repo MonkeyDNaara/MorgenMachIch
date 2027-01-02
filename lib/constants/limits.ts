@@ -5,7 +5,7 @@
 export const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
 
 /**
- * What one account may hold (#657); deleted rows don't count. `textBytes` is the UTF-8 size of the
+ * What one account may hold (#657); deleted rows have limits of their own (`DELETED_MAX`). `textBytes` is the UTF-8 size of the
  * titles, subtasks and notes of its tasks and series together, `labelLinks` the labels on each of its
  * tasks and series added up.
  */
@@ -17,6 +17,20 @@ export const ACCOUNT_MAX = {
   labelLinks: 20_000,
   textBytes: 5 * 1024 * 1024,
 } as const;
+
+/**
+ * How much of what was deleted in the last 30 days is kept for Undo and the changes feed (#664), in
+ * the same units. Nothing is refused above it: the next write that adds something removes the oldest
+ * deleted rows for good (`trimDeleted`).
+ */
+export const DELETED_MAX = {
+  tasks: 1_000,
+  subtasks: 5_000,
+  taskSeries: 100,
+  labels: 200,
+  labelLinks: 5_000,
+  textBytes: 2 * 1024 * 1024,
+} as const satisfies Record<keyof typeof ACCOUNT_MAX, number>;
 
 /** Rows a training file may have to be imported (#636); its size limit is `MAX_IMPORT_BYTES`. */
 export const TRAINING_IMPORT_MAX = { trainings: 500, exercises: 500, workouts: 5_000 } as const;

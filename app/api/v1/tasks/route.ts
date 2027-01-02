@@ -12,8 +12,8 @@ import { runFullRead } from "@/server/api/readSlot";
  * `{ data: { items, deleted }, meta: { cursor, hasMore, next? } }`.
  * Both top up series occurrences first (once per local day) — a GET with a documented
  * side effect, so a new day's occurrences show up. The day's first call also purges rows that
- * were deleted more than 30 days ago, after the answer was sent (#412). The full list takes its
- * turn with the other complete reads (#658), the feed doesn't.
+ * were deleted more than 30 days ago, after the answer was sent (#412); very many deleted rows go
+ * earlier (#664). The full list takes its turn with the other complete reads (#658), the feed doesn't.
  */
 export const GET = handle({ access: "read" }, async ({ api, request }) => {
   const { updatedSince, limit, after } = readFeedQuery(request);

@@ -411,6 +411,7 @@ Task CRUD, card-view list, calendar view, labels + filtering, priority levels, s
 - Text lengths: titles and subtasks 500 characters, label names 100 — done (#656, PR #659)
 - Per account 5,000 tasks, 20,000 subtasks, 500 series, 200 labels and 5 MB of text, so an account doesn't grow beyond what a backup can restore; deleted rows don't count. At a limit new data is refused, reading, completing, shortening and deleting always work; series create no tasks and try again the next day — done (#657, PR #660)
 - Also at most 20,000 labels on tasks and series together, with the same rules; the import refuses a file above it — built (#657)
+- Of what was deleted in the last 30 days at most 1,000 tasks, 5,000 subtasks, 100 series, 200 labels, 5,000 labels on tasks and series and 2 MB of text are kept; the next write that adds something removes the oldest, nothing is refused — built (#664)
 - One complete read (task list and exports) at a time on the whole server, the others wait — done (#658, PR #661)
 - The backup is written without indentation; the app warns about a file above the import limit and asks a second time before an import whose safety backup is above it. The import limit stays at 5 MB — built (#662)
 - A complete read ends with `503 timeout` after 60 seconds; waiting doesn't count, and the limit is in the app, not in the database — built (#663)

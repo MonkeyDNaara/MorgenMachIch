@@ -178,7 +178,7 @@ The service layer in `server/services/`. A route builds one object per request:
 - **Soft delete:** `delete*` sets `deleted_at` and reads filter it out; a soft delete doesn't fire the
   database cascade, so the service removes link rows itself and bumps `updated_at` of what changed.
   Hard deletes: `deleteAllData` (it keeps the settings row with the time zone), the backup import, the training import (#637),
-  and the purge.
+  the purge, and the early removal of deleted rows (#664).
 - **Label links** (#612): every query that reads `task_labels` or `series_labels` for their labels joins
   `labels` and skips deleted ones. A label deleted while it is being added can leave its link behind until
   the purge; returned, its id would make a backup that the import refuses.
@@ -189,6 +189,10 @@ The service layer in `server/services/`. A route builds one object per request:
   10 minutes later at the earliest. Deleted occurrences
   of an existing series stay until their day is over, or the generator would create them again.
   A new hard delete must also set the reset marker (`markReset`), so the feeds refuse old cursors.
+- **Limits for deleted rows** (#664): every write that adds to the account calls `trimDeleted` as the **last step of its
+  transaction**, a restore doesn't. Nothing may wait for a lock after it: it holds deleted tasks, and with
+  another order it deadlocks with a request that deletes a label. It skips locked rows itself. Feeds read the reset
+  marker after the rows, or a removal in between would be lost.
 - **Backup import** (#408) replaces everything in one transaction and gives every row a fresh uuid
   (references rewritten through one map), so the public demo file works for any number of accounts.
 - **Transactions** for everything that writes more than one table (`db.transaction`).

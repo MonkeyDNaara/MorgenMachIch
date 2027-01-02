@@ -10,6 +10,7 @@ import type { ServiceContext } from "@/server/services/context";
 import { NotFoundError, ValidationError } from "@/server/services/errors";
 import { labelToRow, parseRows, rowToLabel } from "@/server/services/mappers";
 import { isUuid, lockUserScope } from "@/server/services/shared";
+import { trimDeleted } from "@/server/services/trimDeleted";
 
 export type LabelPatch = Partial<Omit<Label, "id" | "createdAt">>;
 
@@ -96,7 +97,9 @@ export function labelServices(ctx: ServiceContext) {
       await lockLabels(tx);
       assertNameFree(await selectLabels(tx), parsed.data.name);
       room.take({ labels: 1 });
-      return insertLabel(tx, parsed.data);
+      const label = await insertLabel(tx, parsed.data);
+      await trimDeleted(tx, userId);
+      return label;
     });
   }
 
@@ -130,6 +133,7 @@ export function labelServices(ctx: ServiceContext) {
         created.push(label);
         found.push(label);
       }
+      if (created.length > 0) await trimDeleted(tx, userId);
       return { labels: found, created };
     });
   }

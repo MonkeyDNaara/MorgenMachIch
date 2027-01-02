@@ -30,6 +30,7 @@ import { NotFoundError, ValidationError } from "@/server/services/errors";
 import { notesOrNull, parseRows, rowToSeries, seriesToRow } from "@/server/services/mappers";
 import { occurrenceServices } from "@/server/services/occurrences";
 import { checkLabelIds, isUuid, lockUserScope } from "@/server/services/shared";
+import { trimDeleted } from "@/server/services/trimDeleted";
 
 /** Fields callers may change after creation. */
 export type TaskSeriesPatch = Partial<Omit<TaskSeries, "id" | "createdAt" | "updatedAt">>;
@@ -157,6 +158,7 @@ export function seriesServices(ctx: ServiceContext) {
       await writeSeriesLabels(tx, series.id, labelIds);
       const created = (await loadOne(tx, series.id)) as TaskSeries;
       await topUpSeries(tx, created, timeZone, now, room);
+      await trimDeleted(tx, userId, now);
       return created;
     });
   }
@@ -222,6 +224,7 @@ export function seriesServices(ctx: ServiceContext) {
       await lockUserScope(tx, "series", userId);
       const { current, next } = await writePatch(tx, id, patch, room);
       if (!current.active && next.active) await topUpSeries(tx, next, timeZone, now, room);
+      await trimDeleted(tx, userId, now);
       return next;
     });
   }
@@ -339,6 +342,7 @@ export function seriesServices(ctx: ServiceContext) {
       room.add(size, restored.length);
 
       await topUpSeries(tx, next, timeZone, now, room);
+      await trimDeleted(tx, userId, now);
       return next;
     });
   }

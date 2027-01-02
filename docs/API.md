@@ -109,11 +109,16 @@ are stored as none, and `notes` is then missing in the answer (#564).
 - At most 500 subtasks and 200 labels per task (`422` above, #651).
 - **Limits per account (#657):** at most 5,000 tasks, 20,000 subtasks, 500 series, 200 labels, 20,000 labels on tasks and
   series (the labels of each one added up) and 5 MB of text (UTF-8) in
-  the titles, subtasks and notes of tasks and series together. Deleted rows don't count. A write that would pass a limit is a
+  the titles, subtasks and notes of tasks and series together. Deleted rows don't count here (they have limits of their own, see below). A write that would pass a limit is a
   `409 conflict` that names it, and nothing changes: creating, changing and restoring tasks, creating and changing series,
   new labels (also in `ensure`) and accepting a suggestion that creates a task. Reading, completing, shortening, removing labels and deleting
   always work, also in an account that is already above a limit — except that a series edit which changes its labels and
   so puts labels back on upcoming open tasks counts as new data there and can get the 409.
+- **Deleted rows per account (#664):** of what was deleted in the last 30 days, at most 1,000 tasks, 5,000 subtasks, 100
+  series, 200 labels, 5,000 labels on tasks and series and 2 MB of text are kept. Nothing is refused above that: the
+  next write that adds something to the account removes the oldest deleted rows for good, and `restore` answers `404` for them. A deleted
+  occurrence of an existing series stays until its day is over, but can lose its subtasks, labels and notes; an edit of
+  the series resets them anyway.
 - The title of a task, series or subtask has at most 500 characters (`422` with its path above, e.g.
   `subtasks.0.title`, #656). A longer one that is already stored is still shown and exported, and the
   task can be changed as long as the body doesn't contain it.
@@ -128,7 +133,7 @@ are stored as none, and `notes` is then missing in the answer (#564).
 - `GET /tasks` (also with `updatedSince`) first generates the series occurrences that are due,
   at most once per local day — a GET with a side effect, on purpose, so a new day's occurrences
   show up. The day's first call also removes entries for good that were deleted more than
-  30 days ago, after the answer was sent (#412).
+  30 days ago, after the answer was sent (#412). Very many deleted entries are removed earlier (#664).
 - No filters besides `updatedSince` in v1; unknown query parameters are a `422`.
 
 `TaskSeries` (#459) is a recurring task's template: `{ id, title, notes?, priority, labelIds,
@@ -404,7 +409,7 @@ Every error has the same shape:
 | 403    | `forbidden_origin`       | A write with cookies from another site (see below)                                                                                                                                           |
 | 404    | `not_found`              | The record doesn't exist (for this user), or the path is unknown                                                                                                                             |
 | 409    | `conflict`               | A limit (the account, API keys, notes in 24h), a taken key name, a workout's state (reopen, delete with `status=draft`), or a dashboard decision that no longer fits                         |
-| 410    | `cursor_too_old`         | Changes feed: the cursor is older than 30 days, or from before an import / delete of all data; load the full list                                                                            |
+| 410    | `cursor_too_old`         | Changes feed: the cursor is older than 30 days, or from before an import, a delete of all data or an early removal of deleted rows; load the full list                                       |
 | 413    | `payload_too_large`      | The body is larger than 1 MB (backup import: 5 MB)                                                                                                                                           |
 | 415    | `unsupported_media_type` | `POST` / `PUT` / `PATCH` without `Content-Type: application/json`                                                                                                                            |
 | 422    | `validation`             | The body fails the schema or a business rule; `details.issues` lists `{ path, message }`                                                                                                     |
@@ -451,7 +456,8 @@ tasks (#458), series (#459), exercises (#508) and workouts (#509) answer `?updat
   Tasks, series and labels are removed for good 30 days after their deletion, so their cursors
   may be at most 30 days old. A backup import removes tasks, series and labels without `deleted`
   entries, a training import (#637) exercises and workouts, "delete all data" all of them: an older cursor of
-  those feeds is refused too. Exercise and workout cursors have no age limit. Without saved settings (no time
+  those feeds is refused too. So is a tasks, series or labels cursor from before a deletion that was removed
+  early, because the account had very many deleted rows (#664); a newer cursor keeps working. Exercise and workout cursors have no age limit. Without saved settings (no time
   zone yet) every cursor is refused, because a delete of all data can't be recorded.
 - **After a 410:** load the full list (without `updatedSince`), replace your copy with it and go on
   with the time shortly before that request as the next `updatedSince` (e.g. its `Date` response
