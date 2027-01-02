@@ -15,19 +15,24 @@ import type { Database } from "@/server/db/types";
 import { templateBytes } from "@/server/services/accountRoom";
 import { earliestLocalDay } from "@/server/services/purge";
 
+/** Characters that stay of a longer title when a row loses its content: a title can't be empty. */
+const SHORT_TITLE = 50;
+const shortTitle = sql`left(${tasks.title}, ${SHORT_TITLE}::int)`;
+
 const KINDS = Object.keys(DELETED_MAX) as (keyof typeof DELETED_MAX)[];
 
 /**
  * The user's deleted tasks, series and labels, one row each, with what they take of every limit (a
  * column per kind). A deleted occurrence that still keeps its day free (`keeps_day`, see
- * `purgeDeleted`) can't be removed, so only what it can lose counts: without that, such rows would
- * use up the room of all others for good.
+ * `purgeDeleted`) can't be removed, so only what it can lose counts (of its title what is above
+ * `SHORT_TITLE`): without that, such rows would use up the room of all others for good.
  */
 const deletedRows = (userId: string, now: Date): SQL => sql`(
   with gone as materialized (
     select ${tasks.id} as id, ${tasks.deletedAt} as deleted_at,
       ${taskSeries.id} is not null as keeps_day,
-      octet_length(${tasks.title}) as title_bytes,
+      octet_length(${tasks.title}) - case when ${taskSeries.id} is null then 0
+        else octet_length(${shortTitle}) end as title_bytes,
       coalesce(octet_length(${tasks.notes}), 0) as notes_bytes
     from ${tasks}
     left join ${taskSeries} on ${taskSeries.id} = ${tasks.seriesId}
@@ -49,8 +54,7 @@ const deletedRows = (userId: string, now: Date): SQL => sql`(
     0 as "taskSeries",
     0 as "labels",
     coalesce(of_links.amount, 0) as "labelLinks",
-    case when gone.keeps_day then 0 else gone.title_bytes end
-      + gone.notes_bytes + coalesce(of_subtasks.bytes, 0) as "textBytes"
+    gone.title_bytes + gone.notes_bytes + coalesce(of_subtasks.bytes, 0) as "textBytes"
   from gone
   left join of_subtasks on of_subtasks.id = gone.id
   left join of_links on of_links.id = gone.id
@@ -163,8 +167,13 @@ async function removeRows(
     // Nothing a client knows changes, so the feed must not report the row again.
     await tx
       .update(tasks)
-      .set({ notes: null, updatedAt: sql`${tasks.updatedAt}` })
-      .where(and(among(tasks.id, stripped), isNotNull(tasks.notes)));
+      .set({ title: shortTitle, notes: null, updatedAt: sql`${tasks.updatedAt}` })
+      .where(
+        and(
+          among(tasks.id, stripped),
+          or(isNotNull(tasks.notes), sql`${tasks.title} <> ${shortTitle}`),
+        ),
+      );
   }
 
   for (const [table, ids] of [

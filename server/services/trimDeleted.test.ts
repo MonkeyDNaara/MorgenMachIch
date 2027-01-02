@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { LABEL_COLOR_HEXES } from "@/lib/constants/labelColors";
 import {
@@ -272,6 +272,18 @@ describe("when deleted rows are removed (#664)", () => {
       },
     ],
     [
+      "an edit that only brings a deleted occurrence of the series back",
+      async () => {
+        const { id } = await aSeries();
+        const [first] = await db.select().from(tasks).where(eq(tasks.seriesId, id)).limit(1);
+        await me.deleteTask(first.id);
+        return async () => {
+          await me.updateTaskSeriesAndRegenerate(id, { priority: "high" });
+          expect(await me.getTask(first.id)).toBeDefined();
+        };
+      },
+    ],
+    [
       "the occurrences of a new day",
       async () => {
         const { id } = await me.createTaskSeries(newSeries({ active: false }));
@@ -399,6 +411,58 @@ describe("deleted occurrences of an existing series (#664)", () => {
     await db.$count(taskLabels, eq(taskLabels.taskId, taskId)),
   ];
 
+  const LONG = `${"😀".repeat(60)} end`; // 124 characters in JavaScript, 64 in Postgres
+  const SHORT = "😀".repeat(50);
+
+  it("lose the end of a long title until an edit of the series", async () => {
+    const series = await me.createTaskSeries(newSeries({ title: LONG, startDate: ago(DAY) }));
+    const [, tomorrow] = await occurrencesOf(series.id);
+    await deletedAgo(tasks, tomorrow.id, 2 * DAY);
+    const [, before] = await occurrencesOf(series.id);
+    // Newer deletions that use up the limit for text.
+    await db.execute(sql`
+      update tasks set deleted_at = now(), notes = repeat('n', 40000)
+      where series_id = ${series.id} and occurrence_date > ${tomorrow.occurrenceDate}`);
+    await me.createTask(newTask());
+    const [, after] = await occurrencesOf(series.id);
+    expect(after).toEqual({ ...before, title: SHORT });
+
+    await me.updateTaskSeriesAndRegenerate(series.id, { priority: "high" });
+    expect(await me.getTask(tomorrow.id)).toMatchObject({ title: LONG, priority: "high" });
+  });
+
+  it("come back with the short title once their series is deleted", async () => {
+    const { series, occurrence } = await seriesWithDeleted();
+    await db.update(tasks).set({ title: LONG }).where(eq(tasks.id, occurrence.id));
+    await fillRoom();
+    await me.createTask(newTask());
+    await me.deleteTaskSeriesKeepingTasks(series.id);
+    expect(await me.restoreTask(occurrence.id)).toMatchObject({
+      title: SHORT,
+      subtasks: [],
+      labelIds: [],
+      seriesId: null,
+    });
+  });
+
+  it("keep the limit for text with long titles alone", async () => {
+    await db.execute(sql`
+      with many as (
+        insert into task_series (id, user_id, title, recurrence, start_date, active)
+        select gen_random_uuid(), ${userId}, 'many', '{"frequency":"daily","interval":1}', now(), false
+        from generate_series(1, 100) returning id
+      )
+      insert into tasks (id, user_id, title, series_id, occurrence_date, deleted_at)
+      select gen_random_uuid(), ${userId}, repeat('t', 500), many.id, current_date + day, now()
+      from many, generate_series(1, 50) day`);
+    await me.createTask(newTask({ title: "New" }));
+    const long = (await titles()).filter((title) => title.length === 500);
+    expect(long).toHaveLength(Math.floor((2 * 1024 * 1024) / 450));
+    expect((await titles()).filter((title) => title.length === 50)).toHaveLength(
+      5_000 - long.length,
+    );
+  });
+
   it("lose subtasks, labels and notes, keep their day and come back from the template", async () => {
     const { series, labelIds, occurrence } = await seriesWithDeleted();
     await fillRoom();
@@ -442,17 +506,20 @@ describe("deleted occurrences of an existing series (#664)", () => {
     const left = await titles();
     expect(left.filter((title) => title.startsWith("old"))).toHaveLength(1_000);
     expect(left.filter((title) => title.startsWith("t"))).toHaveLength(1_500);
-    // Their notes are newer than every other deletion, but go first: 2.25 MB before.
-    const [{ notes }] = await db
-      .select({ notes: sql<number>`sum(octet_length(notes))`.mapWith(Number) })
+    // Their texts are newer than every other deletion, but go first: 2.8 MB before.
+    const [{ text }] = await db
+      .select({
+        text: sql<number>`sum(octet_length(title) - 50 + octet_length(notes))`.mapWith(Number),
+      })
       .from(tasks)
-      .where(eq(tasks.userId, userId));
-    expect(notes).toBeGreaterThan(2_000_000);
-    expect(notes).toBeLessThan(2 * 1024 * 1024);
+      .where(and(eq(tasks.userId, userId), isNotNull(tasks.notes)));
+    expect(text).toBeGreaterThan(2_000_000);
+    expect(text).toBeLessThan(2 * 1024 * 1024);
   });
 
   it("aren't changed again by the next write", async () => {
     const { occurrence } = await seriesWithDeleted();
+    await db.update(tasks).set({ title: LONG }).where(eq(tasks.id, occurrence.id));
     await fillRoom();
     await me.createTask(newTask());
     const version = () =>

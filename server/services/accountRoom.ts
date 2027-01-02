@@ -146,7 +146,7 @@ async function readUsage(tx: Database, userId: string): Promise<Usage> {
  * Makes other writes that let this account grow wait until this transaction ends (#657), so two
  * of them can't take the last place together. **Before every row lock and the locks `series` and
  * `labels`**, after `DASHBOARD_LOCK`: another order can deadlock. Writes that can't grow don't
- * need it.
+ * need it, except deleting a series (#664, `softDeleteSeries`).
  */
 export const lockAccount = (tx: Database, userId: string) => lockUserScope(tx, "account", userId);
 

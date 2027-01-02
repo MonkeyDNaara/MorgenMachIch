@@ -192,7 +192,8 @@ The service layer in `server/services/`. A route builds one object per request:
   A new hard delete must also set the reset marker (`markReset`), so the feeds refuse old cursors.
 - **Limits for deleted rows** (#664): every write that adds to the account calls `trimDeleted` as the **last step of its
   transaction**, a restore doesn't. Nothing may wait for a lock after it: it holds deleted tasks, and with
-  another order it deadlocks with a request that deletes a label. It skips locked rows itself. Feeds read the reset
+  another order it deadlocks with a request that deletes a label. It skips locked rows itself. Deleting a series takes the
+  account lock too, so a series never gets new tasks after its deletion. Feeds read the reset
   marker after the rows, or a removal in between would be lost.
 - **Backup import** (#408) replaces everything in one transaction and gives every row a fresh uuid
   (references rewritten through one map), so the public demo file works for any number of accounts.

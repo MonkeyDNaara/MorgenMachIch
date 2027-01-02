@@ -98,8 +98,8 @@ export default function DatenschutzPage() {
         als gelöscht markiert. Nach 30 Tagen entfernt eine automatische Bereinigung sie endgültig;
         sie läuft einmal am Tag, sobald die App genutzt wird. Bei sehr vielen gelöschten Aufgaben,
         Labels und Wiederholungen werden die ältesten schon früher endgültig entfernt. Ein einzeln
-        gelöschter Termin einer Wiederholung bleibt markiert, bis sein Datum vorbei ist, auch länger
-        als 30 Tage, damit er nicht neu angelegt wird. Einzeln gelöschte Trainingsdaten bleiben
+        gelöschter Termin einer Wiederholung bleibt auch nach 30 Tagen markiert, solange sein Datum
+        nicht vorbei ist, damit er nicht neu angelegt wird. Einzeln gelöschte Trainingsdaten bleiben
         gespeichert, bis du „Delete all data“ nutzt.
       </p>
       <p>
