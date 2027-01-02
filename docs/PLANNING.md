@@ -104,7 +104,7 @@
 - `/training` — own trainings: Start / Continue / Discard, last 10 sessions; Start takes the newer weight: last session or training (#573); `/training/new` and `/training/edit/[id]` (owner only, others get the not-found page; #510, #572), with the switch "Warm-up" (#616)
 - `/training/[id]` — one training: timer settings, reps per round with autosave, interval timer, finish sheet, discard (owner only; #433, #512, #573); a warm-up without reps and weight fields (#616)
 - `/learn` — Learn today: Explanation → Quiz → Result, slots New and Review via `?slot=review` (owner only, others get the not-found page; #467, #481)
-- `/settings` — account (sign-in state, sign-out), appearance (System / Light / Dark), app install & update, data export/import (JSON backup), reset stats, API keys for n8n and Claude (#524), delete-all-data danger zone, about/version
+- `/settings` — account (sign-in state, sign-out), appearance (System / Light / Dark), app install & update, data export/import (JSON backup), export/import of the training data (owner only, #636, #637), reset stats, API keys for n8n and Claude (#524), delete-all-data danger zone, about/version
 - `/offline` — fallback the service worker shows for a page that isn't cached yet (not linked in the nav)
 - Task detail/edit — drawer/modal, not a route
 
@@ -402,7 +402,8 @@ Task CRUD, card-view list, calendar view, labels + filtering, priority levels, s
 - Feature test + docs sync — done (#514, PR #528); security review over the whole feature — done (#515), fixes #529 PR #533, #531 PR #534, #532 PR #535; the training sync sends the key only over HTTPS and never follows redirects — done (#530, script in the Second Brain)
 - Phase 2, own trainings: menu with an expandable Tasks group (#568, PR #582), completion day as the date (#559, PR #585), countdown (#569, PR #581), tables + service (#570, PR #587), `/api/v1/trainings` (#571, PR #588), trainings page + draft conversion (#572, PR #589), start / continue / discard (#573, PR #591), stats sub-pages (#574, PR #592), dashboard card (#434, PR #593), week labels (#594, PR #595) — done
 - Phase 2: feature test + docs sync — done (#575; the sound and wake-lock check on the iPhone is Niko's); one security review over the whole phase — done (#576), fixes #597 PR #598
-- Warm-up trainings: mark in the data and the API (#615, PR #620), session view, dashboard and stats (#616, PR #621), feature test + docs sync — done; one security review over the feature — open
+- Warm-up trainings: mark in the data and the API (#615, PR #620), session view, dashboard and stats (#616, PR #621), feature test + docs sync — done (PR #622); one security review over the feature — done, no findings
+- Export and import of the training data as a file of their own, owner's session only: export (#636, PR #642), import that replaces everything with the same ids after a safety copy (#637, PR #650) — done; every table with user data is covered by delete, counts and export (#648, PR #649) — done; feature test, docs sync and security review — done (#638); limits for lists in request bodies and backup files (#651, PR #652) — done
 - Later (committed): one session built from several trainings (e.g. warm-up + EMOM), training plans per weekday, a training linked to a task (#586), trainings for every user (#590), health privacy (#429) before other users, voice announcements, Apple Health (#428, #430)
 
 ### Epic: Projects (idea, epic #435)
