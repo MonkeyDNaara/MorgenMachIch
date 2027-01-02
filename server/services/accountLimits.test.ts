@@ -347,6 +347,26 @@ describe("labels on tasks and series per account (#657)", () => {
     expect(await linkCount()).toBe(1);
   });
 
+  it("doesn't count the labels of a deleted series", async () => {
+    await fillLabels(ACCOUNT_MAX.labels);
+    const ids = await labelIds(2);
+    const series = await me.createTaskSeries(newSeries({ labelIds: ids, active: false }), now);
+    await me.deleteTaskSeriesAndOccurrences(series.id);
+    await fillLinks(MAX - 1);
+    await expect(me.createTask(newTask({ labelIds: [ids[0]] }))).resolves.toBeTruthy();
+  });
+
+  it("doesn't count the labels of another user's series", async () => {
+    const other = services({ db, userId: await createTestUser(db), source: "ui" });
+    await other.updateSettings({ timeZone: "Europe/Berlin" });
+    await other.ensureLabels(["one", "two"]);
+    const theirs = (await other.getLabels()).map((label) => label.id);
+    await other.createTaskSeries(newSeries({ labelIds: theirs, active: false }), now);
+    await fillLinks(MAX - 1);
+    const [a] = await labelIds(1);
+    await expect(me.createTask(newTask({ labelIds: [a] }))).resolves.toBeTruthy();
+  });
+
   it("stays usable above the limit", async () => {
     await fillLabels(ACCOUNT_MAX.labels);
     const [a, b, c] = await labelIds(3);

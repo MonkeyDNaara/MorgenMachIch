@@ -112,7 +112,8 @@ are stored as none, and `notes` is then missing in the answer (#564).
   the titles, subtasks and notes of tasks and series together. Deleted rows don't count. A write that would pass a limit is a
   `409 conflict` that names it, and nothing changes: creating, changing and restoring tasks, creating and changing series,
   new labels (also in `ensure`) and accepting a suggestion that creates a task. Reading, completing, shortening, removing labels and deleting
-  always work, also in an account that is already above a limit.
+  always work, also in an account that is already above a limit — except that a series edit which changes its labels and
+  so puts labels back on upcoming open tasks counts as new data there and can get the 409.
 - The title of a task, series or subtask has at most 500 characters (`422` with its path above, e.g.
   `subtasks.0.title`, #656). A longer one that is already stored is still shown and exported, and the
   task can be changed as long as the body doesn't contain it.
