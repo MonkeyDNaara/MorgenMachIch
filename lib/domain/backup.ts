@@ -1,3 +1,4 @@
+import { TASK_LABELS_MAX, TASK_SUBTASKS_MAX } from "@/lib/constants/limits";
 import {
   AppSettingsSchema,
   DEFAULT_APP_SETTINGS,
@@ -104,17 +105,28 @@ function withDates(row: unknown, fields: readonly string[]): unknown {
  * The domain schemas are strict about dates (#548), but files written by older versions may
  * hold looser forms (`+0200`, a date without time, a full ISO series end date). Those are
  * rewritten into the strict form before validation; anything that isn't a date at all is left
- * alone so the row check names the field.
+ * alone so the row check names the field. Row by row, so a file that is refused early isn't
+ * copied as a whole (#651).
  */
-function normaliseLegacyDates(kind: keyof typeof DATETIME_FIELDS, rows: unknown[]): unknown[] {
-  return rows.map((row) => withDates(row, DATETIME_FIELDS[kind]));
+function* normaliseLegacyDates(kind: keyof typeof DATETIME_FIELDS, rows: unknown[]) {
+  for (const row of rows) yield withDates(row, DATETIME_FIELDS[kind]);
 }
 
 export type BackupParseResult = { ok: true; backup: BackupFile } | { ok: false; errors: string[] };
 
 /** Cap on listed problems so a badly broken file doesn't produce a wall of
- * text; the last entry says how many more were left out. */
+ * text; the last entry says that there are more. */
 const MAX_ERRORS = 20;
+
+/** Rows of a file, with limits that stored rows don't have (#651, see `TASK_SUBTASKS_MAX`). */
+const BackupTaskSchema = TaskSchema.extend({
+  labelIds: TaskSchema.shape.labelIds.max(TASK_LABELS_MAX),
+  subtasks: TaskSchema.shape.subtasks.max(TASK_SUBTASKS_MAX),
+});
+const BackupSeriesSchema = TaskSeriesSchema.extend({
+  labelIds: TaskSeriesSchema.shape.labelIds.max(TASK_LABELS_MAX),
+  subtaskTemplate: TaskSeriesSchema.shape.subtaskTemplate.max(TASK_SUBTASKS_MAX),
+});
 
 type RowSchema<T> = {
   safeParse(
@@ -130,41 +142,45 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 
 /** Validates every row of one collection against its Zod schema and
  * checks ids are unique. Problems are pushed onto `errors`; only rows
- * that pass are returned (the caller rejects the file if any failed). */
+ * that pass are returned (the caller rejects the file if any failed).
+ * Stops once there are more problems than `capErrors` lists (#651). */
 export function validateRows<T extends { id: string }>(
   kind: string,
-  rows: unknown[],
+  rows: Iterable<unknown>,
   schema: RowSchema<T>,
   errors: string[],
 ): T[] {
   const valid: T[] = [];
   const seenIds = new Set<string>();
 
-  rows.forEach((row, index) => {
+  let position = 0;
+  for (const row of rows) {
+    if (errors.length > MAX_ERRORS) break;
+    position++;
     const result = schema.safeParse(row);
     const title = isRecord(row) && typeof row.title === "string" ? ` ("${row.title}")` : "";
-    const name = `${kind} #${index + 1}${title}`;
+    const name = `${kind} #${position}${title}`;
 
     if (!result.success) {
       const issue = result.error.issues[0];
       const where = issue.path.length > 0 ? `${issue.path.map(String).join(".")}: ` : "";
       errors.push(`${name} is invalid — ${where}${issue.message}`);
-      return;
+      continue;
     }
     if (seenIds.has(result.data.id)) {
       errors.push(`${name} has a duplicate id (${result.data.id}).`);
-      return;
+      continue;
     }
     seenIds.add(result.data.id);
     valid.push(result.data);
-  });
+  }
 
   return valid;
 }
 
 export function capErrors(errors: string[]): string[] {
   if (errors.length <= MAX_ERRORS) return errors;
-  return [...errors.slice(0, MAX_ERRORS), `…and ${errors.length - MAX_ERRORS} more problems.`];
+  return [...errors.slice(0, MAX_ERRORS), "…and more problems."];
 }
 
 /**
@@ -229,13 +245,13 @@ export function parseBackup(text: string): BackupParseResult {
   const tasks = validateRows<Task>(
     "Task",
     normaliseLegacyDates("tasks", data.tasks),
-    TaskSchema,
+    BackupTaskSchema,
     errors,
   );
   const taskSeries = validateRows<TaskSeries>(
     "Series",
     normaliseLegacyDates("taskSeries", data.taskSeries),
-    TaskSeriesSchema,
+    BackupSeriesSchema,
     errors,
   );
   const labels = validateRows<Label>(

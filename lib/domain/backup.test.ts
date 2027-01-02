@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import {
   BACKUP_VERSION,
   backupFileName,
   buildBackup,
   parseBackup,
+  validateRows,
   serializeBackup,
 } from "@/lib/domain/backup";
 import { LABEL_COLOR_HEXES } from "@/lib/constants/labelColors";
@@ -163,7 +165,50 @@ describe("parseBackup — rows and references", () => {
     );
     const errors = errorsOf(data({ tasks: many }));
     expect(errors).toHaveLength(21);
-    expect(errors[20]).toContain("10 more");
+    expect(errors[20]).toBe("…and more problems.");
+  });
+
+  it("stops checking once there are more problems than it lists (#651)", () => {
+    let read = 0;
+    const row = {
+      get id() {
+        read++;
+        return 1;
+      },
+    };
+    const errors: string[] = [];
+    validateRows("Task", Array(1000).fill(row), z.object({ id: z.string() }), errors);
+    expect(errors).toHaveLength(21);
+    expect(read).toBe(21);
+  });
+
+  const many = (n: number) => Array.from({ length: n }, (_, i) => ({ title: `S${i}` }));
+  const subtasks = (n: number) => many(n).map((s, i) => ({ ...s, id: `${i}`, done: false }));
+  const ids = (n: number) => Array<string>(n).fill("l1");
+  it.each([
+    [
+      "subtasks",
+      { tasks: [task({ subtasks: subtasks(500) })] },
+      { tasks: [task({ subtasks: subtasks(501) })] },
+    ],
+    [
+      "labels",
+      { tasks: [task({ labelIds: ids(200) })] },
+      { tasks: [task({ labelIds: ids(201) })] },
+    ],
+    [
+      "series subtasks",
+      { taskSeries: [{ ...series, subtaskTemplate: many(500) }] },
+      { taskSeries: [{ ...series, subtaskTemplate: many(501) }] },
+    ],
+    [
+      "series labels",
+      { taskSeries: [{ ...series, labelIds: ids(200) }] },
+      { taskSeries: [{ ...series, labelIds: ids(201) }] },
+    ],
+  ])("accepts %s at the limit and refuses more (#651)", (_name, atLimit, above) => {
+    expect(parseBackup(data(atLimit)).ok).toBe(true);
+    expect(errorsOf(data(above))[0]).toMatch(/^(Task|Series) #1 .*Too big/);
   });
 });
 

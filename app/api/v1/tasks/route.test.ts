@@ -144,6 +144,42 @@ describe("POST /api/v1/tasks", () => {
     expect(Date.parse(task.dueDate!)).toBe(Date.parse("2026-12-02T08:00:00Z"));
   });
 
+  it("takes 500 subtasks, refuses more subtasks or labels on create and patch (#651)", async () => {
+    const subtasks = (n: number) => Array.from({ length: n }, (_, i) => ({ title: `S${i}` }));
+    const created = await createTask({ title: "Full", subtasks: subtasks(500) });
+    expect(created.subtasks).toHaveLength(500);
+    for (const extra of [
+      { subtasks: subtasks(501) },
+      { labelIds: Array<string>(201).fill("l") },
+      // One problem for the list, not several for each of its items.
+      { subtasks: Array(600).fill({}) },
+    ]) {
+      for (const response of [
+        await post({ title: "Too much", ...extra }),
+        await patch(created.id, extra),
+      ]) {
+        expect(response.status).toBe(422);
+        expect((await response.json()).error.details.issues).toHaveLength(1);
+      }
+    }
+    expect((await api().getTasks()).map((task) => [task.title, task.subtasks.length])).toEqual([
+      ["Full", 500],
+    ]);
+  });
+
+  it("still shows and exports a stored task above the limit (#651)", async () => {
+    const subtasks = Array.from({ length: 501 }, (_, i) => ({
+      id: crypto.randomUUID(),
+      title: `S${i}`,
+      done: false,
+    }));
+    const { id } = await createTask();
+    await api().updateTask(id, { subtasks });
+    const response = await list.GET(send("GET", BASE), noParams);
+    expect((await response.json()).data[0].subtasks).toHaveLength(501);
+    expect((await api().exportAll()).tasks[0].subtasks).toHaveLength(501);
+  });
+
   it("answers 403 for another user's label", async () => {
     const theirs = await api().createLabel({ name: "theirs", color: LABEL_COLOR_HEXES[0] });
     state.userId = await createTestUser(state.db as Database, "Other user");

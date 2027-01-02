@@ -190,6 +190,6 @@ describe("parseTrainingBackup (#637)", () => {
   it("lists at most 20 problems", () => {
     const errors = errorsOf(text({ ...valid(), workouts: Array.from({ length: 30 }, () => ({})) }));
     expect(errors).toHaveLength(21);
-    expect(errors[20]).toBe("…and 10 more problems.");
+    expect(errors[20]).toBe("…and more problems.");
   });
 });
