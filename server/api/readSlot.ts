@@ -12,6 +12,11 @@ export const MAX_FULL_READS = 1;
 export const MAX_WAITING_FULL_READS = 50;
 /** How long a complete read may run once it has the slot (#663). */
 export const FULL_READ_LIMIT_MS = 60_000;
+/**
+ * Ended reads that may still run while the next one starts. Each keeps its database connection until
+ * it finishes, so with the slot at most 3 of the pool's connections belong to complete reads.
+ */
+export const MAX_ENDED_READS = 2;
 
 /**
  * Complete reads of an account in turn (#658): the task list and both exports are the largest
@@ -26,42 +31,74 @@ export const readSlot: ParallelLimiter = createParallelLimiter({
 /**
  * Loads an account and builds the answer in the slot. Check the request **before**, so a wrong one
  * doesn't wait. Sending isn't part of it: a slow client must not hold up the reads of others.
- * A read over the limit ends in a 503 `timeout` and gives up the slot (#663).
+ * A read over the limit ends in a 503 `timeout` at once and gives up the slot (#663), or keeps it
+ * while too many ended reads still run (`MAX_ENDED_READS`).
  */
 export function runFullRead<T>(fn: () => Promise<T>): Promise<T> {
-  return readSlot.run("read", () => withTimeLimit(fn));
+  return new Promise<T>((resolve, reject) => {
+    // After a timeout `reject` has already answered; what the slot ends with changes nothing.
+    readSlot.run("read", () => withTimeLimit(fn, reject)).then(resolve, reject);
+  });
 }
 
+const ENDED = Symbol("ended by the time limit");
+
 /**
- * The result of `fn`, or a 503 `timeout` after the limit. A read can't be cancelled: it goes on
- * in the background, and `Promise.race` still handles how it ends. The server log gets the
- * timeout and that late end; an end within the limit is the caller's to handle.
+ * The result of `fn`. After the limit `answer` gets a 503 `timeout`, and this fails with it once the
+ * slot may be handed on. A read can't be cancelled: it goes on in the background, and
+ * `Promise.race` still handles how it ends. The server log gets the timeout and that late end; an
+ * end within the limit is the caller's to handle.
  */
-async function withTimeLimit<T>(fn: () => Promise<T>): Promise<T> {
+async function withTimeLimit<T>(
+  fn: () => Promise<T>,
+  answer: (error: ApiError) => void,
+): Promise<T> {
   const started = Date.now();
   const read = fn();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const limit = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      reject(new ApiError(503, "timeout", "Reading your data took too long. Try again shortly."));
-      console.warn(`[reads] a complete read was ended after ${FULL_READ_LIMIT_MS} ms`);
-      logLateEnd(read, started);
-    }, FULL_READ_LIMIT_MS);
+  const limit = new Promise<typeof ENDED>((resolve) => {
+    timer = setTimeout(() => resolve(ENDED), FULL_READ_LIMIT_MS);
   });
+  let first: T | typeof ENDED;
   try {
-    return await Promise.race([read, limit]);
+    first = await Promise.race([read, limit]);
   } finally {
     clearTimeout(timer);
   }
+  if (first !== ENDED) return first;
+
+  const error = new ApiError(503, "timeout", "Reading your data took too long. Try again shortly.");
+  answer(error);
+  // Nobody waits for the log, so a failing log call must not reject it.
+  logEndedRead(read, started).catch(() => {});
+  await roomForEndedRead(read);
+  throw error;
 }
 
-/** How an abandoned read ended. Never its result: that is the user's data. */
-function logLateEnd(read: Promise<unknown>, started: number): void {
-  read
-    .then(
-      () => console.warn(`[reads] an ended read finished after ${Date.now() - started} ms`),
-      (error: unknown) => console.error("[reads] an ended read failed", loggableError(error)),
-    )
-    // Nobody waits for this chain, so a failing log call must not reject it.
-    .catch(() => {});
+/** Ended reads that still run, and the slots kept until one of them has finished. */
+let endedReads = 0;
+const keptSlots: (() => void)[] = [];
+
+/**
+ * Counts an ended read until it finishes, whatever its result. Resolves at once, or above
+ * `MAX_ENDED_READS` when any of the ended reads has finished: each one lets go of one slot.
+ */
+function roomForEndedRead(read: Promise<unknown>): Promise<void> {
+  const finished = () => {
+    endedReads--;
+    keptSlots.shift()?.();
+  };
+  endedReads++;
+  read.then(finished, finished);
+  if (endedReads <= MAX_ENDED_READS) return Promise.resolve();
+  return new Promise((resolve) => keptSlots.push(resolve));
+}
+
+/** That a read was ended, and how it finished. Never its result: that is the user's data. */
+async function logEndedRead(read: Promise<unknown>, started: number): Promise<void> {
+  console.warn(`[reads] a complete read was ended after ${FULL_READ_LIMIT_MS} ms`);
+  await read.then(
+    () => console.warn(`[reads] an ended read finished after ${Date.now() - started} ms`),
+    (error: unknown) => console.error("[reads] an ended read failed", loggableError(error)),
+  );
 }

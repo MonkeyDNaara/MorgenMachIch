@@ -414,6 +414,7 @@ Task CRUD, card-view list, calendar view, labels + filtering, priority levels, s
 - One complete read (task list and exports) at a time on the whole server, the others wait — done (#658, PR #661)
 - The backup is written without indentation; the app warns about a file above the import limit and asks a second time before an import whose safety backup is above it. The import limit stays at 5 MB — built (#662)
 - A complete read ends with `503 timeout` after 60 seconds; waiting doesn't count, and the limit is in the app, not in the database — built (#663)
+- At most 2 ended reads may still run in the background; with more, the next complete read starts once one of them has finished — built (#663)
 
 ### Epic: Projects (idea, epic #435)
 

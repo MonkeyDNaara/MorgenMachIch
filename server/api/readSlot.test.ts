@@ -1,7 +1,16 @@
 import { DrizzleQueryError } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/server/api/errors";
-import { FULL_READ_LIMIT_MS, readSlot, runFullRead } from "@/server/api/readSlot";
+import {
+  FULL_READ_LIMIT_MS,
+  MAX_ENDED_READS,
+  MAX_WAITING_FULL_READS,
+  readSlot,
+  runFullRead,
+} from "@/server/api/readSlot";
+
+/** Finishes what a test left running: ended reads count until then, also for the next test. */
+const unfinished: (() => void)[] = [];
 
 /** A read that runs until the test ends it. */
 function manualRead() {
@@ -11,6 +20,7 @@ function manualRead() {
     finish = resolve;
     fail = reject;
   });
+  unfinished.push(() => finish("left over"));
   const fn = vi.fn(() => done);
   return { fn, finish, fail };
 }
@@ -35,10 +45,25 @@ beforeEach(() => {
   warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   logError = vi.spyOn(console, "error").mockImplementation(() => {});
 });
-afterEach(() => {
+afterEach(async () => {
+  for (const finish of unfinished.splice(0)) {
+    finish();
+    await pass(0);
+  }
+  expect(readSlot.size()).toBe(0);
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
+
+/** The unhandled rejections while `run` runs. Node reports one only after the microtasks. */
+async function unhandledDuring(run: () => Promise<void>) {
+  const unhandled = vi.fn();
+  process.on("unhandledRejection", unhandled);
+  await run();
+  await new Promise((resolve) => setImmediate(resolve)); // not faked
+  process.off("unhandledRejection", unhandled);
+  return unhandled.mock.calls;
+}
 
 describe("time limit for complete reads (#663)", () => {
   it("is 60 seconds", () => {
@@ -128,6 +153,134 @@ describe("time limit for complete reads (#663)", () => {
     await expect(runFullRead(() => Promise.reject(error))).rejects.toBe(error);
     expect(vi.getTimerCount()).toBe(0);
     expect(readSlot.size()).toBe(0);
+  });
+});
+
+describe("ended reads that still run (#663)", () => {
+  type Read = ReturnType<typeof manualRead>;
+
+  /** Starts `n` reads one after another; each is ended by the limit and goes on. */
+  async function endedReads(n: number) {
+    const list: (Read & { client: ReturnType<typeof watch> })[] = [];
+    for (let i = 0; i < n; i++) {
+      const read = manualRead();
+      const client = watch(runFullRead(read.fn));
+      await pass(0);
+      expect(read.fn).toHaveBeenCalledTimes(1);
+      await pass(FULL_READ_LIMIT_MS);
+      expect(client.error).toMatchObject({ status: 503, code: "timeout" });
+      list.push({ ...read, client });
+    }
+    return list;
+  }
+  const startNext = async () => {
+    const read = manualRead();
+    const client = watch(runFullRead(read.fn));
+    await pass(0);
+    return { ...read, client };
+  };
+
+  it("allows 2", () => {
+    expect(MAX_ENDED_READS).toBe(2);
+  });
+
+  it.each([1, 2])("starts the next read at once after %i", async (n) => {
+    await endedReads(n);
+    const next = await startNext();
+    expect(next.fn).toHaveBeenCalledTimes(1);
+    next.finish("data");
+    await pass(0);
+    expect(next.client.value).toBe("data");
+    expect(readSlot.size()).toBe(0);
+  });
+
+  it.each([
+    ["first", 0, "finishes"],
+    ["second", 1, "finishes"],
+    ["third", 2, "finishes"],
+    ["first", 0, "fails"],
+    ["third", 2, "fails"],
+  ])("lets the next read wait after 3 until the %s (%i) %s", async (_, index, end) => {
+    const calls = await unhandledDuring(async () => {
+      const ended = await endedReads(3); // all three clients have their 503
+      const next = await startNext();
+      const afterNext = await startNext();
+      await pass(3 * FULL_READ_LIMIT_MS);
+      expect(next.fn).not.toHaveBeenCalled();
+
+      if (end === "finishes") ended[index].finish("late");
+      else ended[index].fail(new Error("late"));
+      await pass(0);
+      expect(next.fn).toHaveBeenCalledTimes(1);
+      expect(afterNext.fn).not.toHaveBeenCalled();
+
+      // The wait didn't count towards its 60 seconds.
+      await pass(FULL_READ_LIMIT_MS - 1);
+      next.finish("data");
+      await pass(0);
+      expect(next.client.value).toBe("data");
+      expect(afterNext.fn).toHaveBeenCalledTimes(1);
+      afterNext.finish("data");
+      await pass(0);
+      expect(readSlot.size()).toBe(0);
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it("starts only one read when several finish at the same time, and counts each once", async () => {
+    const ended = await endedReads(3);
+    const next = await startNext();
+    const afterNext = await startNext();
+    ended[0].finish("late");
+    ended[1].fail(new Error("late"));
+    ended[2].finish("late");
+    await pass(0);
+    expect(next.fn).toHaveBeenCalledTimes(1);
+    expect(afterNext.fn).not.toHaveBeenCalled();
+    next.finish("data");
+    afterNext.finish("data");
+    await pass(0);
+    expect(readSlot.size()).toBe(0);
+
+    // None is left, so again 2 may go on and the third keeps the slot.
+    await endedReads(3);
+    expect((await startNext()).fn).not.toHaveBeenCalled();
+  });
+
+  it("keeps the slot again when the read that got it is ended too", async () => {
+    const [first, second] = await endedReads(3);
+    const next = await startNext();
+    const afterNext = await startNext();
+    first.finish("late");
+    await pass(FULL_READ_LIMIT_MS);
+    expect(next.client.error).toMatchObject({ code: "timeout" });
+    expect(afterNext.fn).not.toHaveBeenCalled();
+    second.finish("late");
+    await pass(0);
+    expect(afterNext.fn).toHaveBeenCalledTimes(1);
+  });
+
+  it("still lets 50 reads wait and refuses the next one while the slot is kept", async () => {
+    const [first] = await endedReads(3);
+    const waiting = [];
+    for (let i = 0; i < MAX_WAITING_FULL_READS; i++) waiting.push(await startNext());
+    const refused = await startNext();
+    expect(refused.client.error).toMatchObject({ status: 429, code: "rate_limited" });
+    for (const read of waiting) read.finish("data");
+    first.finish("late");
+    await pass(0);
+    expect(waiting.map((read) => read.client.value)).toEqual(waiting.map(() => "data"));
+    expect(refused.fn).not.toHaveBeenCalled();
+  });
+
+  it("logs each ended read and its late end once, also while the slot is kept", async () => {
+    const ended = await endedReads(3);
+    await startNext();
+    await pass(10 * FULL_READ_LIMIT_MS);
+    expect(warn).toHaveBeenCalledTimes(3);
+    ended[2].finish("late");
+    await pass(0);
+    expect(warn).toHaveBeenCalledTimes(4);
   });
 });
 

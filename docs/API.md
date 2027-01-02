@@ -370,7 +370,9 @@ is a `429 rate_limited` with `Retry-After`. The changes feed (`?updatedSince=`) 
 so a client that reads often should use the feed.
 
 A complete read may run for **60 seconds**, counted from its start; waiting for its turn doesn't count (#663). A longer
-one is answered with `503 timeout`, and the next waiting read starts. The app doesn't send it again by itself.
+one is answered with `503 timeout`, and the next waiting read starts. The app doesn't send it again by itself. The
+database may still be busy with a read that was ended: while that is the case for more than 2, the next waiting read starts
+as soon as one of them has finished.
 
 ### Success responses
 
