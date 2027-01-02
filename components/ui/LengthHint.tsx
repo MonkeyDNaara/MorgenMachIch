@@ -2,7 +2,7 @@ import { atMostCharacters } from "@/lib/constants/limits";
 
 type LengthHintProps = {
   /** For the field's `aria-describedby`. */
-  id?: string;
+  id: string;
   /** What the limit is for, e.g. "a title". */
   what: string;
   text: string;

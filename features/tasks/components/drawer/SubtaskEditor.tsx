@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { ChevronDown, ChevronUp, Plus, X } from "lucide-react";
 import type { Subtask } from "@/lib/types";
 import LengthHint from "@/components/ui/LengthHint";
@@ -22,6 +22,7 @@ type SubtaskEditorProps = {
  */
 export default function SubtaskEditor({ subtasks, onChange }: SubtaskEditorProps) {
   const [newTitle, setNewTitle] = useState("");
+  const limitId = useId();
   const canAdd = newTitle.trim().length > 0 && newTitle.trim().length <= TASK_TITLE_MAX;
 
   function updateSubtask(id: string, patch: Partial<Subtask>) {
@@ -61,6 +62,7 @@ export default function SubtaskEditor({ subtasks, onChange }: SubtaskEditorProps
               type="text"
               value={subtask.title}
               aria-invalid={subtask.title.length > TASK_TITLE_MAX || undefined}
+              aria-describedby={`${limitId}-${subtask.id}`}
               onChange={(event) => updateSubtask(subtask.id, { title: event.target.value })}
               className={`input input-sm min-w-0 flex-1 ${FIELD_FOCUS} ${
                 subtask.done ? "text-faint line-through" : ""
@@ -93,7 +95,12 @@ export default function SubtaskEditor({ subtasks, onChange }: SubtaskEditorProps
               <X size={14} />
             </button>
           </div>
-          <LengthHint what="a subtask" text={subtask.title} max={TASK_TITLE_MAX} />
+          <LengthHint
+            id={`${limitId}-${subtask.id}`}
+            what="a subtask"
+            text={subtask.title}
+            max={TASK_TITLE_MAX}
+          />
         </div>
       ))}
 
@@ -102,6 +109,7 @@ export default function SubtaskEditor({ subtasks, onChange }: SubtaskEditorProps
           type="text"
           value={newTitle}
           aria-invalid={newTitle.trim().length > TASK_TITLE_MAX || undefined}
+          aria-describedby={`${limitId}-new`}
           onChange={(event) => setNewTitle(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter") {
@@ -122,7 +130,12 @@ export default function SubtaskEditor({ subtasks, onChange }: SubtaskEditorProps
           <Plus size={16} />
         </button>
       </div>
-      <LengthHint what="a subtask" text={newTitle.trim()} max={TASK_TITLE_MAX} />
+      <LengthHint
+        id={`${limitId}-new`}
+        what="a subtask"
+        text={newTitle.trim()}
+        max={TASK_TITLE_MAX}
+      />
     </div>
   );
 }

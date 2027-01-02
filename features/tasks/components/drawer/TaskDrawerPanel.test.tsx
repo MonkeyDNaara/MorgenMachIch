@@ -399,6 +399,17 @@ describe("TaskDrawerPanel length limit (#656)", () => {
     expect(patchBody()).not.toHaveProperty("subtasks");
   });
 
+  // The server can hold another text by now: a save that timed out may have gone through.
+  it("sends texts within the limit even if they are as loaded", async () => {
+    const subtasks = [{ id: "s", title: "Short", done: false }];
+    api.tasks = [makeTask({ id: "a", title: "Call mom", subtasks })];
+    setup();
+    await screen.findByDisplayValue("Call mom");
+    await userEvent.click(save());
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(patchBody()).toMatchObject({ title: "Call mom", subtasks });
+  });
+
   it("sends changed subtasks", async () => {
     api.tasks = [makeTask({ id: "a", subtasks: [{ id: "s", title: "Short", done: false }] })];
     setup();
@@ -406,5 +417,39 @@ describe("TaskDrawerPanel length limit (#656)", () => {
     await userEvent.click(save());
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(patchBody()).toMatchObject({ subtasks: [{ id: "s", title: "Other", done: false }] });
+  });
+});
+
+describe("TaskDrawerPanel Apply above a limit (#656)", () => {
+  it.each([
+    ["title", 500, (n: number) => `${"x".repeat(n)} !high`],
+    ["new label", 100, (n: number) => `Trip #${"x".repeat(n)}`],
+  ])("applies a %s up to the limit only", async (_name, max, text) => {
+    setup(null);
+    const title = screen.getByLabelText("Title");
+    const apply = () => screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement;
+    fireEvent.change(title, { target: { value: text(max) } });
+    expect(apply().disabled).toBe(false);
+    fireEvent.change(title, { target: { value: text(max + 1) } });
+    expect(apply().disabled).toBe(true);
+    expect(screen.getByRole("alert").textContent).toContain(`At most ${max} characters`);
+  });
+});
+
+describe("TaskDrawerPanel limits for screen readers (#656)", () => {
+  it("links each hint to its field", async () => {
+    api.tasks = [makeTask({ id: "a", subtasks: [{ id: "s", title: "Short", done: false }] })];
+    setup();
+    const hintOf = (field: HTMLElement) =>
+      document.getElementById(field.getAttribute("aria-describedby")!)?.textContent;
+    const fields = [
+      await screen.findByLabelText("Title"),
+      screen.getByDisplayValue("Short"),
+      screen.getByPlaceholderText("Add a subtask…"),
+    ];
+    for (const field of fields) {
+      fireEvent.change(field, { target: { value: "x".repeat(501) } });
+      expect(hintOf(field)).toContain("At most 500 characters");
+    }
   });
 });

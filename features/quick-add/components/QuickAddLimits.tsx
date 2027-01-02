@@ -2,7 +2,8 @@ import LengthHint from "@/components/ui/LengthHint";
 import { LABEL_NAME_MAX, TASK_TITLE_MAX } from "@/lib/constants/limits";
 
 type QuickAddLimitsProps = {
-  id?: string;
+  /** For the field's `aria-describedby`. */
+  id: string;
   /** The title that would be saved: without the matched tokens in the bars and the palette. */
   title: string;
   newLabels: string[];
@@ -14,8 +15,8 @@ export default function QuickAddLimits({ id, title, newLabels }: QuickAddLimitsP
   if (title.length < TASK_TITLE_MAX && longestLabel.length < LABEL_NAME_MAX) return null;
   return (
     <div id={id} className="mt-1.5 flex flex-col gap-1">
-      <LengthHint what="a title" text={title} max={TASK_TITLE_MAX} />
-      <LengthHint what="a label name" text={longestLabel} max={LABEL_NAME_MAX} />
+      <LengthHint id={`${id}-title`} what="a title" text={title} max={TASK_TITLE_MAX} />
+      <LengthHint id={`${id}-label`} what="a label name" text={longestLabel} max={LABEL_NAME_MAX} />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { messageOf, offlineError } from "@/lib/api/client";
@@ -14,7 +14,7 @@ import {
 } from "@/lib/api/series";
 import { useLabels } from "@/hooks/useServerData";
 import { buildDueDateIso, splitDueDateIso } from "@/features/tasks/lib/dueDate";
-import { changedTexts, formSnapshot } from "@/features/tasks/lib/formChanges";
+import { textsToSave, formSnapshot } from "@/features/tasks/lib/formChanges";
 import { computeMonthlyDefaults } from "@/lib/domain/recurrence";
 import { TASK_TITLE_MAX } from "@/lib/constants/limits";
 import LengthHint from "@/components/ui/LengthHint";
@@ -75,8 +75,9 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
   const [loadState, setLoadState] = useState<LoadState>("loading");
   // The form as it was opened, null while the series is still loading (#626).
   const [opened, setOpened] = useState<string | null>(null);
-  // The stored texts, to send and check only changed ones (#656).
-  const [stored, setStored] = useState<Parameters<typeof changedTexts>[1]>(null);
+  // The stored texts: a longer one from before the limit is only sent if changed (#656).
+  const [stored, setStored] = useState<Parameters<typeof textsToSave>[1]>(null);
+  const titleId = useId();
   const client = useQueryClient();
 
   // Load the series once — from the cached series list, fetched first if it
@@ -194,13 +195,9 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
     recurrence,
   });
   const requestClose = useDrawerForm({ dirty: opened !== null && current !== opened, busy });
-  const changed = changedTexts({ title, subtasks: templates }, stored);
+  const texts = textsToSave({ title, subtasks: templates }, stored);
   const canSave =
-    loadState === "ready" &&
-    title.trim().length > 0 &&
-    !changed.tooLong &&
-    !busy &&
-    recurrenceValid;
+    loadState === "ready" && title.trim().length > 0 && !texts.tooLong && !busy && recurrenceValid;
 
   async function handleSave() {
     if (!canSave) return;
@@ -212,12 +209,12 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
     setError(null);
     try {
       const saved = await patchSeries(seriesId, {
-        ...(changed.title && { title: title.trim() }),
+        ...(texts.title && { title: title.trim() }),
         // Empty notes clear them (same as the task drawer).
         notes: notes.trim(),
         priority,
         labelIds,
-        ...(changed.subtasks && {
+        ...(texts.subtasks && {
           subtaskTemplate: subtasks.map((subtask) => ({ title: subtask.title })),
         }),
         recurrence,
@@ -308,18 +305,27 @@ export default function SeriesDrawerPanel({ seriesId, onClose }: SeriesDrawerPan
 
       {loadState === "ready" && (
         <div className="flex flex-1 flex-col gap-5 overflow-y-auto">
-          <label className="flex flex-col gap-1.5">
-            <span className={FIELD_LABEL}>Title</span>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={titleId} className={FIELD_LABEL}>
+              Title
+            </label>
             <input
+              id={titleId}
               type="text"
               value={title}
               onChange={(event) => setTitle(event.target.value)}
               placeholder="What needs to be done?"
               aria-invalid={title.trim().length > TASK_TITLE_MAX || undefined}
+              aria-describedby={`${titleId}-limit`}
               className={`input w-full ${FIELD_FOCUS}`}
             />
-            <LengthHint what="a title" text={title.trim()} max={TASK_TITLE_MAX} />
-          </label>
+            <LengthHint
+              id={`${titleId}-limit`}
+              what="a title"
+              text={title.trim()}
+              max={TASK_TITLE_MAX}
+            />
+          </div>
 
           <div className="flex flex-col gap-1.5">
             <span className={FIELD_LABEL}>Priority</span>

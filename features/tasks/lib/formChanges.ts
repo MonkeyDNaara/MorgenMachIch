@@ -61,20 +61,16 @@ export function formSnapshot(values: FormValues): string {
 type Texts = { title: string; subtasks: Pick<Subtask, "title" | "done">[] };
 
 /**
- * Which of the two length-limited fields differ from the stored task or series (#656). Only those
- * are sent and checked: a longer text from before the limit would otherwise block every other
- * change. `stored` is null for a new one.
+ * Which of the two length-limited fields a save sends (#656): all but a longer text from before the
+ * limit that is still as loaded, which would otherwise block every other change. `stored` is null
+ * for a new task.
  */
-export function changedTexts(form: Texts, stored: Texts | null) {
+export function textsToSave(form: Texts, stored: Texts | null) {
   const list = ({ subtasks }: Texts) =>
     JSON.stringify(subtasks.map((subtask) => [subtask.title, subtask.done]));
-  const title = form.title !== stored?.title;
-  const subtasks = stored === null || list(form) !== list(stored);
-  return {
-    title,
-    subtasks,
-    tooLong:
-      (title && form.title.trim().length > TASK_TITLE_MAX) ||
-      (subtasks && form.subtasks.some((subtask) => subtask.title.length > TASK_TITLE_MAX)),
-  };
+  const longTitle = form.title.trim().length > TASK_TITLE_MAX;
+  const longSubtask = form.subtasks.some((subtask) => subtask.title.length > TASK_TITLE_MAX);
+  const title = !longTitle || form.title !== stored?.title;
+  const subtasks = !longSubtask || stored === null || list(form) !== list(stored);
+  return { title, subtasks, tooLong: (title && longTitle) || (subtasks && longSubtask) };
 }

@@ -217,8 +217,10 @@ describe("SeriesDrawerPanel length limit (#656)", () => {
 
   it("shows the limit and doesn't save a longer title", async () => {
     setup();
-    fireEvent.change(await titleField(), { target: { value: long } });
+    const title = await screen.findByLabelText("Title");
+    fireEvent.change(title, { target: { value: long } });
     expect(screen.getByRole("alert").textContent).toContain("At most 500 characters for a title");
+    expect(title.getAttribute("aria-describedby")).toBe(screen.getByRole("alert").id);
     expect(save().disabled).toBe(true);
   });
 
@@ -233,6 +235,16 @@ describe("SeriesDrawerPanel length limit (#656)", () => {
     expect(patchBody()).toMatchObject({ notes: "New" });
     expect(patchBody()).not.toHaveProperty("title");
     expect(patchBody()).not.toHaveProperty("subtaskTemplate");
+  });
+
+  it("sends texts within the limit even if they are as loaded", async () => {
+    const subtaskTemplate = [{ title: "Short" }];
+    api.series = [makeSeries({ id: "s1", title: "Water plants", subtaskTemplate })];
+    setup();
+    await screen.findByDisplayValue("Water plants");
+    await userEvent.click(save());
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(patchBody()).toMatchObject({ title: "Water plants", subtaskTemplate });
   });
 
   it("sends changed subtasks", async () => {
