@@ -46,6 +46,13 @@ describe("/datenschutz (#563)", () => {
     expect(text).toContain("Wiederholungen und Dashboard-Einträge sind zunächst nur als gelöscht");
   });
 
+  it("says that new dashboard entries exist only in the operator's account or from a backup (#673)", () => {
+    const text = noticeText();
+    expect(text).toContain("Neue entstehen derzeit nur im Konto des Betreibers");
+    expect(text).toContain("nur, wenn du eine Backup-Datei importierst");
+    expect(text).not.toContain("deine Automatisierungen über die API anlegen");
+  });
+
   it("names the operator's own export of the training data (#636)", () => {
     const text = noticeText();
     expect(text).toContain("„Export backup“ enthält sie nicht");

@@ -215,8 +215,9 @@ the app warns about a larger file and asks a second time before an import whose 
 **Owner-only routes (#508).** Training and the dashboard entries belong to one person: `/api/v1/exercises` (and the
 workout routes of #509 and the training routes of #571) and `/api/v1/dashboard` with everything below it (#673) answer
 everyone but the owner — the user id in `LEARNING_OWNER_ID`,
-the same as Learn today — with the `404 not_found` of an unknown path, byte for byte. Without
-an owner configured they are `404` for everyone. The owner check runs before the query and the
+the same as Learn today — with the `404 not_found` of an unknown path, byte for byte. That is for a signed-in user or
+a key with the right access; signed out it is a `401`, and a key without the scope gets a `403`. Without
+an owner configured they are `404` for every user. The owner check runs before the query and the
 body are read, so a stranger never sees a `422`. The shared request checks of every write
 (`415` wrong content type, `403` cross-site) still run first, like on all `/api/v1` routes.
 
@@ -374,8 +375,8 @@ Training and dashboard routes are owner-only on top of that: with the right acce
 the `404` of an unknown path.
 
 `health:write` can be granted already; its routes (health metrics) come with the Today Dashboard
-epic. Health scopes are granted only to the
-owner. Each key may send **120 requests a minute**; more is a `429 rate_limited` with
+epic. Health scopes and `dashboard:write` are granted only to the
+owner (`403` for anyone else). Each key may send **120 requests a minute**; more is a `429 rate_limited` with
 `Retry-After` (seconds). The count lives in memory on the one Render instance and starts over
 after a deploy. The learning routes `/api/learning/*` and the Manager chat `/api/manager/*` (see the README) are session only, like `session` above. A user holds at most 10 active keys, names unique among them (`409`).
 

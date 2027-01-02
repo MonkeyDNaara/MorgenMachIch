@@ -204,16 +204,20 @@ describe("API keys end to end (#315)", () => {
     expect((await api.getWorkout(workout.id))?.notes).toBeNull();
   });
 
-  it("only the owner can create a health key", async () => {
-    state.ownerId = null;
-    const response = await keys.POST(
-      request("POST", `${BASE}/api-keys`, {
-        body: { name: "Agent", scopes: ["health:read"], source: "claude" },
-      }),
-      noParams,
-    );
-    expect(response.status).toBe(403);
-  });
+  it.each(["health:read", "health:write", "dashboard:write"])(
+    "only the owner can create a key with %s",
+    async (scope) => {
+      state.ownerId = null;
+      const response = await keys.POST(
+        request("POST", `${BASE}/api-keys`, {
+          body: { name: "Agent", scopes: ["read", scope], source: "claude" },
+        }),
+        noParams,
+      );
+      expect(response.status).toBe(403);
+      expect(await services({ db, userId: me, source: "ui" }).listApiKeys()).toEqual([]);
+    },
+  );
 
   it("a key can't list, create or revoke keys", async () => {
     const { key, secret } = await createKey(["read", "write"]);

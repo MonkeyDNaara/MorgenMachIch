@@ -1,4 +1,4 @@
-import { HEALTH_SCOPES, type ApiKey, type ApiKeyScope } from "@/lib/types/apiKeys";
+import { OWNER_SCOPES, type ApiKey, type ApiKeyScope } from "@/lib/types/apiKeys";
 import { APP_LOCALE } from "@/lib/constants/locale";
 
 /** Labels and hints for the scopes in Settings → API keys (#524). */
@@ -13,10 +13,10 @@ export const SCOPE_INFO: Record<ApiKeyScope, { label: string; hint: string; plan
   },
 };
 
-/** The scopes the create dialog offers: health scopes only to the owner (decision of #524). */
+/** The scopes the create dialog offers: `OWNER_SCOPES` only to the owner (#524, #673). */
 export function offeredScopes(isOwner: boolean): ApiKeyScope[] {
   const all = Object.keys(SCOPE_INFO) as ApiKeyScope[];
-  return isOwner ? all : all.filter((scope) => !HEALTH_SCOPES.includes(scope));
+  return isOwner ? all : all.filter((scope) => !OWNER_SCOPES.includes(scope));
 }
 
 export const SOURCE_LABEL = { n8n: "n8n", claude: "Claude" } as const;

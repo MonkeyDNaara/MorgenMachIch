@@ -36,7 +36,7 @@ type ApiKeyCreateDialogProps = {
 
 /**
  * "New API key" (#524): name, who uses it, expiry and one checkbox per scope (none
- * pre-checked, none implies another; health scopes only for the owner). After creating, the
+ * pre-checked, none implies another; `OWNER_SCOPES` only for the owner). After creating, the
  * same dialog shows the key once with Copy and the Keychain command. A native modal dialog:
  * focus trapped, Escape closes.
  */

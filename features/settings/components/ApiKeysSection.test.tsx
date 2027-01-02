@@ -173,15 +173,15 @@ describe("ApiKeysSection (#524)", () => {
     ).toBe("");
   });
 
-  it("does not offer the health scopes to someone who is not the owner", async () => {
+  it("does not offer the health and dashboard scopes to someone who is not the owner", async () => {
     const { fetchImpl } = fakeApi([]);
     render(<ApiKeysSection isOwner={false} fetchImpl={fetchImpl} />);
     await openCreate();
     const names = inDialog()
       .getAllByRole("checkbox", { hidden: true })
       .map((box) => box.closest("label")?.textContent ?? "");
-    expect(names.some((name) => name.startsWith("health:"))).toBe(false);
-    expect(names).toHaveLength(3);
+    expect(names.some((name) => /^(health|dashboard):/.test(name))).toBe(false);
+    expect(names).toHaveLength(2);
   });
 
   it("checks the form before sending: name, user and at least one scope", async () => {

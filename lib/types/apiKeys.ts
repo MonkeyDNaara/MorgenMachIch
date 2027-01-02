@@ -16,8 +16,15 @@ export const API_KEY_SCOPES = [
 export const ApiKeyScopeSchema = z.enum(API_KEY_SCOPES);
 export type ApiKeyScope = z.infer<typeof ApiKeyScopeSchema>;
 
-/** Scopes that cover health data; only the owner may grant them (decision 3, #315). */
-export const HEALTH_SCOPES: readonly ApiKeyScope[] = ["health:read", "health:write"];
+/**
+ * Scopes only the owner may grant: health data (decision 3, #315) and the dashboard entries, whose
+ * routes are owner-only (#673).
+ */
+export const OWNER_SCOPES: readonly ApiKeyScope[] = [
+  "health:read",
+  "health:write",
+  "dashboard:write",
+];
 
 /** Who uses a key; rows the key writes carry it as their `source`. */
 export const ApiKeySourceSchema = z.enum(["n8n", "claude"]);

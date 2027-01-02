@@ -15,7 +15,7 @@ import {
 import ApiKeyCreateDialog from "@/features/settings/components/ApiKeyCreateDialog";
 
 type ApiKeysSectionProps = {
-  /** The signed-in user is the owner: only then the health scopes are offered. */
+  /** The signed-in user is the owner: only then `OWNER_SCOPES` are offered. */
   isOwner: boolean;
   fetchImpl?: typeof fetch;
 };

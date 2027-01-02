@@ -6,7 +6,7 @@ import {
   ApiKeyCreateBodySchema,
   ApiKeyScopeSchema,
   ApiKeySourceSchema,
-  HEALTH_SCOPES,
+  OWNER_SCOPES,
   type ApiKey,
   type ApiKeyCreated,
   type ApiKeyScope,
@@ -80,8 +80,8 @@ export function apiKeyServices(ctx: ServiceContext) {
   }
 
   /**
-   * A new key; its secret is in the answer this once. Health scopes only for the owner
-   * (decision 3), at most 10 active keys and a name unique among them (409).
+   * A new key; its secret is in the answer this once. `OWNER_SCOPES` only for the owner
+   * (decision 3, #673), at most 10 active keys and a name unique among them (409).
    */
   async function createApiKey(
     input: unknown,
@@ -90,8 +90,8 @@ export function apiKeyServices(ctx: ServiceContext) {
     const parsed = ApiKeyCreateBodySchema.safeParse(input);
     if (!parsed.success) throw new ValidationError("apiKey", parsed.error);
     const { name, scopes, source, expiresInDays } = parsed.data;
-    if (scopes.some((scope) => HEALTH_SCOPES.includes(scope)) && userId !== ownerId) {
-      throw new ForbiddenError("Only the owner may grant a health scope.");
+    if (scopes.some((scope) => OWNER_SCOPES.includes(scope)) && userId !== ownerId) {
+      throw new ForbiddenError("Only the owner may grant this scope.");
     }
 
     return db.transaction(async (tx) => {

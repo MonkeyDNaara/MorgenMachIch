@@ -44,10 +44,12 @@ export default function DatenschutzPage() {
       <p>
         Aufgaben, Labels, Wiederholungen und Einstellungen speichert die App in deinem Konto in
         einer Datenbank von Neon, Inc. Die Server stehen in Frankfurt am Main (AWS Europe Central
-        1). Dazu kommen Dashboard-Einträge: Rückblicke, Hinweise, Notizen und Vorschläge, die du
-        oder deine Automatisierungen über die API anlegen. Nur du kannst über dein Konto auf diese
-        Daten zugreifen. API-Schlüssel, die du für eigene Automatisierungen anlegst, werden nur als
-        Hash gespeichert und lassen sich jederzeit widerrufen.
+        1). Dazu kommen Dashboard-Einträge: Rückblicke, Hinweise, Notizen und Vorschläge. Neue
+        entstehen derzeit nur im Konto des Betreibers, durch ihn oder seine Automatisierungen über
+        die API; in ein anderes Konto kommen Rückblicke, Hinweise und Notizen nur, wenn du eine
+        Backup-Datei importierst, die welche enthält. Nur du kannst über dein Konto auf diese Daten
+        zugreifen. API-Schlüssel, die du für eigene Automatisierungen anlegst, werden nur als Hash
+        gespeichert und lassen sich jederzeit widerrufen.
       </p>
 
       <h2>Im Browser</h2>
