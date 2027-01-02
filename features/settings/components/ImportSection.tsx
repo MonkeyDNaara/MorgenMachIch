@@ -125,6 +125,7 @@ export default function ImportSection() {
     if (stage.kind !== "preview" || importing) return;
     setImporting(true);
     setError(null);
+    let sent = false;
     try {
       // Offline, the count below would wait and the import would start by itself later.
       if (!onlineManager.isOnline()) throw offlineError();
@@ -153,6 +154,7 @@ export default function ImportSection() {
 
       // From here on "Nothing was imported yet" may be wrong, and a retry checks its own backup.
       setCopyTooLarge(false);
+      sent = true;
       const counts = await importBackup(stage.raw);
       const inFile = stage.backup.data.tasks.length;
       setStage({
@@ -168,8 +170,9 @@ export default function ImportSection() {
       });
       void queryClient.resetQueries();
     } catch (err) {
-      // Everything on screen may be out of date now; an empty key matches every query.
-      refetchAfterTimeout(queryClient, err, []);
+      // A sent import may have replaced everything on screen; an empty key matches every query.
+      // The safety backup changes nothing, and loading all again would repeat a slow read (#663).
+      if (sent) refetchAfterTimeout(queryClient, err, []);
       setError(
         describeAccountWriteError(
           err,

@@ -237,6 +237,21 @@ describe("ImportSection after a timeout (#564)", () => {
     expect(screen.queryByText(/was not changed/)).toBeNull();
     expect(invalidate).toHaveBeenCalledWith({ queryKey: [] });
   });
+
+  it("loads nothing again when the safety backup times out: no import was sent (#663)", async () => {
+    const message = "Reading your data took too long. Try again shortly.";
+    api.failNext("GET", { status: 503, code: "timeout", message }, "/backup");
+    const input = setup();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    await choose(input, backupText(["New"]));
+    await screen.findByText(/In your account now:/);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Replace everything with this file" }),
+    );
+    expect(await screen.findByText(/your existing data was not changed/)).toBeTruthy();
+    expect(api.writes()).toEqual([]);
+    expect(invalidate).not.toHaveBeenCalled();
+  });
 });
 
 describe("ImportSection result and preview (#564)", () => {
