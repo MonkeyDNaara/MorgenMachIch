@@ -283,10 +283,11 @@ Built epic by epic — every decision is recorded in [PLANNING.md](./docs/PLANNI
 - **Design:** own look ("Dawn Tactile" dark / "Dawn Paper" light, System / Light / Dark), keyboard-correct controls, custom date field
 - **PWA:** installable, own logo, offline app shell, update toast
 - **Landing page** with a live quick-add demo, generated screenshots, Open Graph image, Impressum and privacy notice
-- **Quality:** 2000+ Vitest tests in four time zones, Prettier, ESLint layer rules, CI on every pull request
+- **Quality:** 2500+ Vitest tests in four time zones, Prettier, ESLint layer rules, CI on every pull request
 - **Accounts:** sign-up with an emailed code, sign-in, password reset, account in the navigation — Neon Auth, rate-limited; every app page needs an account, and your data follows you to every device (#314)
 - **Server layer:** Neon Postgres in Frankfurt, Drizzle schema and migrations, a user-scoped service layer with server-side recurrence, tested against PGlite; `/api/v1` routes for settings, labels, tasks, recurring series, backup export / import and the training data, with changes feeds (`updatedSince`, paged) — documented in [docs/API.md](./docs/API.md)
 - **Training** (owner only for now): `/training` holds your own trainings — circuit, EMOM, sets — to create, start and look back on (last 10 sessions), with reps per round and autosave, and an interval timer with a 5 second countdown, beeps, full-page phase colours and a wake lock; `/stats/training` shows sessions, volume and the progress per exercise, a dashboard card the weight and reps per session; a training can be marked as warm-up, then only its minutes count; the training data has its own export and import (a file separate from the backup, replaced as a whole after a safety copy); completed trainings reach the owner's Second Brain through a read-only API key
+- **Limits per account:** up to 5,000 tasks, 20,000 subtasks, 500 series, 200 labels and 5 MB of text, titles up to 500 and label names up to 100 characters. At a limit new data is refused with a message, everything else keeps working. The complete task list and the exports are read one at a time with a 60 second limit, and the app says when an export is too large to be imported again
 - **API keys** for n8n and Claude: hashed, scoped (`read`, `write`, `health:read`, …), never allowed to delete, rate-limited and revocable at once; created, shown once and revoked in Settings
 - **Hosting:** Render in Frankfurt on [morgenmachich.de](https://morgenmachich.de)
 
