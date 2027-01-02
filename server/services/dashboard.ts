@@ -323,7 +323,7 @@ export function dashboardServices(ctx: ServiceContext) {
     const taskApi = taskServices({ ...ctx, db: tx });
     if (entry.action === "confirm_check") return {};
     if (entry.action === "create_task") {
-      // The dashboard takes control characters, tasks don't (#665). A title of nothing else is a 422.
+      // A stored entry may hold control characters, tasks don't (#665). A title of nothing else is a 422.
       const notes = removeControlCharacters(entry.body);
       const task = await taskApi.createTask({
         title: textToSave(entry.title ?? ""),
