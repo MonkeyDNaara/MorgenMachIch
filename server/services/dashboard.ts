@@ -233,9 +233,9 @@ export function dashboardServices(ctx: ServiceContext) {
 
   /**
    * Replaces the open list of one kind in one step and returns it. An item is recognised by its
-   * key: an accepted one never comes back, a dismissed one only after 30 days. It keeps its id
-   * only while it says and does the same, so a click on an older view can't accept something
-   * the user hasn't seen (404).
+   * key: an accepted one doesn't come back, a dismissed one only after 30 days, both while they
+   * are among the newest decisions (`trimDecided`). It keeps its id only while it says and does the
+   * same, so a click on an older view can't accept something the user hasn't seen (404).
    */
   async function replaceDashboardItems(
     kind: ItemKind,

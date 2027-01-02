@@ -1,9 +1,11 @@
+import type { PGlite } from "@electric-sql/pglite";
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { DASHBOARD_MAX } from "@/lib/constants/limits";
 import type { ApiKeyScope } from "@/lib/types/apiKeys";
 import { NOTES_PER_DAY_MAX, type DashboardEntry } from "@/lib/types/dashboard";
-import { dashboardEntries, tasks } from "@/server/db/schema";
+import * as schema from "@/server/db/schema";
 import type { Database } from "@/server/db/types";
 import { services, type Services } from "@/server/services";
 import { MAX_FULL_READS, MAX_WAITING_FULL_READS } from "@/server/api/readSlot";
@@ -61,12 +63,15 @@ const entry = await import("@/app/api/v1/dashboard/entries/[id]/route");
 const decision = await import("@/app/api/v1/dashboard/entries/[id]/decision/route");
 const unknown = await import("@/app/api/v1/[...path]/route");
 
+const { dashboardEntries, tasks } = schema;
+
 let db: Database;
+let client: PGlite;
 let close: () => Promise<void>;
 let api: Services;
 
 beforeAll(async () => {
-  ({ db, close } = await createTestDb());
+  ({ db, client, close } = await createTestDb());
   state.db = db;
 });
 afterAll(() => close());
@@ -350,6 +355,39 @@ describe("limits for stored entries (#674)", () => {
     expect([refused.error.code, refused.error.message]).toEqual(["conflict", FULL]);
     for (const more of [await note(), await putLearning("Learned")]) expect(more.status).toBe(409);
     expect(await stored()).toHaveLength(DASHBOARD_MAX.entries);
+  });
+
+  it("takes the dashboard lock before it reads or writes an entry", async () => {
+    const [item] = (await suggest([create("a")])).data as DashboardEntry[];
+    // PGlite runs one transaction after another, so the order of the statements stands in for a race.
+    const statements: { query: string; params: unknown[] }[] = [];
+    const logger = {
+      logQuery: (query: string, params: unknown[]) => statements.push({ query, params }),
+    };
+    const logged = services({
+      db: drizzle(client, { schema, logger }),
+      userId: state.userId!,
+      source: "ui",
+    });
+    const text = { title: null, body: "x" };
+    const writes = {
+      note: () => logged.createDashboardEntry({ date: "2026-12-31", kind: "note", ...text }, "ui"),
+      "new review": () => logged.putDailyEntry("2026-12-31", "review", text, "ui"),
+      "same review": () => logged.putDailyEntry("2026-12-31", "review", text, "ui"),
+      decision: () => logged.decideDashboardEntry(item.id, "dismiss"),
+    };
+    for (const [name, write] of Object.entries(writes)) {
+      statements.length = 0;
+      await write();
+      const lock = statements.findIndex(
+        ({ query, params }) =>
+          query.includes("pg_advisory_xact_lock") &&
+          params.includes(`dashboard_entries:${state.userId}`),
+      );
+      const firstUse = statements.findIndex(({ query }) => query.includes('"dashboard_entries"'));
+      expect(lock, name).toBeGreaterThanOrEqual(0);
+      expect(firstUse, name).toBeGreaterThan(lock);
+    }
   });
 
   it("counts the text of titles and bodies in bytes", async () => {

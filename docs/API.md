@@ -340,8 +340,8 @@ written this morning about yesterday has yesterday's date), for the two lists th
 - **Replacing** is all or nothing: on a `422` (6 suggestions, a key twice, an unknown task, no saved time zone) the old
   list stays. An open item that isn't sent again disappears, one that is keeps its id as long as `title`, `body`, `action` and
   `taskId` are the same; otherwise it gets a new one, so a click on an older view is a `404` and never accepts
-  something the user hasn't seen. An accepted item never
-  comes back, a dismissed one is skipped for 30 days.
+  something the user hasn't seen. An accepted item doesn't
+  come back and a dismissed one is skipped for 30 days, both while they are among the newest 500 decisions (#674).
 - **Decisions** need the session: the agent that writes an item can't accept it. `accept` does the action (creates a Backlog
   task, moves the task to today (a time of day stays, else all-day), completes it; `confirm_check` only notes it) and closes the item in one
   transaction. `undo` takes back an accept or dismiss. The same decision twice changes nothing and is a `200`, so a double click

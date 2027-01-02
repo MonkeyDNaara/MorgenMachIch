@@ -224,7 +224,7 @@ calls `isLearningOwner()` and passes the result to the navigation, which never a
 The **Manager widget** on the dashboard (#427, owner only, `MANAGER_WIDGET=1`) shows what the agents wrote through
 `/api/v1/dashboard` ([docs/API.md](./docs/API.md)): "Waiting for you" (finished agent tasks and open checks) and at most 5
 suggestions. The agent only proposes: a decision needs the owner's session, does one action and can be undone. A
-dismissed suggestion stays away for 30 days.
+dismissed suggestion stays away for 30 days, as long as it is among the newest 500 decisions.
 
 The owner can talk to the **Manager Agent** from the app (#629). Like the learning agent it runs on
 Niko's Mac behind n8n and ngrok, and the app calls it **server side** (`server/manager/`, #631). One run
