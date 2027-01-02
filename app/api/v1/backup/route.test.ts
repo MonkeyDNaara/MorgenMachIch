@@ -400,6 +400,7 @@ describe("export that takes too long (#663)", () => {
       started();
       return new Promise<never>(() => {});
     });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const stuck = exportFile();
     await reading;

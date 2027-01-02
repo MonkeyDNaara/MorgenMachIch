@@ -1,3 +1,4 @@
+import { DrizzleQueryError } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/server/api/errors";
 import { FULL_READ_LIMIT_MS, readSlot, runFullRead } from "@/server/api/readSlot";
@@ -26,11 +27,17 @@ function watch(read: Promise<string>) {
 
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 
+let warn: ReturnType<typeof vi.spyOn>;
+let logError: ReturnType<typeof vi.spyOn>;
+
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  logError = vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe("time limit for complete reads (#663)", () => {
@@ -121,5 +128,78 @@ describe("time limit for complete reads (#663)", () => {
     await expect(runFullRead(() => Promise.reject(error))).rejects.toBe(error);
     expect(vi.getTimerCount()).toBe(0);
     expect(readSlot.size()).toBe(0);
+  });
+});
+
+describe("server log of complete reads (#663)", () => {
+  const ENDED = "[reads] a complete read was ended after 60000 ms";
+
+  /** A read that has just been ended by the limit. */
+  async function endedRead() {
+    const stuck = manualRead();
+    watch(runFullRead(stuck.fn));
+    await pass(FULL_READ_LIMIT_MS);
+    return stuck;
+  }
+
+  it("logs the timeout once", async () => {
+    await endedRead();
+    await pass(FULL_READ_LIMIT_MS);
+    expect(warn.mock.calls).toEqual([[ENDED]]);
+    expect(logError).not.toHaveBeenCalled();
+  });
+
+  it("logs a late success with its duration, not its data", async () => {
+    const stuck = await endedRead();
+    await pass(1_500);
+    stuck.finish("user data");
+    await pass(0);
+    expect(warn.mock.calls).toEqual([[ENDED], ["[reads] an ended read finished after 61500 ms"]]);
+    expect(logError).not.toHaveBeenCalled();
+  });
+
+  it("logs a late failure without the query's values", async () => {
+    const stuck = await endedRead();
+    stuck.fail(new DrizzleQueryError("select $1", ["user data"], new Error("gone")));
+    await pass(0);
+    expect(logError.mock.calls).toEqual([
+      [
+        "[reads] an ended read failed",
+        {
+          name: "DrizzleQueryError",
+          query: "select $1",
+          message: "Failed query",
+          cause: { name: "Error", message: "gone" },
+        },
+      ],
+    ]);
+    expect(warn.mock.calls).toEqual([[ENDED]]);
+  });
+
+  it("logs nothing for a read that ends within the limit", async () => {
+    const read = manualRead();
+    const result = runFullRead(read.fn);
+    await pass(FULL_READ_LIMIT_MS - 1);
+    read.finish("data");
+    await result;
+    await expect(runFullRead(() => Promise.reject(new Error("boom")))).rejects.toThrow("boom");
+    await pass(FULL_READ_LIMIT_MS);
+    expect(warn).not.toHaveBeenCalled();
+    expect(logError).not.toHaveBeenCalled();
+  });
+
+  it("has no unhandled rejection when writing the log fails", async () => {
+    logError.mockImplementation(() => {
+      throw new Error("log is broken");
+    });
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    const stuck = await endedRead();
+    stuck.fail(new Error("late"));
+    await pass(0);
+    await new Promise((resolve) => setImmediate(resolve));
+    process.off("unhandledRejection", unhandled);
+    expect(logError).toHaveBeenCalledTimes(1);
+    expect(unhandled).not.toHaveBeenCalled();
   });
 });

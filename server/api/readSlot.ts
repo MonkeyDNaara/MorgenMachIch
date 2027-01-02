@@ -1,6 +1,7 @@
 import "server-only";
 import { ApiError } from "@/server/api/errors";
 import { createParallelLimiter, type ParallelLimiter } from "@/server/api/parallelLimit";
+import { loggableError } from "@/server/db/loggableError";
 
 /**
  * Complete reads that run at the same time on the whole server (#658). More don't finish sooner,
@@ -33,18 +34,34 @@ export function runFullRead<T>(fn: () => Promise<T>): Promise<T> {
 
 /**
  * The result of `fn`, or a 503 `timeout` after the limit. A read can't be cancelled: it goes on
- * in the background, and `Promise.race` still handles how it ends.
+ * in the background, and `Promise.race` still handles how it ends. The server log gets the
+ * timeout and that late end; an end within the limit is the caller's to handle.
  */
 async function withTimeLimit<T>(fn: () => Promise<T>): Promise<T> {
+  const started = Date.now();
+  const read = fn();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const limit = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       reject(new ApiError(503, "timeout", "Reading your data took too long. Try again shortly."));
+      console.warn(`[reads] a complete read was ended after ${FULL_READ_LIMIT_MS} ms`);
+      logLateEnd(read, started);
     }, FULL_READ_LIMIT_MS);
   });
   try {
-    return await Promise.race([fn(), limit]);
+    return await Promise.race([read, limit]);
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** How an abandoned read ended. Never its result: that is the user's data. */
+function logLateEnd(read: Promise<unknown>, started: number): void {
+  read
+    .then(
+      () => console.warn(`[reads] an ended read finished after ${Date.now() - started} ms`),
+      (error: unknown) => console.error("[reads] an ended read failed", loggableError(error)),
+    )
+    // Nobody waits for this chain, so a failing log call must not reject it.
+    .catch(() => {});
 }
